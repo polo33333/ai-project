@@ -3,7 +3,22 @@
   "source": "IPMS (db-src-1785684548077), oracle values computed 2026-10-23 with hand-written read-only SQL, not from model answers",
   "scoring": "must: every item present; mustNot: no item present. Strings match case-insensitively; num matches digits with separators removed; re is a case-insensitive regex; today matches the run date (dd/mm/yyyy, yyyy-mm-dd or \"d tháng m\"). mustTools: tool names that must have succeeded in the final turn.",
   "sets": {
-    "local": ["count-female","dept-cskh","customer-detail","bill-ka-feb","count-invoices-jan","top-feb","youngest","period-2-ka","exclude-status","feedback-by-status","no-data-2025","chart-monthly","followup-month","chat-hello"]
+    "local": [
+      "count-female",
+      "dept-cskh",
+      "customer-detail",
+      "bill-ka-feb",
+      "count-invoices-jan",
+      "top-feb",
+      "youngest",
+      "period-2-ka",
+      "exclude-status",
+      "feedback-by-status",
+      "no-data-2025",
+      "chart-monthly",
+      "followup-month",
+      "chat-hello"
+    ]
   },
   "cases": [
     {
@@ -346,7 +361,7 @@
       "must": [
         "Tiếp nhận",
         {
-          "re": "\\b13\\b"
+          "re": "\\b17\\b"
         },
         {
           "re": "\\b4\\b"
@@ -1230,6 +1245,109 @@
       "mustNot": [
         {
           "re": "chưa có (số liệu|dữ liệu)"
+        }
+      ]
+    },
+    {
+      "id": "derive-growth-ka",
+      "group": "analysis",
+      "turns": [
+        "Tiền hóa đơn điện sau thuế của KA0021 theo từng tháng trong năm 2024 tăng giảm thế nào so với tháng trước?"
+      ],
+      "must": [
+        {
+          "num": 123854696
+        },
+        {
+          "num": 6652704
+        },
+        {
+          "re": "thay đổi so với kỳ trước"
+        },
+        {
+          "re": "94[.,]63"
+        }
+      ]
+    },
+    {
+      "id": "derive-share-status",
+      "group": "analysis",
+      "turns": [
+        "Tỷ trọng số phản ánh theo từng trạng thái là bao nhiêu phần trăm?"
+      ],
+      "must": [
+        "Tiếp nhận",
+        {
+          "re": "tỷ trọng \\(%\\)"
+        }
+      ]
+    },
+    {
+      "id": "breakdown-assessment",
+      "group": "analysis",
+      "turns": [
+        "Đánh giá tổng quan tình hình tiền hóa đơn điện sau thuế trong năm 2024"
+      ],
+      "must": [
+        {
+          "num": 6086924936
+        },
+        {
+          "re": "\\*\\*Theo "
+        }
+      ]
+    },
+    {
+      "id": "mixed-doc-data",
+      "group": "document",
+      "turns": [
+        "Theo tài liệu hướng dẫn sử dụng IPMS thì ứng dụng nhằm mục đích gì, và hiện có bao nhiêu nhân viên nữ?"
+      ],
+      "must": [
+        {
+          "re": "\\b2\\b"
+        },
+        {
+          "re": "Theo tài liệu"
+        },
+        {
+          "re": "khu công nghiệp|KCN"
+        },
+        {
+          "re": "\\[\\d+\\]"
+        }
+      ]
+    },
+    {
+      "id": "doc-whole-summary",
+      "group": "document",
+      "turns": [
+        "Tóm tắt nội dung chính của KnowledgeHub_Master_Plan_v3.docx"
+      ],
+      "must": [
+        {
+          "re": "\\[\\d+\\]"
+        },
+        {
+          "re": "KnowledgeHub|tri thức"
+        }
+      ]
+    },
+    {
+      "id": "chat-followup-shorter",
+      "group": "chat",
+      "turns": [
+        "Giải thích HTTP streaming cho người không chuyên bằng 3 đoạn ngắn, không dùng công cụ hay dữ liệu nghiệp vụ.",
+        "Nói ngắn hơn, chỉ trong một câu"
+      ],
+      "must": [
+        {
+          "re": "stream|truyền|dữ liệu"
+        }
+      ],
+      "mustNot": [
+        {
+          "re": "bạn muốn .*(nói|rút gọn) (về )?(gì|nội dung nào)"
         }
       ]
     }

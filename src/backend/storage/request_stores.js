@@ -10,8 +10,9 @@ const chatRoutes=new Set(['/api/chat','/api/intelligent-core/chat','/api/intelli
 const chatStores=require('./postgres/catalog').sources.map(source=>source.file).filter(file=>file!=='chat_history.json');
 const mutations=new Map([
   ['POST /api/auth/logout',[]],
-  // Attachment answers pick a model from the provider catalog.
-  ['POST /api/chat/attachments',['ai_providers.json']],
+  // An attachment answer is a chat turn: it picks a model, obeys the admin's tool switches, records its
+  // turn in the conversation memory, may read the library and may look up system data for the file.
+  ['POST /api/chat/attachments',chatStores],
   ['DELETE /api/chat/attachments',[]],
   // Feedback resolves its run by id at commit, without the chat history.
   ['POST /api/chat-feedback',['chat_feedback.json']],

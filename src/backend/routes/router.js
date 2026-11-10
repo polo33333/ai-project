@@ -247,6 +247,7 @@ function buildChatClientPayload(coreResult, execMs, auditId = null) {
     providerFallbacks: coreResult.providerFallbacks || [], contextSelection: coreResult.contextSelection || null,
     execution: coreResult.execution || null,
     citations: coreResult.citations || [], supportingEvidence: coreResult.supportingEvidence || [],
+    followupSuggestions: coreResult.followupSuggestions || [],
     citationValidation: coreResult.citationValidation || null, provider: coreResult.usedProvider,
     routing: buildChatDiagnostics(coreResult.trace)?.workflowRouting || null,
     message: coreResult.error || null
@@ -1721,6 +1722,7 @@ async function handleGovernedRequest(req, res) {
         contextSelection: coreResult.contextSelection || null,
         citations: coreResult.citations || [],
         supportingEvidence: coreResult.supportingEvidence || [],
+        followupSuggestions: coreResult.followupSuggestions || [],
         citationValidation: coreResult.citationValidation || null,
         memoryDecision: coreResult.trace?.memoryDecision || null,
         provider: coreResult.usedProvider,
@@ -1774,21 +1776,50 @@ async function handleGovernedRequest(req, res) {
     return;
   }
   if(pathname==='/api/chat/attachments'&&req.method==='POST') {
+    // Clients that ask for a stream see each step of a long spreadsheet job; others get one JSON reply.
+    const wantsStream=String(req.headers.accept||'').includes('text/event-stream');
+    let streaming=false,heartbeat=null;
+    const sendEvent=(name,payload)=>{if(!res.writableEnded)res.write(`event: ${name}\ndata: ${JSON.stringify(payload)}\n\n`);};
     try {
       const body=await readJsonBody(req,28*1024*1024);
       if(body.sessionId)await require('../services/page_chat_history_service').assertCanChat(currentAccount?.id,body.sessionId,body.retryMessageIndex);
       const aborter=new AbortController();res.on('close',()=>{if(!res.writableEnded)aborter.abort();});
       const started=Date.now();
-      const result=await require('../services/chat_attachment_service').submit(currentAccount?.id,{...body,channel:'chat'},{signal:aborter.signal});
+      if(wantsStream) {
+        res.writeHead(200,{'Content-Type':'text/event-stream; charset=UTF-8','Cache-Control':'no-cache, no-transform','Connection':'keep-alive','X-Accel-Buffering':'no'});
+        res.flushHeaders?.();
+        streaming=true;
+        heartbeat=setInterval(()=>{if(!res.writableEnded)res.write(': dang xu ly\n\n');},15000);
+      }
+      const {sanitizeProgressEvent}=require('../agent/harness/progress_events');
+      // Lookups in the system's data for the attached files run as this account, through the governed chat pipeline.
+      const systemData=require('../services/attachment_system_data').create({account:currentAccount,permissions:permissionsForAccount(currentAccount),
+        dbSourceId:typeof body.dbSourceId==='string'?body.dbSourceId:null,
+        onLookup:event=>loggerService.addLog('INFO','Attachments',`System data lookup | ${event.status||'ERROR'} | ${event.rowCount} rows`)});
+      const result=await require('../services/chat_attachment_service').submit(currentAccount?.id,{...body,channel:'chat'},{signal:aborter.signal,systemData,
+        onProgress:streaming?event=>sendEvent('progress',sanitizeProgressEvent(event)):undefined,
+        onAnswer:streaming?event=>sendEvent(event.type,event):undefined});
       const audit=loggerService.addChatAudit(body.question||'',result.replyText,null,{name:result.providerName,model:result.modelName},Date.now()-started,result.completionStatus,result.completionStatus==='ERROR'?result.replyText:null,
         {endpoint:'/api/chat/attachments',accountId:currentAccount?.id,sessionId:body.sessionId,providerId:result.providerId,tokenUsage:result.tokenUsage,attachments:result.attachments});
       result.auditId=audit.id;
+      // The exchange joins the conversation's turn log, so a later question without the file
+      // ("ý chính của tệp vừa rồi là gì") still knows what was asked and answered about it.
+      if(body.sessionId&&currentAccount?.id&&result.completionStatus==='SUCCESS'&&result.fileProcessingStatus==='processed') {
+        try {
+          const names=(result.attachments||[]).map(file=>file.name).filter(Boolean).slice(0,5).join(', ');
+          require('../memory').memoryService.recordTurn({sessionId:String(body.sessionId).slice(0,200),accountId:currentAccount.id,
+            question:`${String(body.question||'Tóm tắt tệp đính kèm').slice(0,1500)}${names?` [tệp đính kèm: ${names}]`:''}`,reply:result.replyText,completionStatus:'SUCCESS',currentPlan:null});
+        }catch(error){console.error('[Attachments] Turn log failed:',error.code||error.name,String(error.message||'').slice(0,200));}
+      }
+      if(streaming){sendEvent('final',result);res.end();return;}
       res.writeHead(200,{'Content-Type':'application/json; charset=UTF-8','Cache-Control':'no-store'});
       res.end(JSON.stringify(result));
     }catch(error){
+      const message=error.statusCode?error.message:'Không lưu được tệp. Hãy thử lại.';
+      if(streaming){sendEvent('error',{status:'error',message});res.end();return;}
       res.writeHead(error.statusCode||500,{'Content-Type':'application/json; charset=UTF-8'});
-      res.end(JSON.stringify({status:'error',message:error.statusCode?error.message:'Không lưu được tệp. Hãy thử lại.'}));
-    }
+      res.end(JSON.stringify({status:'error',message}));
+    }finally{if(heartbeat)clearInterval(heartbeat);}
     return;
   }
   if (pathname === '/api/page-chat/sessions' && ['GET','POST'].includes(req.method)) {

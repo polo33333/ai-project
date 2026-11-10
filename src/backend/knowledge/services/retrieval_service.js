@@ -66,7 +66,7 @@ class RetrievalService {
   bm25(query, corpus, limit = 30) {
     const queryTokens = tokenize(query);
     if (!queryTokens.length || !corpus.length) return [];
-    const documents = corpus.map(item => ({ ...item, tokens: tokenize(item.text) }));
+    const documents = corpus.map(item => ({ ...item, tokens: this.tokens(item) }));
     const averageLength = documents.reduce((sum, item) => sum + item.tokens.length, 0) / documents.length || 1;
     const documentFrequency = new Map();
     for (const document of documents) for (const token of new Set(document.tokens)) documentFrequency.set(token, (documentFrequency.get(token) || 0) + 1);
@@ -83,6 +83,22 @@ class RetrievalService {
       }
       return { id: document.id, score, payload: document.payload, source: 'bm25' };
     }).filter(item => item.score > 0).sort((a, b) => b.score - a.score).slice(0, limit);
+  }
+
+  // Chunk tokens are kept per revision: tokenizing the whole library on every question
+  // grows with the library, while the text of a revision never changes.
+  tokens(item) {
+    const revision = item.payload?.revision;
+    if (!revision) return tokenize(item.text);
+    this.tokenCache ||= new Map();
+    const key = `${item.id}:${revision}`;
+    let cached = this.tokenCache.get(key);
+    if (!cached) {
+      if (this.tokenCache.size >= 50000) this.tokenCache.clear();
+      cached = tokenize(item.text);
+      this.tokenCache.set(key, cached);
+    }
+    return cached;
   }
 
   graphRoute(query) {

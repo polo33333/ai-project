@@ -4,6 +4,8 @@
 
 Đã triển khai bản thử cho U1 (hỏi đáp về tệp) và U4 (đọc ảnh). Các phần U2, U3, U5 chưa làm.
 
+Cập nhật 06/11/2026: XLSX và CSV giờ có công cụ xử lý toàn bộ dòng, xem `CHAT_SPREADSHEET_ANALYSIS_PLAN_061126.md`. Phần nối với IPMS (U2, U3) vẫn chưa làm.
+
 **Đã làm**
 
 | Phần | Vị trí |

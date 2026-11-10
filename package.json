@@ -3,6 +3,9 @@
   "version": "1.2.0",
   "description": "KnowledgeHub AI Server",
   "main": "server.js",
+  "engines": {
+    "node": ">=24.20.0"
+  },
   "directories": {
     "doc": "docs"
   },
@@ -22,6 +25,7 @@
     "eval:schema": "node scripts/evaluate_schema_selection.js",
     "eval:local": "node scripts/evaluate_local_harness.js",
     "eval:memory": "node scripts/evaluate_memory.js",
+    "eval:sheets": "node scripts/evaluate_sheets.js",
     "eval:live": "node scripts/eval/live_harness_eval.js",
     "eval:live:local": "node scripts/eval/live_harness_eval.js --set local --provider local --label local",
     "eval:golden:build": "node scripts/eval/golden_candidates.js build",

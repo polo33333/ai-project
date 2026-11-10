@@ -10,7 +10,7 @@
   const attachmentsApi=()=>{
     if(window.ChatAttachments)return Promise.resolve(window.ChatAttachments);
     if(!attachmentsApiPromise)attachmentsApiPromise=new Promise((resolve,reject)=>{
-      const helper=document.createElement('script');helper.src=apiBase+'/embed/chat-attachments.js?v=20261024-session-files';
+      const helper=document.createElement('script');helper.src=apiBase+'/embed/chat-attachments.js?v=20261106-sheet-tools';
       helper.onload=()=>resolve(window.ChatAttachments);helper.onerror=()=>{attachmentsApiPromise=null;reject(new Error('Không tải được chức năng đính kèm.'));};document.head.appendChild(helper);
     });
     return attachmentsApiPromise;
@@ -199,10 +199,46 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     const output = [];
     let prose = [];
     const flushProse = () => {
-      if (prose.length) output.push(renderText(prose.join('\n')));
+      // Blank lines next to a block (heading, list, table) would only add gaps.
+      const text = output.length ? prose.join('\n').replace(/^\n+/, '') : prose.join('\n');
+      if (text) output.push(renderText(text));
       prose = [];
     };
+    // A list line that is only an export link stays prose: renderText turns it into a file card.
+    const exportLine = line => /\]\(\/api\/exports\//.test(line);
+    const bullet = /^(\s*)[-*•]\s+/, numbered = /^(\s*)(\d{1,3})[.)]\s+/;
     for (let index = 0; index < lines.length; index += 1) {
+      const heading = lines[index].match(/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
+      if (heading) {
+        flushProse();
+        output.push(`<div class="kh-embed-heading kh-embed-h${heading[1].length}" role="heading" aria-level="${Math.min(6, heading[1].length + 2)}">${renderText(heading[2])}</div>`);
+        continue;
+      }
+      if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(lines[index]) && !(lines[index - 1] || '').includes('|')) { flushProse(); output.push('<hr class="kh-embed-rule">'); continue; }
+      if (/^\s*>\s?/.test(lines[index])) {
+        flushProse();
+        const quoted = [];
+        while (index < lines.length && /^\s*>\s?/.test(lines[index])) quoted.push(lines[index++].replace(/^\s*>\s?/, ''));
+        index -= 1;
+        output.push(`<blockquote class="kh-embed-quote">${renderText(quoted.join('\n'))}</blockquote>`);
+        continue;
+      }
+      const marker = exportLine(lines[index]) ? null : bullet.test(lines[index]) ? bullet : numbered.test(lines[index]) ? numbered : null;
+      if (marker) {
+        flushProse();
+        const items = [], base = lines[index].match(marker)[1].length;
+        const start = marker === numbered ? Number(lines[index].match(numbered)[2]) : null;
+        const belongs = line => line !== undefined && !exportLine(line) && (marker.test(line) || (marker === numbered && bullet.test(line) && line.match(bullet)[1].length > base));
+        while (belongs(lines[index])) {
+          const own = marker.test(lines[index]);
+          const nested = !own || lines[index].match(marker)[1].length >= base + 2;
+          items.push(`<li${nested ? ' class="kh-embed-subitem"' : ''}>${renderText(lines[index].replace(own ? marker : bullet, ''))}</li>`);
+          index += 1;
+        }
+        index -= 1;
+        output.push(marker === numbered ? `<ol class="kh-embed-list"${start > 1 ? ` start="${start}"` : ''}>${items.join('')}</ol>` : `<ul class="kh-embed-list">${items.join('')}</ul>`);
+        continue;
+      }
       const separator = lines[index + 1];
       if (lines[index].includes('|') && separator && /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(separator)) {
         flushProse();
@@ -322,6 +358,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     .kh-embed-root.expanded .kh-workflow .kh-embed-chart{width:100%;min-width:0;box-sizing:border-box}
     .kh-embed-answer-actions{display:flex;align-items:center;gap:6px;margin:-5px 0 12px;padding-left:2px}.kh-embed-answer-actions button{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:7px;background:transparent;color:#718096;cursor:pointer}.kh-embed-answer-actions button:hover{color:var(--kh-primary);background:rgba(99,102,241,.08)}.kh-embed-answer-actions button:focus-visible{outline:2px solid var(--kh-primary);outline-offset:2px}.kh-embed-answer-actions button:disabled{opacity:.4;cursor:wait}.kh-embed-answer-actions button.is-selected{color:var(--kh-primary);background:rgba(99,102,241,.12)}.kh-embed-answer-actions .kh-embed-dislike svg{transform:rotate(180deg)}.kh-embed-answer-actions svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.dark .kh-embed-answer-actions button{color:#a9b6cc}.dark .kh-embed-answer-actions button:hover{color:#c4b5fd;background:#29264b}.dark .kh-embed-answer-actions button.is-selected{color:#c4b5fd;background:#29264b}
     .kh-embed-table-wrap{width:100%;margin-top:9px;overflow-x:auto;border:1px solid #dbe3ef;border-radius:10px;background:#fff}.kh-embed-table-wrap table{width:100%;border-collapse:collapse;font-size:11px;line-height:1.4}.kh-embed-table-wrap th,.kh-embed-table-wrap td{padding:8px 9px;border-right:1px solid #e8edf4;border-bottom:1px solid #e8edf4;white-space:nowrap;text-align:left;vertical-align:top}.kh-embed-table-wrap th{color:#334155;background:#f5f7fb;font-weight:750}.kh-embed-table-wrap tr:last-child td{border-bottom:0}.kh-embed-table-wrap th:last-child,.kh-embed-table-wrap td:last-child{border-right:0}.kh-embed-table-wrap tbody tr:nth-child(even){background:#fafbfe}
+    .kh-embed-heading{margin:12px 0 5px;font-weight:750;line-height:1.35}.kh-embed-heading:first-child{margin-top:0}.kh-embed-h1{font-size:1.25em}.kh-embed-h2{font-size:1.15em}.kh-embed-h3{font-size:1.08em}.kh-embed-list{margin:6px 0;padding-left:20px}.kh-embed-list li{margin-bottom:3px}.kh-embed-list li.kh-embed-subitem{margin-left:18px;list-style-type:circle}.kh-embed-quote{margin:8px 0;padding:6px 10px;border-left:3px solid #cbd5e1;color:#475569}.kh-embed-rule{margin:10px 0;border:0;border-top:1px solid #e2e8f0}
     .kh-embed-table-wrap{max-width:100%;min-width:0}.kh-embed-table-wrap table.kh-embed-markdown-table{width:max(100%,var(--chat-table-width,520px));table-layout:fixed}.kh-embed-table-wrap .kh-embed-markdown-table td{white-space:normal;overflow-wrap:anywhere}
     .kh-embed-message.kh-embed-thinking{display:flex;align-items:center;gap:12px;color:#64748b;width:320px;max-width:100%;min-width:0;box-sizing:border-box;overflow:hidden}
     .kh-thinking-copy{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0;flex:1;overflow:hidden}.kh-thinking-copy strong{font-size:12px;color:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kh-thinking-copy span{display:block;font-size:11px;line-height:1.5;height:1.5em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kh-thinking-elapsed{flex:0 0 5ch;text-align:right;font-size:10px;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -942,12 +979,16 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
         const helper=await attachmentsApi();
         const data=await helper.submit(attachedFiles,{identityToken:requestIdentityToken,embedId,sessionId,preview:isPreview,question},activeRequest.signal,apiBase+'/api/embed/chat');
         if(requestVersion!==conversationVersion)return;
-        helper.render(sentFileGallery,helper.describe(data.attachments,data.batchId),{loader:async file=>{
+        const loader=async file=>{
           const response=await fetch(apiBase+'/api/embed/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({identityToken:await identityToken(),embedId,sessionId,preview:isPreview,attachmentAction:'file',batchId:file.batchId,fileId:file.id})});
           const payload=await response.json();if(!response.ok)throw new Error(payload.message||'Không mở được tệp.');
           return new Blob([Uint8Array.from(atob(payload.base64),char=>char.charCodeAt(0))],{type:payload.type});
-        }});
-        pendingAttachments=[];renderFilePreview();thinking.remove();append(escapeHtml(data.reply),'ai');
+        };
+        helper.render(sentFileGallery,helper.describe(data.attachments,data.batchId),{loader});
+        pendingAttachments=[];renderFilePreview();thinking.remove();
+        const replyNode=append(data.outputs?.length||String(data.reply||'').includes('**Phạm vi đã xử lý**')?renderRichText(data.reply):escapeHtml(data.reply),'ai');
+        // Result files open through the widget's own identity, the same way as the files it sent.
+        if(data.outputs?.length){const results=document.createElement('div');helper.render(results,helper.describe(data.outputs),{loader});replyNode.appendChild(results);}
         history.push({role:'user',content:question},{role:'assistant',content:data.reply});return;
       }
       const streamUI=await streamApi();

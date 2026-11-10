@@ -1,13 +1,13 @@
 (function(global){
  'use strict';
- const extensions=['pdf','docx','txt','md','csv','xlsx','png','jpg','jpeg','webp'];
+ const extensions=['pdf','docx','pptx','txt','md','csv','xlsx','png','jpg','jpeg','webp'];
  const accept=extensions.map(value=>'.'+value).join(',');
  function add(current,incoming,notify){
   const result=[...current];
   for(const file of incoming){
    const extension=file.name.split('.').pop().toLowerCase();
    let error='';
-   if(!extensions.includes(extension))error='Chỉ hỗ trợ PDF, DOCX, XLSX, CSV, TXT, MD và ảnh PNG, JPG, WEBP.';
+   if(!extensions.includes(extension))error='Chỉ hỗ trợ PDF, DOCX, PPTX, XLSX, CSV, TXT, MD và ảnh PNG, JPG, WEBP.';
    else if(!file.size||file.size>10*1024*1024)error='Mỗi tệp phải có nội dung và không vượt quá 10 MB.';
    else if(result.some(item=>item.name===file.name&&item.size===file.size))continue;
    else if(result.length>=5)error='Mỗi lần gửi tối đa 5 tệp.';
@@ -17,12 +17,14 @@
   return result;
  }
  function encode(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve({name:file.name,type:file.type,size:file.size,base64:String(reader.result).split(',')[1]});reader.onerror=()=>reject(new Error('Không đọc được tệp '+file.name));reader.readAsDataURL(file);});}
- async function submit(files,metadata={},signal,endpoint='/api/chat/attachments'){
+ async function submit(files,metadata={},signal,endpoint='/api/chat/attachments',{onProgress,onAnswer}={}){
   // Files already stored on the server travel as references instead of bytes.
   const isStored=file=>typeof file.arrayBuffer!=='function'&&file.batchId&&file.id;
   const local=files.filter(file=>!isStored(file)),stored=files.filter(isStored);
   const payload={...metadata,...(local.length?{files:await Promise.all(local.map(encode))}:{}),...(stored.length?{fileRefs:stored.map(file=>({batchId:file.batchId,fileId:file.id}))}:{})};
-  const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},signal,body:JSON.stringify(payload)});
+  const stream=onProgress&&global.ChatStream?.read;
+  const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json',...(stream?{Accept:'text/event-stream'}:{})},signal,body:JSON.stringify(payload)});
+  if(stream)return stream(response,{onProgress,onAnswer});
   const data=await response.json();
   if(!response.ok)throw new Error(data.message||'Không tải được tệp. Hãy thử lại.');
   return data;

@@ -31,10 +31,7 @@ function createDispatch(s) {
       const local = isLocalProvider(candidate);
       const providerTimeout = positive(local ? process.env.AI_LOCAL_TIMEOUT_MS : process.env.AI_DEFAULT_TIMEOUT_MS, 30000);
       // Local: the same window and output limit the Ollama adapter sends.
-      const contextWindow = local ? positive(candidate.numCtx || candidate.contextWindow, positive(process.env.LOCAL_MODEL_NUM_CTX, 16384))
-        : positive(candidate.contextWindow || candidate.numCtx, positive(process.env.AI_PROVIDER_CONTEXT_WINDOW, 16384));
-      const reserve = local ? positive(candidate.outputReserve || candidate.numPredict, positive(process.env.LOCAL_MODEL_NUM_PREDICT, 2048))
-        : positive(candidate.outputReserve, positive(process.env.AI_PROVIDER_OUTPUT_RESERVE, 2048));
+      const { contextWindow, outputReserve: reserve } = require('../context_budget').limits(candidate);
       const structured = local && !s.structuredOutputFailed?.has(candidate.id)
         ? localStage.structuredRequest(candidate, inputMessages, definitions, stage) : null;
       const stageMessages = structured ? structured.messages : inputMessages;

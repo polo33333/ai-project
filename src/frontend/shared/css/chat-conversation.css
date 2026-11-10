@@ -554,7 +554,11 @@ main.main-content.chat-workspace-page {
 #view-page_chat .chat-files-list { flex:1; min-height:0; overflow:auto; padding:4px 12px 14px; scrollbar-width:thin; scrollbar-color:#b1bfd1 transparent; overscroll-behavior:contain; }
 #view-page_chat .chat-files-list .chat-session-group-title:first-child { margin-top:4px; }
 #view-page_chat .chat-files-empty { margin:24px 8px; color:var(--conversation-muted); font-size:13px; text-align:center; }
-#view-page_chat .chat-file-item .chat-session-main { cursor:pointer; }
+#view-page_chat .chat-file-item .chat-session-main { cursor:pointer; grid-template-columns:38px minmax(0,1fr) auto; column-gap:11px; align-items:center; }
+/* The same tile as the export file card, so a file looks the same wherever it is listed. */
+#view-page_chat .chat-file-item .chat-session-main>i:first-child { display:grid; place-items:center; box-sizing:border-box; width:38px; height:38px; border:1px solid #e8b7cb; border-radius:8px; background:linear-gradient(145deg,#fce8f0,#f8edf2); color:#d6417b; font-size:16px; box-shadow:inset 0 1px 2px #ffffff50; }
+:root[data-theme="dark"] #view-page_chat .chat-file-item .chat-session-main>i:first-child { color:#f25391; border-color:#7b354f; background:linear-gradient(145deg,#492033,#25151e); }
+#view-page_chat .chat-file-item.is-current .chat-session-main>i:first-child { border-color:transparent; box-shadow:none; }
 #view-page_chat .chat-file-item.is-current .chat-session-main>i:first-child { color:#fff; background:var(--conversation-accent); }
 :root[data-theme="dark"] #view-page_chat .chat-file-item.is-current .chat-session-main>i:first-child { color:#15161c; }
 #view-page_chat .chat-file-item .chat-session-more { display:grid; place-items:center; border:0; cursor:pointer; }

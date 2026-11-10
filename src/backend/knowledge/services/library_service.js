@@ -16,7 +16,32 @@ class LibraryService {
     this.chunkCache = new Map();
     StorageHelper.bind(this, 'documents', 'library.json', []);
     this.maxFileBytes = Math.max(1024 * 1024, Number(process.env.LIBRARY_MAX_FILE_MB || 20) * 1024 * 1024);
-    if (this.repairManagedPaths()) this.persist();
+    if (this.repairManagedPaths() | this.backfillOutlines()) this.persist();
+  }
+
+  // Section headings of a document, in order: what it covers, for routing and for the
+  // library list, without sending its content to a model.
+  outlineOf(chunks = []) {
+    const seen = new Set(), outline = [];
+    for (const chunk of chunks) {
+      const title = String(chunk.section || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      const key = title.toLowerCase();
+      if (!title || seen.has(key)) continue;
+      seen.add(key); outline.push(title);
+      if (outline.length >= 15) break;
+    }
+    return outline;
+  }
+
+  // Documents indexed before outlines existed get theirs from the stored chunk manifest.
+  backfillOutlines() {
+    let changed = false;
+    for (const document of this.documents) {
+      if (!document?.manifestPath || Array.isArray(document.outline) || !fs.existsSync(document.manifestPath)) continue;
+      try { document.outline = this.outlineOf(JSON.parse(fs.readFileSync(document.manifestPath, 'utf8')).chunks); changed = true; }
+      catch (_) { /* an unreadable manifest is reported when the document is read */ }
+    }
+    return changed;
   }
 
   repairManagedPaths() {
@@ -119,10 +144,32 @@ class LibraryService {
     return chunks;
   }
 
-  async prepareChunks(document, buffer) {
-    const parts = await structuredDocument.extract(buffer, document.fileType);
+  // A scanned PDF has no text layer. With LIBRARY_SCAN_OCR_ENABLED=true a model that reads PDFs
+  // transcribes it, but only a model this document's AI-sharing policy allows it to be sent to.
+  async readScannedPdf(document, buffer, reader = null) {
+    if (process.env.LIBRARY_SCAN_OCR_ENABLED !== 'true') return null;
+    const processing = require('../../services/attachment_processing');
+    const governance = require('../../governance/context');
+    const local = provider => /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/i.test(provider?.baseUrl || '');
+    const permitted = processing.candidates(null).filter(provider => governance.canSend(document, provider.id, local(provider)));
+    const provider = await processing.visionProvider(permitted, { pdf: true });
+    if (!provider) return null;
+    const read = await (reader || processing.transcribe)(provider, { name: document.title }, buffer, 'application/pdf', AbortSignal.timeout(240000));
+    const text = this.cleanText(read.segments.map(segment => segment.text).join('\n\n'));
+    return text ? { parts: structuredDocument.sections(text), reader: `vision:${provider.id}` } : null;
+  }
+
+  async prepareChunks(document, buffer, { scanReader = null } = {}) {
+    let parts = await structuredDocument.extract(buffer, document.fileType);
+    let scanned = null;
+    if (document.fileType === 'PDF' && !this.partsText(parts).trim()) {
+      scanned = await this.readScannedPdf(document, buffer, scanReader);
+      if (scanned) parts = scanned.parts;
+    }
+    document.textSource = scanned ? scanned.reader : 'text_layer';
     const text = this.partsText(parts);
-    if (!text.trim()) throw new Error(document.fileType === 'PDF' ? 'PDF không có lớp văn bản; cần OCR cho file scan.' : 'DOCUMENT_HAS_NO_TEXT');
+    if (!text.trim()) throw new Error(document.fileType === 'PDF'
+      ? 'PDF không có lớp văn bản (file scan). Bật LIBRARY_SCAN_OCR_ENABLED và cho phép một mô hình đọc được PDF nhận tài liệu này để tự chép lại nội dung.' : 'DOCUMENT_HAS_NO_TEXT');
     // v2: PDF pieces of one word are joined; heading-only chunks are merged into the next chunk.
     const revision = crypto.createHash('sha256').update(buffer).update('structured-v2').digest('hex');
     const chunks = structuredDocument.chunks(parts, this.chunkText.bind(this))
@@ -145,7 +192,7 @@ class LibraryService {
     fs.writeFileSync(document.contentPath, prepared.text, 'utf8');
     Object.assign(document, { revision: prepared.revision, manifestPath: prepared.manifestPath,
       manifestChecksum: prepared.manifestChecksum, chunkerVersion: 'structured-v2', pageCount: prepared.pageCount,
-      pageCountSource: prepared.pageCountSource });
+      pageCountSource: prepared.pageCountSource, outline: this.outlineOf(prepared.chunks) });
     this.chunkCache.delete(document.id);
   }
 

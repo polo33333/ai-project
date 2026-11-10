@@ -92,17 +92,23 @@
  function createPreview(host,{renderMarkdown,charactersPerSecond,finishDurationMs=600}={}){
   const paced=Number.isFinite(charactersPerSecond)&&charactersPerSecond>0;
   const step=paced?Math.max(1,Math.round(charactersPerSecond*24/1000)):24;
-  let id=null,seq=0,text='',shown=0,node=null,frame=null,disposed=false,live=false,deadline=null,finishResolve=null;
+  let id=null,seq=0,text='',shown=0,node=null,frame=null,disposed=false,live=false,deadline=null,finishResolve=null,lastPaint=null;
   function settle(){finishResolve?.();finishResolve=null;deadline=null;}
-  function clear(){if(frame!==null)clearTimeout(frame);frame=null;settle();node?.remove();node=null;text='';shown=0;id=null;seq=0;host.classList.remove('has-answer-preview');}
+  function clear(){if(frame!==null)clearTimeout(frame);frame=null;lastPaint=null;settle();node?.remove();node=null;text='';shown=0;id=null;seq=0;host.classList.remove('has-answer-preview');}
   function schedule(){if(frame===null)frame=setTimeout(paint,24);}
   function paint(){
    frame=null;if(disposed||!node)return;
    const scroller=host.closest('#page-chat-messages-container,#chat-messages-container,.kh-embed-messages');
    const follow=scroller&&scroller.scrollHeight-scroller.clientHeight-scroller.scrollTop<64;
    const instant=!live||document.hidden||global.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-   const ticks=deadline===null?(paced?Infinity:12):Math.max(1,Math.ceil((deadline-Date.now())/24));
-   shown=instant?text.length:Math.min(text.length,shown+Math.max(step,Math.ceil((text.length-shown)/ticks)));
+   // Pace by the clock, not by the number of paints: rendering a long answer takes longer than one
+   // tick, and counting ticks then showed little for seconds and the rest in one block at the deadline.
+   const now=Date.now(),elapsed=Math.max(24,Math.min(1000,now-(lastPaint??now-24)));lastPaint=now;
+   const rest=text.length-shown;
+   const typed=paced?Math.max(1,Math.round(charactersPerSecond*elapsed/1000)):Math.max(step,Math.ceil(rest/12));
+   // Finishing: what is left is spread evenly over the time that remains, never slower than typing speed.
+   const due=deadline===null?0:deadline<=now?rest:Math.ceil(rest*elapsed/(deadline-now+elapsed));
+   shown=instant?text.length:Math.min(text.length,shown+Math.max(typed,due));
    // Do not split a UTF-16 surrogate pair between paints.
    if(shown<text.length&&text.charCodeAt(shown-1)>=0xD800&&text.charCodeAt(shown-1)<=0xDBFF)shown++;
    const visible=text.slice(0,shown);
@@ -116,7 +122,7 @@
     });
    }else node.textContent=visible;
    if(follow)scroller.scrollTop=scroller.scrollHeight;
-   if(shown<text.length)schedule();else settle();
+   if(shown<text.length)schedule();else{lastPaint=null;settle();}
   }
   return {update(event){
    if(disposed)return;

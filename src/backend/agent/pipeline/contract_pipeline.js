@@ -49,6 +49,12 @@ const contractSchema = { type: 'object', additionalProperties: false, required: 
 contractSchema.properties.also = { type: 'array', maxItems: 2, items: { type: 'object', additionalProperties: false, properties: {
   root: { type: 'string', maxLength: 128 }, measures: contractSchema.properties.measures,
   groupBy: contractSchema.properties.groupBy, filters: contractSchema.properties.filters } } };
+// Other views of the same measures and filters, each grouped its own way: a broad
+// assessment ("đánh giá tình hình doanh thu 2024") is answered from several angles.
+contractSchema.properties.breakdowns = { type: 'array', maxItems: 3, items: { type: 'object', additionalProperties: false, required: ['groupBy'], properties: {
+  groupBy: { ...contractSchema.properties.groupBy, minItems: 1, maxItems: 2 }, limit: { type: 'integer', minimum: 1, maximum: 50 } } } };
+// Figures the backend derives from the result rows (pipeline/derived.js).
+contractSchema.properties.derive = { type: 'array', maxItems: 2, items: { enum: ['growth', 'share'] } };
 const validate = new Ajv({ strict: false }).compile(contractSchema);
 const definition = { type: 'function', function: { name: 'plan_query',
   description: 'Return the query contract for the current question over the supplied catalog.', parameters: contractSchema } };
@@ -73,6 +79,9 @@ const RULES = `You translate the user's business question into a query contract 
 - Two flows held by different tables in one question ("mua vào và bán ra", "thu và chi"), operation=aggregate: the contract covers the first; put each other flow in also[] with its own root and measures (groupBy and date filters are copied onto its own business date when omitted).
 - kind=workflow when one of WORKFLOWS is built for the requested lookup or report (same entity, measure, time semantics and outputs): prefer it over kind=data even if the catalog could also answer, because the business configured it. Set workflow.templateId, and in workflow.inputs only values stated in the question, each with its exact quote in workflow.evidence (missing inputs are asked later). A broader report, a different entity or a filter the workflow cannot apply means kind=data.
 - PENDING lists a workflow waiting for inputs. Use kind=resume only when the current message answers one or more of those inputs: put them in workflow.inputs with exact quotes in workflow.evidence. A new or different request is not a resume.
+- Change against the previous period ("tăng trưởng", "tăng giảm so với tháng trước", "biến động qua các tháng"): operation=aggregate grouped by the business date with a grain, derive ["growth"]. Share of the total ("tỷ trọng", "chiếm bao nhiêu phần trăm", "cơ cấu"): operation=aggregate with a groupBy, derive ["share"]. The backend computes these percentages from the rows; never add a measure for them.
+- A broad assessment with no single grouping asked ("phân tích", "đánh giá tình hình", "tổng quan", "báo cáo tổng hợp" about a measure): operation=aggregate with the main measures and filters, groupBy = the most informative view (usually the business date by month), and up to 3 other useful views in breakdowns[], each {groupBy:[...]} over root columns or foreign keys (e.g. by customer, by status, by type). Do not use breakdowns for a question that names its grouping.
+- A data question that also asks what a company document says about it ("theo quy định trong tài liệu ... và hiện có bao nhiêu ..."): kind=data for the records and set documentQuery to the standalone document question; the backend answers both parts.
 - One file per group ("mỗi phòng ban một file", "tách file theo X"): operation=list, output.export and output.splitBy = the grouping ref (e.g. "Root.FKColumn").
 - output.chart (bar/line/pie) when a chart is asked ("biểu đồ", "vẽ"); it needs operation=aggregate with groupBy. output.export (xlsx/csv/pdf) when a file is asked ("xuất file", "excel"). Otherwise omit output.
 - When the answer is already in rows shown in PREVIOUS (e.g. "người thứ 2 trong danh sách trên tên gì"), use kind=previous with previous.turn (1 = oldest in PREVIOUS), previous.rows (row numbers shown) and previous.columns (column names to show, empty = all). Do not use it for new measures, totals or rows that were not shown.
@@ -322,7 +331,7 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
     return result.success ? result.result?.rows || [] : null;
   };
   const forecast = require('./forecast');
-  let contract, compiled, parts = [], lastError, attempts = 2;
+  let contract, compiled, parts = [], views = [], lastError, attempts = 2;
   for (let attempt = 0; attempt < attempts && !compiled; attempt++) {
     const response = await dispatch([definition], messages, attempt ? 'v2_contract_repair' : 'v2_contract');
     try {
@@ -346,9 +355,9 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
         const routed = { ...contract, kind: 'document' };
         return { ...(await require('./conversation_answer').searchDocuments({ question, contract: routed, signal, conversation, dispatch, plan, context, toolManager, toolContext, toolCalls, step })), contract: routed };
       }
-      if (contract.kind === 'chat') return { ...(await conversationReply({ question, conversation, dispatch, plan, context, toolContext, previousTurns, step })), contract };
+      if (contract.kind === 'chat') return { ...(await conversationReply({ question, conversation, dispatch, plan, context, toolContext, previousTurns, recent, step })), contract };
       if (contract.kind === 'document') {
-        if (!toolContext.allowedToolNames?.includes('search_knowledge_base')) return { ...(await conversationReply({ question, conversation, dispatch, plan, context, toolContext, previousTurns, step })), contract };
+        if (!toolContext.allowedToolNames?.includes('search_knowledge_base')) return { ...(await conversationReply({ question, conversation, dispatch, plan, context, toolContext, previousTurns, recent, step })), contract };
         return { ...(await require('./conversation_answer').searchDocuments({ question, contract, signal, conversation, dispatch, plan, context, toolManager, toolContext, toolCalls, step })), contract };
       }
       // Checked before the quotes: a repair round spent on quotes for a run that
@@ -394,7 +403,7 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
         throw Object.assign(new Error(`V2_WORKFLOW_REJECTED: ${String(started.reason).slice(0, 200)}. Answer with kind=data over CATALOG instead`), { code: 'V2_WORKFLOW_REJECTED' });
       }
       // A file needs every matching row, not the 100-row display page.
-      if (exportFormat(contract, plan) && contract.operation !== 'aggregate' && !contract.limit) contract.exportLimit = true;
+      if ((exportFormat(contract, plan) || context.fullRows) && contract.operation !== 'aggregate' && !contract.limit) contract.exportLimit = true;
       // The months a forecast asks for are projected, not filtered, so they need no filter.
       const forecasting = contract.kind === 'data' && (contract.analysis === 'forecast' || forecast.asked(question));
       const targetWords = forecasting ? [question, previousQuestions].flatMap(text => forecast.targets(text).phrases) : [];
@@ -430,6 +439,8 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
       const main = compile(contract.exportLimit ? { ...contract, limit: 1000 } : contract, catalog, { question, previousQuestion: previousQuestions, resultValues });
       if (contract.also?.length && main.operation !== 'aggregate') throw Object.assign(new Error('V2_ALSO_LIST: also[] is only for operation=aggregate'), { code: 'V2_ALSO_LIST' });
       parts = (contract.also || []).map(part => compile(alsoContract(part, contract, catalog), catalog, { question, previousQuestion: previousQuestions, resultValues }));
+      if (contract.breakdowns?.length && main.operation !== 'aggregate') throw Object.assign(new Error('V2_BREAKDOWN_LIST: breakdowns[] is only for operation=aggregate'), { code: 'V2_BREAKDOWN_LIST' });
+      views = (contract.breakdowns || []).map(view => compile(breakdownContract(view, contract), catalog, { question, previousQuestion: previousQuestions, resultValues }));
       compiled = main;
     } catch (error) {
       lastError = error;
@@ -505,7 +516,10 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
   // A grouped list ("theo X", or files split by X) is listed group by group, matching the files.
   const groups = listGroupRefs(contract).map(ref => groupOutput(compiled, ref)?.alias).filter(Boolean);
   const options = { today: requestTime?.today };
+  const derived = require('./derived').apply(compiled, call, contract);
+  if (derived.added.length || derived.skipped.length) step('V2_DERIVED', derived);
   let reply = render(compiled, call, question, [...new Set(groups)], options), status = 'SUCCESS';
+  if (derived.skipped.length) reply += `\n\nChưa tính được ${derived.skipped.map(item => item.derive === 'growth' ? 'mức thay đổi so với kỳ trước' : 'tỷ trọng').join(' và ')} vì kết quả chưa đủ điều kiện (cần đủ mọi dòng, và chuỗi thời gian liên tục tăng dần đối với mức thay đổi).`;
   // Each other flow of also[] is its own query and its own section.
   if (parts.length) {
     const title = item => `**${catalogApi.table(catalog, item.root)?.label || item.root}**`;
@@ -517,6 +531,18 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
     }
     step('V2_ALSO_EXECUTED', { roots: parts.map(part => part.root) });
     reply = sections.join('\n\n');
+  }
+  // Each other view is its own query over the same measures and filters.
+  if (views.length) {
+    const sections = [];
+    for (const view of views) {
+      const result = await execute(view);
+      const title = view.outputs.filter(item => item.kind === 'dimension').map(item => item.alias).join(', ');
+      if (!result.success) status = 'PARTIAL';
+      sections.push(`**Theo ${title}**\n\n${result.success ? render(view, result, question, [], { ...options, brief: true }) : 'Chưa lấy được số liệu phần này.'}`);
+    }
+    step('V2_BREAKDOWNS_EXECUTED', { views: views.length });
+    reply = `${reply}\n\n${sections.join('\n\n')}`;
   }
   if (excluded.missing.length) reply += `\n\nKhông tìm thấy ${excluded.missing.map(value => `“${value}”`).join(', ')} trong dữ liệu nên không có bản ghi nào bị loại trừ.`;
   // A checked commentary on a summary result; dropped if it cites an unseen number.
@@ -551,7 +577,33 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
     if (file.success && file.result?.downloadUrl) reply = require('../harness/grounded_reply').ensureDownloadLink(reply, file.result.downloadUrl);
     else { reply += '\n\nChưa tạo được file xuất.'; status = 'PARTIAL'; }
   }
-  return { contract, compiled, call, reply, status, dbSourceId: catalog.dbSourceId };
+  // The document part of a mixed question, answered from the library with its own citations.
+  let citationEvidence = [];
+  if (String(contract.documentQuery || '').trim() && toolContext.allowedToolNames?.includes('search_knowledge_base')) {
+    try {
+      const documents = await require('./conversation_answer').searchDocuments({ question: contract.documentQuery, contract: { documentQuery: contract.documentQuery },
+        signal: null, conversation, dispatch, plan, context, toolManager, toolContext, toolCalls, step });
+      const answered = documents.citationEvidence?.length && ['SUCCESS', 'PARTIAL'].includes(documents.status) && documents.reply;
+      step('V2_DOCUMENT_PART', { answered: Boolean(answered), status: documents.status || null });
+      if (answered) { reply += `\n\n**Theo tài liệu**\n\n${documents.reply}`; citationEvidence = documents.citationEvidence; }
+      else reply += '\n\nPhần hỏi về tài liệu: chưa tìm thấy nội dung phù hợp trong thư viện được phép truy cập.';
+    } catch (error) {
+      if (context.signal?.aborted) throw error;
+      step('V2_DOCUMENT_PART', { answered: false, error: error.code || 'DOCUMENT_PART_FAILED' });
+    }
+  }
+  const suggestions = status === 'SUCCESS' ? require('./suggestions').build({ contract, compiled, rows, hasMore: Boolean(call.result.hasMore),
+    charted: Boolean(chartType), exported: Boolean(format) }) : [];
+  return { contract, compiled, call, reply, status, dbSourceId: catalog.dbSourceId, citationEvidence, suggestions };
+}
+
+// The contract of one breakdowns[] view: the main measures and filters, its own grouping.
+// A time view keeps its order; any other view lists its largest groups first.
+function breakdownContract(view, contract) {
+  const timed = view.groupBy.some(group => group.grain);
+  const { also, breakdowns, output, analysis, derive, sort, limit, documentQuery, ...base } = contract;
+  return { ...base, groupBy: view.groupBy, analysis: 'none',
+    ...(timed ? {} : { sort: { by: 'measure:0', direction: 'DESC' }, limit: view.limit || 10 }) };
 }
 
 // A workflow a turn started may finish before its result reaches conversation
@@ -749,7 +801,8 @@ function libraryPrompt(toolContext, signal) {
   try { documents = require('../../knowledge/rag/signal').routableDocuments(toolContext.modelDestination || null); } catch { return ''; }
   const first = documents.filter(document => String(document.id) === signal?.documentId);
   const entries = [...first, ...documents.filter(document => !first.includes(document))].slice(0, 30).map(document => ({
-    title: document.title, about: String(document.description || document.preview || '').replace(/\s+/g, ' ').trim().slice(0, 140),
+    title: document.title, about: String(document.description || (document.outline?.length ? `Các mục: ${document.outline.join('; ')}` : document.preview) || '')
+      .replace(/\s+/g, ' ').trim().slice(0, document.description ? 140 : 220),
     ...(signal?.strength === 'strong' && first.includes(document) ? { bestMatch: true } : {}) }));
   return entries.length ? JSON.stringify(entries) : '';
 }
@@ -762,14 +815,29 @@ async function answerWithoutCatalog({ question, conversation, dispatch, plan, co
   const documents = signal?.strength === 'strong', blocked = !documents && Boolean(signal?.blocked);
   step('ROUTING_DECISION', { gate, signal: signalSummary(signal), modelKind: null, final: documents ? 'document' : blocked ? 'document_blocked' : 'chat',
     override: documents ? 'gate_to_document' : blocked ? 'gate_to_blocked_notice' : null, conflict: false });
-  if (!documents && !blocked) return conversationReply({ question, conversation, dispatch, plan, context, toolContext, previousTurns: [], step });
+  // A greeting needs no history; any other conversation may continue the previous turns ("nói ngắn hơn").
+  if (!documents && !blocked) return conversationReply({ question, conversation, dispatch, plan, context, toolContext, step,
+    ...(gate === 'social' ? { previousTurns: [] } : conversationHistory(context)) });
   const contract = { kind: 'document' };
   return { ...(await require('./conversation_answer').searchDocuments({ question, contract, signal, conversation, dispatch, plan, context, toolManager, toolContext, toolCalls, step })), contract };
 }
 
-async function conversationReply({ question, conversation, dispatch, plan, context, toolContext, previousTurns, step }) {
+// What a conversation answer may look back on when no catalog was loaded: the
+// recorded turns (question, answer, shown rows), else the last messages.
+function conversationHistory(context) {
+  const turns = (context.resolutionContext?.turns || []).slice(-3);
+  const previousTurns = turns.map(turn => ({ question: turn.question, status: turn.status, contract: turn.contract || undefined,
+    workflow: turn.workflow?.name || undefined, answer: turn.contract ? undefined : String(turn.reply || '').slice(0, 400),
+    result: turn.result ? { columns: turn.result.columns, rowCount: turn.result.rowCount,
+      rows: (turn.result.preview || []).slice(0, 10).map((row, index) => [index + 1, ...row]) } : undefined }));
+  const recent = previousTurns.length ? [] : (context.resolutionContext?.recent || []).slice(-4)
+    .map(item => ({ role: item.role, content: String(item.content || '').slice(0, 600) }));
+  return { previousTurns, recent };
+}
+
+async function conversationReply({ question, conversation, dispatch, plan, context, toolContext, previousTurns, recent = [], step }) {
   if ((toolContext.allowedToolNames || []).some(name => name.startsWith('mcp_'))) return { fallback: 'V2_EXTERNAL_TOOLS' };
-  return require('./conversation_answer').chat({ question, conversation, dispatch, plan, context, previousTurns, step });
+  return require('./conversation_answer').chat({ question, conversation, dispatch, plan, context, previousTurns, recent, step });
 }
 
 function exportFormat(contract, plan) {
@@ -850,10 +918,10 @@ async function resolveValues(textFilters, contract, toolManager, toolContext, st
   return { changes };
 }
 
-function render(compiled, call, question, groupBy, { today = null } = {}) {
+function render(compiled, call, question, groupBy, { today = null, brief = false } = {}) {
   const rows = call.result.rows || [];
   const analysis = require('../harness/analysis_response');
-  const scope = compiled.scope.length ? `Phạm vi: ${compiled.scope.join('; ')}.` : '';
+  const scope = compiled.scope.length && !brief ? `Phạm vi: ${compiled.scope.join('; ')}.` : '';
   // SUM over no matching rows still returns one row of NULLs: that is no data,
   // not a value. A COUNT of 0 is a real answer and is rendered.
   const measures = compiled.outputs.filter(item => item.kind === 'measure');
@@ -874,7 +942,7 @@ function render(compiled, call, question, groupBy, { today = null } = {}) {
   const shown = { ...call, result: { ...call.result, displayNames: {},
     rows: months.length ? rows.map(row => ({ ...row, ...Object.fromEntries(months.map(alias => [alias, monthText(row[alias])])) })) : rows,
     units: { ...Object.fromEntries(measures.filter(item => item.unit).map(item => [item.alias, item.unit])), ...call.result.units } } };
-  const numberColumns = measures.map(item => item.alias);
+  const numberColumns = [...measures, ...compiled.outputs.filter(item => item.kind === 'derived')].map(item => item.alias);
   const table = () => require('../harness/grounded_reply').buildSqlRowsFallbackReply(shown, {}, { forceTable: rows.length > 1, numberColumns });
   if (compiled.analysis === 'forecast') body = require('./forecast').reply({ call, compiled, question, today, actual: table() });
   if (!body) {
@@ -895,9 +963,10 @@ function render(compiled, call, question, groupBy, { today = null } = {}) {
   const basis = measures.filter(item => item.column).map(item => item.metric
     ? `${item.alias} theo chỉ tiêu đã duyệt (${item.aggregation}(${item.column})${item.unit ? `, đơn vị ${item.unit}` : ''})`
     : `${item.alias} = ${item.aggregation}(${item.column})`);
-  const method = basis.length ? `Cách tính: ${basis.join('; ')}.\n\n` : '';
+  const derivedMethod = require('./derived').method(compiled);
+  const method = basis.length && !brief ? `Cách tính: ${basis.join('; ')}.${derivedMethod ? ` ${derivedMethod}` : ''}\n\n` : '';
   return `${scope ? `${scope}\n` : ''}${scope && !method ? '\n' : ''}${method}${body}${more}${note}`;
 }
 
-module.exports = { run, answerWithoutCatalog, libraryPrompt, render, alsoContract, listGroupRefs, groupOutput, decode, applyRoles, carryFilters, keepMeasures, completeFollowup, uncovered, chartArgs, describeWorkflows, previousRows, datasetChart, contractSchema,
+module.exports = { run, answerWithoutCatalog, conversationHistory, breakdownContract, libraryPrompt, render, alsoContract, listGroupRefs, groupOutput, decode, applyRoles, carryFilters, keepMeasures, completeFollowup, uncovered, chartArgs, describeWorkflows, previousRows, datasetChart, contractSchema,
   validateContract: validate };

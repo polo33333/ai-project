@@ -5120,6 +5120,37 @@ body.dictionary-modal-open {
   margin-bottom: 4px;
 }
 
+.chat-markdown-list li.chat-markdown-subitem {
+  margin-left: 20px;
+  list-style-type: circle;
+}
+
+.chat-markdown-heading {
+  margin: 14px 0 6px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.chat-markdown-heading:first-child { margin-top: 0; }
+.chat-markdown-h1 { font-size: 1.3em; }
+.chat-markdown-h2 { font-size: 1.2em; }
+.chat-markdown-h3 { font-size: 1.1em; }
+.chat-markdown-h4, .chat-markdown-h5, .chat-markdown-h6 { font-size: 1em; }
+
+.chat-markdown-rule {
+  margin: 12px 0;
+  border: 0;
+  border-top: 1px solid currentColor;
+  opacity: .18;
+}
+
+.chat-markdown-quote {
+  margin: 8px 0;
+  padding: 6px 12px;
+  border-left: 3px solid currentColor;
+  opacity: .85;
+}
+
 .chat-inline-code {
   padding: 2px 6px;
   border-radius: 4px;

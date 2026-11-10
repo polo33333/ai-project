@@ -360,7 +360,7 @@ function renderPageChatSessionFiles() {
   // Same search folding and card layout as the conversation history column.
   const searchable = value => String(value).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd').toLocaleLowerCase('vi');
   const query = searchable((document.getElementById('page-chat-session-files-search')?.value || '').trim());
-  const icons = { png: 'fa-file-image', jpg: 'fa-file-image', jpeg: 'fa-file-image', webp: 'fa-file-image', pdf: 'fa-file-pdf', docx: 'fa-file-word', xlsx: 'fa-file-excel', csv: 'fa-file-excel' };
+  const icons = { png: 'fa-file-image', jpg: 'fa-file-image', jpeg: 'fa-file-image', webp: 'fa-file-image', pdf: 'fa-file-pdf', docx: 'fa-file-word', xlsx: 'fa-file-excel', csv: 'fa-file-excel', pptx: 'fa-file-powerpoint' };
   const startToday = new Date(new Date().setHours(0, 0, 0, 0)).getTime();
   const groupFor = time => time >= startToday ? 'Hôm nay' : time >= startToday - 86400000 ? 'Hôm qua' : 'Trước đó';
   const shown = files.map((file, index) => ({ file, index })).filter(({ file }) => !query || searchable(file.name).includes(query));
@@ -389,7 +389,7 @@ function renderPageChatSessionFiles() {
     item.className = `chat-session-item chat-file-item${selected ? ' is-current' : ''}`;
     item.innerHTML = `
       <button type="button" class="chat-session-main" aria-pressed="${selected}" title="${selected ? 'Bỏ chọn tệp' : 'Chọn tệp để hỏi tiếp'}">
-        <i aria-hidden="true" class="${selected ? 'fa-solid fa-check' : `fa-regular ${icons[extension] || 'fa-file-lines'}`}"></i>
+        <i aria-hidden="true" class="${selected ? 'fa-solid fa-check' : `fa-solid ${icons[extension] || 'fa-file-lines'}`}"></i>
         <span class="chat-session-copy"><span class="chat-session-title-line"><span class="chat-session-title"></span></span></span>
         <span class="chat-session-meta"><time>${escapeChatMarkdown(time)}</time></span>
         <span class="chat-session-preview">${escapeChatMarkdown([size, extension.toUpperCase(), file.uploads > 1 ? `đã tải ${file.uploads} lần` : '', selected ? 'đã chọn' : ''].filter(Boolean).join(' · '))}</span>
@@ -908,7 +908,7 @@ function parseMarkdownInline(value) {
   let html = escapeChatMarkdown(sanitizeSystemPaths(value));
   html = html.replace(/(^|[\s:])(\/(?:api\/)?exports\/[^\s<>()`]+\.(?:xlsx?|csv|pdf))(?=$|[\s,.!?<])/gi,
     '$1<a class="chat-download-link" href="$2" download><i class="fa-solid fa-download"></i>Tải file tại đây</a>');
-  html = html.replace(/\[([^\]]+)\]\s*\(\s*(\/(?:api\/)?exports\/[^)\s]+)\s*\)/g,
+  html = html.replace(/\[([^\]]+)\]\s*\(\s*(\/(?:api\/)?exports\/[^)\s]+|\/api\/chat\/attachments\/file\?[^)\s]+)\s*\)/g,
     '<a class="chat-download-link" href="$2" download><i class="fa-solid fa-download"></i>$1</a>');
   html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g,
     '<a class="chat-answer-link" href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
@@ -1055,13 +1055,37 @@ function parseMarkdown(text) {
       continue;
     }
 
-    if (/^\s*[-*\u2022]\s+/.test(lines[index])) {
+    // Headings: "# " to "###### ". Models write them for report sections.
+    const heading = lines[index].match(/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
+    if (heading) {
+      blocks.push(`<div class="chat-markdown-heading chat-markdown-h${heading[1].length}" role="heading" aria-level="${Math.min(6, heading[1].length + 2)}">${parseMarkdownInline(heading[2])}</div>`);
+      index += 1;
+      continue;
+    }
+    if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(lines[index])) { blocks.push('<hr class="chat-markdown-rule">'); index += 1; continue; }
+    if (/^\s*>\s?/.test(lines[index])) {
+      const quoted = [];
+      while (index < lines.length && /^\s*>\s?/.test(lines[index])) quoted.push(parseMarkdownInline(lines[index++].replace(/^\s*>\s?/, '')));
+      blocks.push(`<blockquote class="chat-markdown-quote">${quoted.join('<br>')}</blockquote>`);
+      continue;
+    }
+
+    // Bulleted and numbered lists. An indented item is shown one level in.
+    const bullet = /^(\s*)[-*\u2022]\s+/, numbered = /^(\s*)(\d{1,3})[.)]\s+/;
+    const marker = bullet.test(lines[index]) ? bullet : numbered.test(lines[index]) ? numbered : null;
+    if (marker) {
       const items = [];
-      while (index < lines.length && /^\s*[-*\u2022]\s+/.test(lines[index])) {
-        items.push(`<li>${parseMarkdownInline(lines[index].replace(/^\s*[-*\u2022]\s+/, ''))}</li>`);
+      const start = marker === numbered ? Number(lines[index].match(numbered)[2]) : null;
+      const base = lines[index].match(marker)[1].length;
+      while (index < lines.length && (marker.test(lines[index]) || (marker === numbered && bullet.test(lines[index]) && lines[index].match(bullet)[1].length > base))) {
+        const nested = !marker.test(lines[index]) || lines[index].match(marker)[1].length >= base + 2;
+        const body = lines[index].replace(marker.test(lines[index]) ? marker : bullet, '');
+        items.push(`<li${nested ? ' class="chat-markdown-subitem"' : ''}>${parseMarkdownInline(body)}</li>`);
         index += 1;
       }
-      blocks.push(`<ul class="chat-markdown-list">${items.join('')}</ul>`);
+      blocks.push(marker === numbered
+        ? `<ol class="chat-markdown-list chat-markdown-ordered"${start > 1 ? ` start="${start}"` : ''}>${items.join('')}</ol>`
+        : `<ul class="chat-markdown-list">${items.join('')}</ul>`);
       continue;
     }
 
@@ -1072,8 +1096,13 @@ function parseMarkdown(text) {
   return blocks.join('<br>')
     .replace(/<br>(<div class="chat-markdown-table-wrap">)/g, '$1')
     .replace(/(<\/div>)<br>/g, '$1')
-    .replace(/<br>(<ul class="chat-markdown-list">)/g, '$1')
-    .replace(/(<\/ul>)<br>/g, '$1');
+    .replace(/<br>(<(?:ul|ol) class="chat-markdown-list)/g, '$1')
+    .replace(/(<\/(?:ul|ol)>)<br>/g, '$1')
+    .replace(/(?:<br>)+(<div class="chat-markdown-heading)/g, '$1')
+    .replace(/(role="heading" aria-level="\d">(?:(?!<\/div>).)*<\/div>)(?:<br>)+/g, '$1')
+    .replace(/(?:<br>)?(<hr class="chat-markdown-rule">)(?:<br>)?/g, '$1')
+    .replace(/(?:<br>)?(<blockquote class="chat-markdown-quote">)/g, '$1')
+    .replace(/(<\/blockquote>)<br>/g, '$1');
 }
 
 // Render Chart.js
@@ -1221,9 +1250,11 @@ function disposeThinkingBubble(root) {
 
 function renderPageChatDownloadAction(downloadUrl, renderedAnswer = '', details = {}) {
   const url = String(downloadUrl || '').trim();
-  if (!/^\/api\/exports\/[^\s<>"']+$/i.test(url)) return '';
+  const attachmentOutput = /^\/api\/chat\/attachments\/file\?[^\s<>"']+$/i.test(url);
+  if (!attachmentOutput && !/^\/api\/exports\/[^\s<>"']+$/i.test(url)) return '';
   if (renderedAnswer.includes(`href="${escapeChatMarkdown(url)}"`)) return '';
-  let filename = url.split('/').pop().split(/[?#]/)[0];
+  // A result file's address carries ids only, so its name comes from the link text.
+  let filename = attachmentOutput ? String(details.label || 'ket_qua.xlsx') : url.split('/').pop().split(/[?#]/)[0];
   try { filename = decodeURIComponent(filename); } catch (_) { /* Retain malformed encoded names as text. */ }
   const extension = filename.match(/\.([a-z0-9]+)$/i)?.[1]?.toUpperCase() || 'FILE';
   const spreadsheet = ['XLSX','XLS','CSV','TSV'].includes(extension);
@@ -1896,11 +1927,7 @@ async function sendPageChatMessage(retryQuestion, retryContext = null) {
     // A retry re-asks the stored files by reference, whichever uploads they came from.
     const storedFiles=isRetry?(userRecord.attachments||[]).filter(file=>file.batchId&&file.id):[];
     if(hasAttachments&&!attachedFiles.length&&!storedFiles.length&&!userRecord.attachmentBatchId)throw new Error('Tệp chưa được tải lên. Vui lòng đính kèm và gửi lại.');
-    const data = hasAttachments ? await window.ChatAttachments.submit(attachedFiles.length?attachedFiles:storedFiles,{
-      sessionId:session.id,...(storedFiles.length?{}:{batchId:userRecord.attachmentBatchId}),question:requestMessage,
-      providerId:selectedProviderId,history:requestPayload.history,
-      ...(isRetry?{retryMessageIndex:requestPayload.retryMessageIndex}:{})
-    },requestController.signal) : await fetchStreamingChat(requestPayload, event => {
+    const onProgressEvent = event => {
       if (event.type === 'reasoning_delta') {
         const previous = progressEvents.find(item => item.type === 'reasoning_delta' && item.reasoningId === event.reasoningId && item.iteration === event.iteration);
         if (previous) previous.delta = (previous.delta + (event.delta || '')).slice(0, 32000);
@@ -1908,7 +1935,12 @@ async function sendPageChatMessage(retryQuestion, retryContext = null) {
       } else progressEvents.push(event);
       addThinkingStep(thinkingId, event.icon || 'circle-notch', event.label || 'Đang xử lý', event.status || 'running', event);
       window.updatePageChatMiniPanel({ status: 'running', label: event.label || 'Đang xử lý yêu cầu…' });
-    }, requestController.signal,event=>answerPreview?.update(event));
+    };
+    const data = hasAttachments ? await window.ChatAttachments.submit(attachedFiles.length?attachedFiles:storedFiles,{
+      sessionId:session.id,...(storedFiles.length?{}:{batchId:userRecord.attachmentBatchId}),question:requestMessage,
+      providerId:selectedProviderId,history:requestPayload.history,
+      ...(isRetry?{retryMessageIndex:requestPayload.retryMessageIndex}:{})
+    },requestController.signal,undefined,{onProgress:onProgressEvent,onAnswer:event=>answerPreview?.update(event)}) : await fetchStreamingChat(requestPayload, onProgressEvent, requestController.signal,event=>answerPreview?.update(event));
     if(hasAttachments&&Array.isArray(data.attachments)) {
       userRecord.attachmentBatchId=data.batchId||null;userRecord.attachments=data.attachments;
       const userNode=[...container.querySelectorAll('.chat-user-message-row')].find(node=>node._chatRecord===userRecord);
@@ -2085,7 +2117,10 @@ async function sendPageChatMessage(retryQuestion, retryContext = null) {
     if (workflowHandoff && data.execution?.id) container.querySelectorAll(`[data-automation-run="${CSS.escape(data.execution.id)}"]`).forEach(node => {
       node.classList.add('wp-handoff'); node.addEventListener('animationend', () => node.classList.remove('wp-handoff'), { once: true });
     });
-    if(!hasAttachments)requestPageChatSuggestions(session,isRetry ? retryContext.record : answerRecord,data.provider?.id);
+    // Follow-ups the server derived from the answer need no model call; otherwise ask for reply suggestions as before.
+    const serverSuggestions=(Array.isArray(data.followupSuggestions)?data.followupSuggestions:[]).filter(item=>item?.speaker==='user'&&typeof item.label==='string'&&typeof item.prompt==='string').slice(0,3);
+    if(serverSuggestions.length){(isRetry ? retryContext.record : answerRecord).followUpSuggestions=serverSuggestions;renderQuickPrompts();}
+    else if(!hasAttachments)requestPageChatSuggestions(session,isRetry ? retryContext.record : answerRecord,data.provider?.id);
     window.updatePageChatMiniPanel({ status: data.execution ? 'complete' : data.completionStatus === 'PARTIAL' ? 'error' : 'complete',
       label: data.execution ? 'Theo dõi tác vụ trong hội thoại' : data.completionStatus === 'PARTIAL' ? 'Một phần yêu cầu chưa hoàn tất' : 'Đã hoàn thành câu trả lời' });
     if (typeof fetchChatHistory === 'function') fetchChatHistory();

@@ -189,11 +189,11 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'search_knowledge_base',
-    description: 'Tìm kiếm tri thức Semantic Vector Search trong Qdrant Vector DB (Tài liệu, PDF, quy trình, mô tả dữ liệu bóc tách).',
+    description: 'Tìm đoạn liên quan trong thư viện tài liệu của doanh nghiệp (hướng dẫn sử dụng, quy trình, quy định, kế hoạch, đặc tả). Dùng khi câu hỏi cần nội dung văn bản chứ không phải bản ghi trong CSDL; số liệu, danh sách bản ghi thì dùng công cụ SQL. Trả về các đoạn kèm tên tài liệu, trang, mục để trích dẫn.',
     parameters: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: 'Câu hỏi hoặc từ khóa ngữ nghĩa cần tìm kiếm trong Vector DB' },
+        query: { type: 'string', description: 'Câu tìm kiếm độc lập, viết bằng ngôn ngữ của câu hỏi; nêu rõ đối tượng thay vì "phần đó", "tài liệu trên". Tên tệp trong câu sẽ giới hạn tìm trong tài liệu đó.' },
         limit: { type: 'integer', minimum: 1, maximum: 20, description: 'Số lượng kết quả liên quan nhất (mặc định 5)' }
       },
       required: ['query']
@@ -864,13 +864,13 @@ class ToolRegistry {
   async _searchKnowledgeBase({ query, limit = 5 }, context = {}) {
     if (!query) return { success: false, error: 'Thiếu từ khóa/câu hỏi tra cứu Vector DB.' };
     try {
-      const safeLimit = Math.max(1, Math.min(10, Number(limit) || 5));
+      const safeLimit = Math.max(1, Math.min(12, Number(limit) || 5));
       const destination = context.modelDestination;
       const documents = libraryService.getDocuments().filter(document => !destination || require('../governance/context').canSend(document, destination.id, destination.local));
       if (!documents.length) return { success: true, result: { query, totalResults: 0, documents: [], message: 'Không có tài liệu được cấp quyền xử lý bởi model hiện tại.' } };
       // A file name in the query scopes the search to that document; its passages are still ranked.
       const rag = require('../knowledge/rag');
-      const retrieval = await rag.retrieve({ question: query, previous: context.ragPrevious || null,
+      const retrieval = await rag.retrieve({ question: query, previous: context.ragPrevious || null, tokenBudget: context.documentBudget || null,
         limit: safeLimit, documentIds: documents.map(document => document.id), scopeMode: 'selected' });
       const results = retrieval.results;
       return {

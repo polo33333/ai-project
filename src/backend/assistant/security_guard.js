@@ -105,18 +105,19 @@ class SecurityGuard {
     }
 
     // Giới hạn tập kết quả ngoài cùng. Với CTE, chèn TOP vào SELECT sau CTE.
-    if (!/\bSELECT\s+TOP\s*\(?\s*\d+/i.test(cleaned)) {
-      if (upper.startsWith('SELECT')) {
-        cleaned = cleaned.replace(/^SELECT\s+/i, 'SELECT TOP 100 ');
-      } else {
-        const outerSelect = cleaned.match(/\)\s*SELECT\s+/ig);
-        if (!outerSelect?.length) {
-          return { safe: false, error: 'Bảo mật: Không xác định được truy vấn SELECT ngoài cùng của CTE.' };
-        }
-        const marker = outerSelect[outerSelect.length - 1];
-        const index = cleaned.lastIndexOf(marker);
-        cleaned = `${cleaned.slice(0, index)}${marker.replace(/SELECT\s+/i, 'SELECT TOP 100 ')}${cleaned.slice(index + marker.length)}`;
+    // SQL Server wants DISTINCT/ALL before TOP. Only the outermost SELECT's own TOP is a limit:
+    // a TOP inside a subquery or CTE leaves the final result unlimited.
+    const limit = text => /^SELECT\s+(?:(?:DISTINCT|ALL)\s+)?TOP\b/i.test(text) ? text
+      : text.replace(/^SELECT\s+(?:(?:DISTINCT|ALL)\s+)?/i, head => `${head}TOP 100 `);
+    if (upper.startsWith('SELECT')) cleaned = limit(cleaned);
+    else {
+      const outerSelect = cleaned.match(/\)\s*SELECT\s+/ig);
+      if (!outerSelect?.length) {
+        return { safe: false, error: 'Bảo mật: Không xác định được truy vấn SELECT ngoài cùng của CTE.' };
       }
+      const marker = outerSelect[outerSelect.length - 1];
+      const start = cleaned.lastIndexOf(marker) + marker.search(/SELECT/i);
+      cleaned = cleaned.slice(0, start) + limit(cleaned.slice(start));
     }
 
     // SQL Server interprets bare string literals through the database code page.

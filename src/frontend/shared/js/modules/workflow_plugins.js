@@ -1616,6 +1616,14 @@
     const target = [...document.querySelectorAll('[data-automation-run]')].reverse().find(item => item.dataset.automationRun === id && !item.dataset.executionArchived);
     target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
+  // The result is a card, not text, so it is revealed in reading order: summary, heading, then the table
+  // row by row. Web Animations leave no class or style behind, so the saved chat markup is unaffected.
+  function revealResult(node) {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.hidden) return;
+    const parts = [...node.querySelectorAll('.wp-result-summary > span, .wp-result-content > h4, .wp-table-toolbar, .workflow-result-table thead tr, .workflow-result-table tbody tr, .wp-result-chart, .wp-result-empty')];
+    parts.slice(0, 60).forEach((part, index) => part.animate?.([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 220, delay: Math.min(index, 30) * 45, easing: 'ease-out', fill: 'backwards' }));
+  }
   function mount(node, execution) {
     if(window.ChatStream?.holdWorkflowUpdate(node,execution)){
       if(!views.has(node)||execution.revision>=views.get(node).revision)views.set(node,execution);
@@ -1626,6 +1634,7 @@
     bubble?.querySelectorAll('.answer-status').forEach(status => status.remove());
     // Chat history snapshots this node during workflow-execution-updated.
     // Loading state belongs to the live request, never to the saved markup.
+    const restored = node.dataset.restoring === 'true', before = views.get(node);
     delete node.dataset.restoring;
     const settleScroll = followChatPanel(node);
     node.dataset.automationRun = execution.id || '';
@@ -1639,6 +1648,8 @@
     delete node.dataset.executionArchived;
     views.set(node, execution); renderExecution(node, execution);
     node.dispatchEvent(new CustomEvent('workflow-execution-updated', { bubbles: true, detail: { execution } }));
+    // A run that finishes while the user watches shows its result piece by piece; saved runs appear as they are.
+    if (execution.status === 'SUCCEEDED' && !restored && (before ? before.id === execution.id && before.status !== 'SUCCEEDED' : true)) revealResult(node);
     settleScroll?.();
     if (execution.parentRunId) {
       for (const [parentNode, parent] of views) {

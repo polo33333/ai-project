@@ -5,7 +5,7 @@ const crypto=require('node:crypto');
 const processing=require('./attachment_processing');
 const ROOT=path.resolve(__dirname,'../../..','uploads','chat');
 const MAX_FILE=10*1024*1024, MAX_TOTAL=20*1024*1024, MAX_FILES=5;
-const EXTENSIONS=new Set(['.pdf','.docx','.txt','.md','.csv','.xlsx','.png','.jpg','.jpeg','.webp']);
+const EXTENSIONS=new Set(['.pdf','.docx','.pptx','.txt','.md','.csv','.xlsx','.png','.jpg','.jpeg','.webp']);
 const REPLY='Tính năng xử lý tệp đang phát triển.';
 const retentionDays=()=>Math.max(1,Number(process.env.CHAT_ATTACHMENT_RETENTION_DAYS)||7);
 const fail=(message,statusCode=400)=>Object.assign(new Error(message),{statusCode});
@@ -16,10 +16,12 @@ async function read(owner,batchId,fileId,{root=ROOT}={}) {
  let manifest;
  try{manifest=JSON.parse(await fs.readFile(path.join(root,batchId,'manifest.json'),'utf8'));}catch{throw fail('Không tìm thấy tệp.',404);}
  if(manifest.owner!==owner)throw fail('Không tìm thấy tệp.',404);
- const file=manifest.files.find(item=>item.id===fileId);
+ const output=(manifest.outputs||[]).find(item=>item.id===fileId);
+ const file=output||manifest.files.find(item=>item.id===fileId);
  if(!file||path.basename(file.storedName)!==file.storedName)throw fail('Không tìm thấy tệp.',404);
- const bytes=await fs.readFile(path.join(root,batchId,file.storedName));
- const types={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.pdf':'application/pdf','.txt':'text/plain','.md':'text/plain','.csv':'text/plain'};
+ const bytes=await fs.readFile(path.join(root,batchId,...(output?['outputs']:[]),file.storedName));
+ const types={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.pdf':'application/pdf','.txt':'text/plain','.md':'text/plain','.csv':'text/plain',
+  ...(output?{'.xlsx':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','.csv':'text/csv'}:{})};
  return {name:file.name,size:bytes.length,type:types[path.extname(file.storedName)]||'application/octet-stream',bytes};
 }
 function validate(files) {
@@ -28,7 +30,7 @@ function validate(files) {
  return files.map(file=>{
   if(typeof file?.name!=='string'||!file.name||file.name.length>255)throw fail('Tên tệp không hợp lệ.');
   const extension=path.extname(file.name).toLowerCase();
-  if(!EXTENSIONS.has(extension))throw fail('Chỉ hỗ trợ PDF, DOCX, XLSX, CSV, TXT, MD và ảnh PNG, JPG, WEBP.');
+  if(!EXTENSIONS.has(extension))throw fail('Chỉ hỗ trợ PDF, DOCX, PPTX, XLSX, CSV, TXT, MD và ảnh PNG, JPG, WEBP.');
   if(typeof file.base64!=='string'||file.base64.length>Math.ceil(MAX_FILE/3)*4)throw fail('Mỗi tệp tối đa 10 MB.',413);
   const bytes=Buffer.from(file.base64,'base64');
   if(bytes.toString('base64')!==file.base64)throw fail('Dữ liệu tệp không hợp lệ.');
@@ -47,6 +49,8 @@ function response(entries,batchId,result) {
  return {status:'success',completionStatus:'SUCCESS',reply,replyText:reply,batchId,
   tokenUsage:result?.tokenUsage||null,providerId:result?.providerId||null,modelName:result?.modelName||null,providerName:result?.providerName||null,
   provider:result?.providerId?{id:result.providerId,name:result.providerName,model:result.modelName}:null,
+  ...(result?.chartSpec?{chartSpec:result.chartSpec}:{}),
+  ...(result?.outputs?.length?{outputs:result.outputs.map(({id,name,size,rowCount,batchId:owner})=>({id,name,size,rowCount,batchId:owner}))}:{}),
   attachments:entries.map(({id,name,size,type,batchId:owner,processing:state})=>({id,name,size,type,batchId:owner,...(state?{processingStatus:state.status,processingNote:state.note||null}:{})})),fileProcessingStatus:status};
 }
 // The audit log carries file metadata only; questions and content stay inside the batch folder.
@@ -145,7 +149,7 @@ async function answerFiles(entries,batch,body,options) {
  const run=options.processor||processing.answer;
  let result;
  try{result=await run({files:entries,question:typeof body.question==='string'?body.question.slice(0,4000):batch?.manifest.question||'',
-  providerId:typeof body.providerId==='string'?body.providerId.slice(0,100):null,history:body.history,signal:options.signal});}
+  providerId:typeof body.providerId==='string'?body.providerId.slice(0,100):null,history:body.history,signal:options.signal,onProgress:options.onProgress,onAnswer:options.onAnswer,channel:body.channel,systemData:options.systemData||null,sessionId:typeof body.sessionId==='string'?body.sessionId.slice(0,200):batch?.manifest.sessionId||''});}
  catch(error) {
   // The files are already stored, so report a processing failure the user can retry with the same files.
   if(options.signal?.aborted)throw error;
@@ -159,9 +163,17 @@ async function answerFiles(entries,batch,body,options) {
   Object.assign(batch.manifest,{processingStatus:'processed',processedAt:new Date().toISOString(),answeredBy:result.providerId||null});
   await fs.writeFile(path.join(batch.directory,'manifest.json'),JSON.stringify(batch.manifest,null,2),{mode:0o600});
  }
+ // Result files live beside the uploads they came from, so they share the owner check and the retention.
+ for(const output of result.outputs||[]) {
+  const holder=await loadBatch(options.root||ROOT,options.owner,output.batchId);
+  (holder.manifest.outputs||=[]).push({id:output.id,name:output.name,size:output.size,rowCount:output.rowCount,storedName:output.storedName,createdAt:new Date().toISOString()});
+  await fs.writeFile(path.join(holder.directory,'manifest.json'),JSON.stringify(holder.manifest,null,2),{mode:0o600});
+  if(batch?.manifest.id===output.batchId)batch.manifest.outputs=holder.manifest.outputs;
+ }
  return response(entries.map(entry=>states.has(entry.id)?{...entry,processing:states.get(entry.id)}:entry),batchId,result);
 }
-async function submit(owner,body,{root=ROOT,...options}={}) {
+async function submit(owner,body,{root=ROOT,...rest}={}) {
+ const options={...rest,root,owner};
  if(!owner)throw fail('Bạn cần đăng nhập để tải tệp.',401);
  if(!body||typeof body!=='object'||Array.isArray(body))throw fail('Yêu cầu tải tệp không hợp lệ.');
  cleanup(root).catch(()=>{});

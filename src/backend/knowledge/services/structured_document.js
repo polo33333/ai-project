@@ -87,6 +87,18 @@ async function extract(buffer, fileType) {
       return parts;
     });
   }
+  if (type === 'PPTX') {
+    // One part per slide: its text boxes in order, the first line (usually the title) as the section.
+    const archive = XLSX.CFB.read(buffer, { type: 'buffer' });
+    const slides = archive.FullPaths.map((name, index) => ({ number: Number(name.match(/ppt\/slides\/slide(\d+)\.xml$/i)?.[1]), entry: archive.FileIndex[index] }))
+      .filter(slide => slide.number && slide.entry?.content).sort((a, b) => a.number - b.number);
+    if (!slides.length) throw new Error('PPTX_HAS_NO_SLIDES');
+    return slides.map(slide => {
+      const xml = Buffer.from(slide.entry.content).toString('utf8');
+      const lines = xml.split(/<\/a:p>/).map(paragraph => clean(decode([...paragraph.matchAll(/<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/g)].map(run => run[1]).join('')))).filter(Boolean);
+      return { page: slide.number, section: lines[0] ? lines[0].slice(0, 120) : null, text: lines.join('\n') };
+    }).filter(part => part.text);
+  }
   if (['TXT', 'MD', 'SQL'].includes(type)) return sections(clean(buffer.toString('utf8')));
   throw new Error(`Định dạng ${type} chưa được hỗ trợ.`);
 }

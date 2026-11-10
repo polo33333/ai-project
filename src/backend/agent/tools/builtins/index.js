@@ -578,11 +578,11 @@ class SearchKnowledgeTool extends BaseTool {
   constructor() {
     super({
       name: 'search_knowledge_base',
-      description: 'Tìm kiếm tri thức Semantic Vector Search trong Qdrant Vector DB (Tài liệu, PDF, quy trình, mô tả dữ liệu bóc tách).',
+      description: 'Tìm đoạn liên quan trong thư viện tài liệu của doanh nghiệp (hướng dẫn sử dụng, quy trình, quy định, kế hoạch, đặc tả). Dùng khi câu hỏi cần nội dung văn bản chứ không phải bản ghi trong CSDL; số liệu, danh sách bản ghi thì dùng công cụ SQL. Trả về các đoạn kèm tên tài liệu, trang, mục để trích dẫn.',
       parameters: {
         type: 'object',
         properties: {
-          query: { type: 'string', description: 'Câu hỏi hoặc từ khóa ngữ nghĩa cần tìm kiếm trong Vector DB' },
+          query: { type: 'string', description: 'Câu tìm kiếm độc lập, viết bằng ngôn ngữ của câu hỏi; nêu rõ đối tượng thay vì "phần đó", "tài liệu trên". Tên tệp trong câu sẽ giới hạn tìm trong tài liệu đó.' },
           limit: { type: 'integer', minimum: 1, maximum: 20, description: 'Số lượng kết quả liên quan nhất (mặc định 5)' }
         },
         required: ['query']

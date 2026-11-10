@@ -42,4 +42,23 @@ function fitOptionalMessages(messages = [], options = {}) {
   return { messages: selected, estimate: { contextWindow, outputReserve, requiredTokens, margin, available, used, dropped: messages.length - selected.length } };
 }
 
-module.exports = { estimateTokens, fitOptionalMessages, measureMessages };
+// Context window and answer reserve of a provider. A cloud provider without a
+// configured window is no longer treated as a 16k local model: modern cloud
+// models hold far more, and the small default made long evidence get compacted.
+function limits(provider = {}) {
+  const local = require('./provider_classifier').isLocalProvider(provider);
+  const contextWindow = local ? positive(provider.numCtx || provider.contextWindow, positive(process.env.LOCAL_MODEL_NUM_CTX, 16384))
+    : positive(provider.contextWindow || provider.numCtx, positive(process.env.AI_PROVIDER_CONTEXT_WINDOW, 64000));
+  const outputReserve = local ? positive(provider.outputReserve || provider.numPredict, positive(process.env.LOCAL_MODEL_NUM_PREDICT, 2048))
+    : positive(provider.outputReserve, positive(process.env.AI_PROVIDER_OUTPUT_RESERVE, 2048));
+  return { local, contextWindow, outputReserve };
+}
+
+// Share of the window given to reference material (documents, attached files):
+// never below the configured base, a quarter of the usable window, capped.
+function referenceTokens(provider, base, cap) {
+  const { contextWindow, outputReserve } = limits(provider || {});
+  return Math.max(base, Math.min(cap, Math.floor((contextWindow - outputReserve) * 0.25)));
+}
+
+module.exports = { estimateTokens, fitOptionalMessages, measureMessages, limits, referenceTokens };

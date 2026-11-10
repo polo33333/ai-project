@@ -56,7 +56,7 @@ async function runContractStage(s) {
           trace.training.responseEvaluation = { valid: succeeded, score: succeeded ? 1 : 0, failures: succeeded ? [] : [`V2_${v2.status}`] };
           trace.executionBudget = budget.snapshot(); trace.durationMs = Date.now() - trace.startTime;
           emitProgress(onProgress, { type: 'request_completed', label: 'Đã hoàn thành câu trả lời', status: 'done', icon: 'check', durationMs: trace.durationMs });
-          return { replyText: security.maskSensitiveData(v2.reply), toolCalls, citationEvidence: v2.citationEvidence || [], usedProvider: s.activeProvider,
+          return { replyText: security.maskSensitiveData(v2.reply), toolCalls, citationEvidence: v2.citationEvidence || [], suggestions: v2.suggestions || [], usedProvider: s.activeProvider,
             providerFallbacks, tokenUsage: trace.tokenUsage, trace, conversation };
         }
         trace.steps.push({ type: 'V2_FALLBACK', code: v2.fallback || 'V2_NO_ANSWER' });

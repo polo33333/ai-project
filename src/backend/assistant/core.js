@@ -157,29 +157,7 @@ class IntelligentCore {
     let documentContext = '';
     let webContext = '';
     let webTemporalGrounding = null;
-    if (webSearch) {
-      emitProgress(options.onProgress, { type: 'web_search_started', label: 'Đang tìm kiếm trên web', status: 'running', icon: 'globe' });
-      try {
-        const contextualizeWebSearch = memoryPolicy.isShortContextualFollowup(userMessage);
-        webTemporalGrounding = webSearchService.getTemporalGrounding(userMessage);
-        const contextualQuery = webSearchService.buildContextualQuery(userMessage, history, contextualizeWebSearch);
-        const webSearchQuery = webSearchService.groundTemporalQuery(contextualQuery, webTemporalGrounding);
-        const rawWebResults = await webSearchService.search(webSearchQuery, { signal: options.signal });
-        const webResults = webSearchService.rankResultsForTemporalGrounding(rawWebResults, webTemporalGrounding);
-        if (!webResults.length) throw new Error('Không tìm thấy kết quả web phù hợp.');
-        webContext = webResults.map((item, index) => `[Web ${index + 1}] ${item.title}\nURL: ${item.url}\n${item.snippet}`).join('\n\n');
-        contextSelection.webSearch = {
-          enabled: true, contextualized: contextualQuery !== userMessage,
-          query: webSearchQuery, temporalGrounding: webTemporalGrounding?.required ? webTemporalGrounding : null,
-          resultCount: webResults.length, sources: webResults.map(item => ({ title: item.title, url: item.url }))
-        };
-        emitProgress(options.onProgress, { type: 'web_search_completed', label: `Đã tìm thấy ${webResults.length} kết quả web`, status: 'done', icon: 'globe' });
-      } catch (error) {
-        if (options.signal?.aborted) throw error;
-        contextSelection.webSearch = { enabled: true, resultCount: 0, error: error.message };
-        emitProgress(options.onProgress, { type: 'web_search_completed', label: 'Không thể lấy kết quả web', status: 'error', icon: 'globe' });
-      }
-    }
+    // Web search requests return earlier through web_chat; this path never searches the web.
     if (!knowledgeSearchEnabled || webSearch) contextSelection.knowledgeMode = 'disabled';
     const knowledgeIntent = documentScopedRequest
       ? { needed: true, reason: selectedKnowledgeRequest ? 'selected_sources' : 'model_knowledge_flow' }
@@ -228,15 +206,15 @@ class IntelligentCore {
       }
       const retrievalDocumentIds = resolution.referencedDocumentIds || knowledgeSourceIds;
       const rag = require('../knowledge/rag');
-      const retrieval = await rag.retrieve({ question: resolution.resolvedQuery, limit: 6, documentIds: retrievalDocumentIds,
+      const documentBudget = rag.budgetFor(provider);
+      const retrieval = await rag.retrieve({ question: resolution.resolvedQuery, limit: rag.limitFor(documentBudget), tokenBudget: documentBudget, userSelected: retrievalDocumentIds.length > 0, documentIds: retrievalDocumentIds,
         scopeMode: retrievalDocumentIds.length ? 'selected' : 'all_authorized' });
       const relevant = retrieval.results;
       if (relevant.length) {
-        const contextWindow = Number(provider?.contextWindow || provider?.numCtx || process.env.LOCAL_MODEL_NUM_CTX || 16384);
-        const outputReserve = Number(provider?.outputReserve || process.env.LOCAL_MODEL_NUM_PREDICT || 2048);
+        const { contextWindow, outputReserve } = require('../agent/harness/context_budget').limits(provider || {});
         const requiredTokens = estimateTokens(userMessage) + estimateTokens(contextSelection.schemaContext || '') + (documentScopedRequest ? 0 : measureMessages(history)) + 512;
         const available = Math.max(0, contextWindow - outputReserve - requiredTokens - 256);
-        const packed = rag.pack(relevant, Math.min(Number(process.env.AI_DOCUMENT_CONTEXT_TOKENS || 3000), available));
+        const packed = rag.pack(relevant, Math.min(documentBudget, available));
         documentContext = packed.text;
         const packedHits = packed.selected;
         contextSelection.citationEvidence = packedHits;
@@ -288,7 +266,9 @@ ${strictSelectedKnowledge
     const generalToolNames = ['get_current_datetime', 'calculate_expression', 'calculate_stats',
       ...(options.session?.accountId && options.session?.id ? require('../governance/controller').workflowNames : []),
       ...toolRegistry.listTools(null, options).map(tool => tool.name).filter(name => name.startsWith('mcp_'))];
-    const enabledToolNames = contextSelection.mode === 'knowledge' ? [] : webSearch ? generalToolNames : null;
+    // dataOnly (lookups made for an attached file): read data, nothing else. No workflows, documents, charts or files.
+    const dataOnlyToolNames = ['search_schema', 'execute_sql_query', 'query_sql_metric', 'list_sql_metrics', 'get_join_path', 'resolve_date_range', 'get_glossary_term', 'get_current_datetime'];
+    const enabledToolNames = contextSelection.mode === 'knowledge' ? [] : webSearch ? generalToolNames : options.dataOnly ? dataOnlyToolNames : null;
     const effectiveUseTools = contextSelection.mode !== 'knowledge' && useTools && (contextSelection.useTools || enabledToolNames?.length > 0);
     const requestPlan = resolvePlan(userMessage, { ...trainingService.plan({ question: userMessage, selectedTables: contextSelection.selectedTables || [] }), dbSourceId: selectedDb?.id || null },
       { mode: contextSelection.mode, webSearch });
@@ -381,8 +361,7 @@ ${strictSelectedKnowledge
     if (!isLocalProvider(provider) && process.env.AI_PROVIDER_GUARDS_ENABLED !== 'false' && !strictSelectedKnowledge) {
       const required = [messages[0], messages.at(-1)];
       const fit = fitOptionalMessages(messages.slice(1, -1), {
-        contextWindow: provider.contextWindow || Number(process.env.AI_PROVIDER_CONTEXT_WINDOW || 16384),
-        outputReserve: provider.outputReserve || Number(process.env.AI_PROVIDER_OUTPUT_RESERVE || 2048),
+        ...(({ contextWindow, outputReserve }) => ({ contextWindow, outputReserve }))(require('../agent/harness/context_budget').limits(provider)),
         requiredTokens: measureMessages(required) + Math.ceil(JSON.stringify(effectiveUseTools ? toolRegistry.getOpenAiToolsFormat(enabledToolNames, options) : []).length / 3.2) + 256
       });
       messages = [required[0], ...fit.messages, required[1]];
@@ -408,6 +387,7 @@ ${strictSelectedKnowledge
           memoryDecision,
           resolutionContext,
           webSearch: Boolean(webSearch),
+          fullRows: options.fullRows === true,
           webSearchResultCount: contextSelection.webSearch?.resultCount || 0,
           webTemporalGrounding,
           signal: options.signal || null,
@@ -448,7 +428,7 @@ ${strictSelectedKnowledge
       };
       if (memoryPolicy.traceEnabled()) trace.memoryDecision = { ...memoryDecision, fallbackHistory: undefined, accountId: undefined };
 
-      return finish(this._buildSuccessResponse(
+      return finish({ ...this._buildSuccessResponse(
         userMessage,
         harnessResult.replyText,
         harnessResult.toolCalls,
@@ -457,7 +437,7 @@ ${strictSelectedKnowledge
         allFallbacks,
         contextSelection,
         trace
-      ));
+      ), followupSuggestions: harnessResult.suggestions || [] });
     } catch (agentErr) {
       if (options.signal?.aborted) throw agentErr;
       console.error(`[IntelligentCore] AgentHarness lỗi: ${agentErr.message}`);

@@ -64,7 +64,7 @@ class AiPersonaService {
     // A bare "hi" or "ok" is not a request for English; the model used to switch language on it.
     prompt += `Ngôn ngữ trả lời: mặc định luôn dùng tiếng Việt. Chỉ trả lời bằng tiếng Anh khi người dùng yêu cầu rõ, hoặc viết trọn câu hỏi/yêu cầu bằng tiếng Anh. Lời chào, từ ngắn hay từ mượn (như "hi", "hello", "ok", "thanks") không tính là hỏi bằng tiếng Anh: vẫn trả lời tiếng Việt.\n\n`;
     prompt += `Ứng dụng CÓ tính năng Tìm kiếm web do người dùng bật/tắt. Khi chưa có kết quả web và câu hỏi cần thông tin công khai cập nhật, trả lời ngắn rằng chưa có nguồn cập nhật để xác minh và đề nghị bật “Tìm kiếm web”. Không nói ứng dụng không hỗ trợ web hoặc không có kết nối internet. Không tra cứu SQL/schema hay kéo dữ liệu nội bộ cũ vào câu hỏi đó.\n\n`;
-    prompt += `Phạm vi bắt buộc: chỉ hỗ trợ dữ liệu, SQL read-only, báo cáo, thống kê, biểu đồ, schema, business glossary và tri thức doanh nghiệp đã kết nối. Với yêu cầu viết mã ứng dụng, đăng nhập/xác thực, quản trị hệ thống hoặc chủ đề ngoài phạm vi, từ chối ngắn gọn và nhắc lại phạm vi hỗ trợ. Không cung cấp hướng dẫn triển khai ngoài phạm vi.\n\n`;
+    prompt += `Phạm vi chính: dữ liệu, SQL read-only, báo cáo, thống kê, biểu đồ, schema, business glossary, tri thức doanh nghiệp đã kết nối và tệp người dùng gửi. Câu hỏi phục vụ công việc như giải thích khái niệm, diễn giải kết quả, soạn hoặc tóm tắt văn bản, tính toán: trả lời ngắn gọn, hữu ích, không từ chối. Chỉ từ chối yêu cầu viết mã ứng dụng, đăng nhập/xác thực hoặc quản trị hệ thống: nói ngắn gọn một câu và gợi ý việc có thể giúp. Số liệu nghiệp vụ luôn phải lấy từ công cụ, không tự nghĩ ra.\n\n`;
 
     if (schemaContext) {
       prompt += `# Cơ Sở Dữ Liệu SQL Server\n`;

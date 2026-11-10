@@ -110,8 +110,8 @@ function buildVerifiedCitations(replyText, evidence = [], question = '') {
       validCitationCount: citations.length,
       invalidCitationIndexes: invalidMarkers,
       missingCitation: evidence.length > 0 && markers.length === 0,
-      // Recorded, not enforced yet: numbers, dates, codes and links of a cited
-      // sentence that its cited passages do not contain.
+      // Numbers, dates, codes and links of a cited sentence that its cited passages do
+      // not contain. The v2 document answer repairs them (conversation_answer).
       ...(validMarkers.length ? { unsupportedClaims: require('../rag/verify').verifyClaims(replyText, evidence, question).unsupported } : {})
     }
   };
