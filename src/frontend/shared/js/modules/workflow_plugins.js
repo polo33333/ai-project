@@ -42,6 +42,8 @@
   function notify(message, failed = false) { const box = document.getElementById('wp-message'); if (box) { box.textContent = message; box.style.color = failed ? '#b91c1c' : ''; } else if (typeof showToast === 'function') showToast(message, failed ? 'error' : 'success'); }
   function button(text, action) { const element = document.createElement('button'); element.type = 'button'; element.className = 'btn-secondary-sm'; element.textContent = text; element.onclick = async () => { const idle = window.busyButton?.(element); if (idle === null) return; if (!idle) element.disabled = true; try { await action(); } catch (failure) { notify(failure.message, true); } finally { if (idle) idle(); else element.disabled = false; } }; return element; }
   const nodeIcons = { chart: 'fa-chart-column', transform: 'fa-wand-magic-sparkles', condition: 'fa-code-branch', assert: 'fa-shield-halved', collect: 'fa-list-check', delay: 'fa-clock', sql: 'fa-database', source: 'fa-layer-group', export: 'fa-file-export' };
+  // One Vietnamese name per step type, shared by the type picker and the badge on each step card.
+  const stepTypeLabels = { chart: 'Vẽ biểu đồ', transform: 'Chuẩn hóa dữ liệu', condition: 'Kiểm tra điều kiện', assert: 'Xác thực dữ liệu', collect: 'Thu thập thông tin', delay: 'Chờ', sql: 'Truy vấn dữ liệu', source: 'Đọc nguồn dữ liệu', export: 'Xuất file' };
   function icon(className) { const element = document.createElement('i'); element.className = `fa-solid ${className}`; element.setAttribute('aria-hidden', 'true'); return element; }
   function confirmDelete(message, { heading = 'Xác nhận xóa', action = 'Xóa', symbol = 'fa-trash-can' } = {}) {
     return new Promise(resolve => {
@@ -561,7 +563,7 @@
     return () => dirty ? JSON.parse(raw.value) : read();
   }
   function slotsEditor(container, initial) {
-    const section = document.createElement('section'); section.className = 'wp-slot-section'; section.innerHTML = '<h4>Thông tin cần thu thập</h4><p>Thêm ô nhập và câu hỏi để người dùng bổ sung khi chạy quy trình.</p>'; container.appendChild(section);
+    const section = document.createElement('section'); section.className = 'wp-slot-section'; section.innerHTML = '<h4>Thông tin cần hỏi người dùng</h4><p>Thêm ô nhập và câu hỏi để người dùng bổ sung khi chạy quy trình.</p>'; container.appendChild(section);
     const list = document.createElement('div'); section.appendChild(list); const rows = [];
     function add(key, slot) {
       const card = document.createElement('fieldset'); card.className = 'wp-slot-card wp-business-field'; const legend = document.createElement('legend'); legend.append(icon('fa-keyboard'), document.createTextNode(' ' + (slot.label || 'Ô nhập mới'))); card.appendChild(legend); list.appendChild(card);
@@ -615,9 +617,11 @@
     try {
     const accountRequest = api('/api/auth/me');
     const packagesRequest = accountRequest.then(account => account.account?.role === 'admin' ? api('/api/workflow-plugins') : { packages: [] });
-    const [account, catalog, runs, packages] = await Promise.all([accountRequest, api('/api/question-templates'), api('/api/automation-runs?summary=1'), packagesRequest]);
+    // Usage counts are a nicety on the cards: a failure here must not block the list.
+    const usageRequest = accountRequest.then(account => account.account?.role === 'admin' ? api('/api/workflow-plugins/usage').catch(() => ({ usage: {} })) : { usage: {} });
+    const [account, catalog, runs, packages, usage] = await Promise.all([accountRequest, api('/api/question-templates'), api('/api/automation-runs?summary=1'), packagesRequest, usageRequest]);
     state.admin = account.account?.role === 'admin'; state.templates = catalog.templates; state.runs = runs.runs; state.settings = catalog.settings;
-    state.packages = packages.packages;
+    state.packages = packages.packages; state.usage = usage.usage || {};
     render();
     if(message) message.replaceChildren();
     } catch(failure) { packagesContainer?.replaceChildren(...previousPackageNodes); notify(failure.message,true); throw failure; }
@@ -628,7 +632,7 @@
     toolbar.replaceChildren(); const heading = document.querySelector('#workflow-plugin-panel > .module-section-heading'); heading.querySelector('.wp-status')?.remove(); const status = document.createElement('span'); status.className = 'wp-status' + (state.settings.enabled ? ' enabled' : ''); status.textContent = state.settings.enabled ? 'Đang hoạt động' : 'Chưa bật'; heading.appendChild(status);
     const toolbarActions = document.createElement('div'); toolbarActions.className = 'wp-toolbar-actions';
     const refreshButton = button('Làm mới', refresh); refreshButton.classList.add('wp-refresh'); refreshButton.prepend(icon('fa-rotate')); toolbarActions.appendChild(refreshButton);
-    const search = document.createElement('input'); search.type = 'search'; search.placeholder = 'Tìm mẫu nghiệp vụ…'; search.value = state.search; search.setAttribute('aria-label', 'Tìm template và gói nghiệp vụ'); search.className = 'wp-search'; const searchBox = document.createElement('label'); searchBox.className = 'wp-search-box'; searchBox.append(icon('fa-magnifying-glass'), search); toolbar.appendChild(searchBox);
+    const search = document.createElement('input'); search.type = 'search'; search.placeholder = 'Tìm mẫu nghiệp vụ…'; search.value = state.search; search.setAttribute('aria-label', 'Tìm mẫu và nhóm nghiệp vụ'); search.className = 'wp-search'; const searchBox = document.createElement('label'); searchBox.className = 'wp-search-box'; searchBox.append(icon('fa-magnifying-glass'), search); toolbar.appendChild(searchBox);
     const domains = document.createElement('select'); domains.setAttribute('aria-label', 'Lọc lĩnh vực');
     const draftDomains = state.admin ? state.packages.flatMap(record => record.draft.templates.map(template => template.domain || record.draft.manifest.domain || '')) : [];
     for (const domain of ['', ...new Set([...state.templates.map(template => template.domain), ...draftDomains].filter(Boolean))]) { const option = document.createElement('option'); option.value = domain; option.textContent = domain || 'Tất cả'; domains.appendChild(option); }
@@ -644,7 +648,7 @@
     if (state.admin) {
       const connectAI = button('Kết nối Claude / Codex', aiConnectionDialog); connectAI.classList.add('wp-ai-connect'); connectAI.title = 'Cho phép Claude hoặc Codex tạo và cập nhật mẫu nghiệp vụ qua MCP.'; connectAI.prepend(icon('fa-plug')); toolbarActions.appendChild(connectAI);
       if (!state.settings.enabled && !state.settings.disabledByEnvironment) toolbarActions.appendChild(button('Bật workflow/plugin', async () => { await api('/api/workflow-plugins/settings', 'PUT', { enabled: true, revision: state.settings.revision }); await refresh(); }));
-      const importButton = button('Nhập gói', () => importDialog()); importButton.prepend(icon('fa-arrow-up-from-bracket')); toolbarActions.appendChild(importButton);
+      const importButton = button('Nhập nhóm nghiệp vụ', () => importDialog()); importButton.prepend(icon('fa-arrow-up-from-bracket')); toolbarActions.appendChild(importButton);
       const createButton = button('Tạo mẫu', () => editDialog({ draft: blankBundle(), revision: null })); createButton.className = 'btn-primary wp-create-template'; createButton.prepend(icon('fa-plus')); toolbarActions.appendChild(createButton);
     }
     for (const control of toolbarActions.children) {
@@ -667,13 +671,20 @@
       const published = record.published && JSON.stringify(record.published.templates.find(item => item.id === definition.id)) === JSON.stringify(definition);
       card.classList.toggle('wp-draft-card', !published);
       card.innerHTML = `<h3>${h(definition.name)}</h3><p class="wp-template-description">${h(definition.description)}</p><div class="wp-template-stats"><span><i class="fa-regular fa-clock" aria-hidden="true"></i> ${definition.workflow.steps.length} bước</span><span>${Object.keys(definition.inputs).length} ô nhập</span>${placeholderFixtureCount(definition.fixtures) ? '<span class="wp-test-placeholder" title="Trường hợp chạy thử còn giá trị giả, chưa phát hành được"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Dữ liệu thử còn giá trị giả</span>' : `<span class="${record.lastTest?.passed ? 'wp-test-passed' : ''}" title="Chạy bằng dữ liệu giả lập, chưa thực thi truy vấn thật"><i class="fa-solid ${record.lastTest?.passed ? 'fa-circle-check' : 'fa-circle-minus'}" aria-hidden="true"></i> ${record.lastTest ? (record.lastTest.passed ? 'Chạy thử đạt' : 'Chạy thử chưa đạt') : 'Chưa chạy thử'}</span>`}</div>`;
+      const used = state.usage?.[`${record.id}/${definition.id}`];
+      if (record.published) {
+        const usage = document.createElement('span'); usage.className = 'wp-usage-stat'; usage.append(icon('fa-chart-simple'), document.createTextNode(used?.total ? ` Đã dùng ${used.total} lần` : ' Chưa có lượt dùng'));
+        if (used?.total) usage.title = [`${used.succeeded} lượt thành công`, used.failed ? `${used.failed} lượt lỗi` : '', used.lastAt ? `lần gần nhất ${new Date(used.lastAt).toLocaleString('vi-VN')}` : ''].filter(Boolean).join(' · ');
+        if (used?.failed && used.failed * 4 >= used.total) usage.classList.add('wp-usage-warning');
+        card.querySelector('.wp-template-stats')?.appendChild(usage);
+      }
       decorateCard(card, definition);
       const cardHead = card.querySelector('.wp-template-head');
       const cardCopy = document.createElement('div'); cardCopy.className = 'wp-template-heading-copy';
       const publication = document.createElement('span'); publication.className = 'wp-publication-badge' + (published ? ' published' : ''); publication.textContent = published ? 'Đã phát hành' : 'Bản nháp'; publication.title = `${record.draft.manifest.name} · Bản nháp v${record.draft.manifest.version}${record.published ? ` · Đã phát hành v${record.published.manifest.version}` : ''}`;
       cardCopy.append(publication, cardHead.querySelector('h3')); cardHead.appendChild(cardCopy);
       const enabled = button('', async () => { await api(`/api/workflow-plugins/${encodeURIComponent(record.id)}/enabled`, 'POST', { enabled: !record.enabled, revision: record.revision }); await refresh(); });
-      enabled.className = 'wp-card-enabled'; enabled.setAttribute('role', 'switch'); enabled.setAttribute('aria-checked', String(Boolean(record.enabled))); enabled.setAttribute('aria-label', `Kích hoạt gói ${record.draft.manifest.name}`); enabled.title = 'Áp dụng cho toàn bộ mẫu trong gói'; enabled.append(icon(record.enabled ? 'fa-toggle-on' : 'fa-toggle-off')); cardHead.appendChild(enabled);
+      enabled.className = 'wp-card-enabled'; enabled.setAttribute('role', 'switch'); enabled.setAttribute('aria-checked', String(Boolean(record.enabled))); enabled.setAttribute('aria-label', `Kích hoạt nhóm${record.draft.manifest.name}`); enabled.title = 'Áp dụng cho toàn bộ mẫu trong gói'; enabled.append(icon(record.enabled ? 'fa-toggle-on' : 'fa-toggle-off')); cardHead.appendChild(enabled);
       const available = state.templates.find(template => template.id === `${record.id}/${definition.id}`);
       cardMetadata(card,domain,[...(record.draft.manifest.tags||[]),...(definition.tags||[])],Boolean(available));
       const actions = document.createElement('div'); actions.className = 'workflow-card-actions';
@@ -683,17 +694,23 @@
       const deleteTemplate = button('Xóa mẫu', async () => { if (!await confirmDelete(`Xóa mẫu “${definition.name}”? Mẫu sẽ không còn được chọn cho tác vụ mới.`)) return; await api(`/api/question-templates/${encodeURIComponent(`${record.id}/${definition.id}`)}`, 'DELETE', { revision: record.revision }); await refresh(); }); deleteTemplate.classList.add('wp-danger-action'); actions.appendChild(deleteTemplate);
       for (const [label, operation] of [['Kiểm tra cấu hình', 'validate'], ['Chạy thử', 'test'], ['Phát hành', 'publish']]) actions.appendChild(button(label, async () => { const report = await api(`/api/workflow-plugins/${encodeURIComponent(record.id)}/${operation}`, 'POST', { revision: record.revision }); if (report.results) showFixtureReport(report); await refresh(); }));
       actions.appendChild(button(record.enabled ? 'Vô hiệu hóa' : 'Kích hoạt', async () => { await api(`/api/workflow-plugins/${encodeURIComponent(record.id)}/enabled`, 'POST', { enabled: !record.enabled, revision: record.revision }); await refresh(); }));
-      actions.appendChild(button('Sửa thông tin gói', () => editDialog(record, templateIndex, { showPackage: true })));
-      actions.appendChild(button('Thêm mẫu vào gói', () => editDialog(record, record.draft.templates.length, { addTemplate: true })));
-      actions.appendChild(button('Xuất gói', () => { const blob = new Blob([JSON.stringify(record.published || record.draft, null, 2)], { type: 'application/json' }); const anchor = document.createElement('a'); anchor.href = URL.createObjectURL(blob); anchor.download = `${record.id}.json`; anchor.click(); setTimeout(() => URL.revokeObjectURL(anchor.href), 1000); }));
+      actions.appendChild(button('Sửa thông tin nhóm', () => editDialog(record, templateIndex, { showPackage: true })));
+      actions.appendChild(button('Thêm mẫu vào nhóm', () => editDialog(record, record.draft.templates.length, { addTemplate: true })));
+      // A copy starts as a new unsaved group, so the original and its published versions stay untouched.
+      actions.appendChild(button('Nhân bản mẫu', () => {
+        const copy = structuredClone(definition); copy.id = ''; copy.name = `${definition.name} (bản sao)`;
+        const { domain: groupDomain, tags: groupTags } = record.draft.manifest;
+        editDialog({ draft: { manifest: { id: '', name: `${record.draft.manifest.name} (bản sao)`, version: 1, engineContractVersion: 1, ...(groupDomain ? { domain: groupDomain } : {}), ...(groupTags?.length ? { tags: [...groupTags] } : {}) }, templates: [copy] }, revision: null });
+      }));
+      actions.appendChild(button('Xuất nhóm nghiệp vụ', () => { const blob = new Blob([JSON.stringify(record.published || record.draft, null, 2)], { type: 'application/json' }); const anchor = document.createElement('a'); anchor.href = URL.createObjectURL(blob); anchor.download = `${record.id}.json`; anchor.click(); setTimeout(() => URL.revokeObjectURL(anchor.href), 1000); }));
       if (record.published) {
         actions.appendChild(button('Tùy chỉnh theo phạm vi', () => overlayDialog(record)));
-        actions.appendChild(button('Khôi phục phiên bản', () => rollbackDialog(record)));
+        actions.appendChild(button('Lịch sử phiên bản', () => rollbackDialog(record)));
       }
       const more = document.createElement('details'); more.className = 'wp-more-menu';
       const trigger = document.createElement('summary'); trigger.setAttribute('role', 'button'); trigger.setAttribute('aria-label', 'Thêm thao tác'); trigger.setAttribute('aria-expanded', 'false'); trigger.appendChild(icon('fa-ellipsis')); more.appendChild(trigger);
       const menu = document.createElement('div'); menu.className = 'wp-more-items'; more.appendChild(menu);
-      const icons = { 'Sửa mẫu': 'fa-pen', 'Chạy thử': 'fa-flask', 'Phát hành': 'fa-cloud-arrow-up', 'Kiểm tra cấu hình': 'fa-check-double', 'Xuất gói': 'fa-download', 'Sửa thông tin gói': 'fa-folder-open', 'Thêm mẫu vào gói': 'fa-plus', 'Vô hiệu hóa': 'fa-pause', 'Kích hoạt': 'fa-play', 'Xóa mẫu': 'fa-trash-can', 'Tùy chỉnh theo phạm vi': 'fa-sliders', 'Khôi phục phiên bản': 'fa-clock-rotate-left' };
+      const icons = { 'Sửa mẫu': 'fa-pen', 'Chạy thử': 'fa-flask', 'Phát hành': 'fa-cloud-arrow-up', 'Kiểm tra cấu hình': 'fa-check-double', 'Xuất nhóm nghiệp vụ': 'fa-download', 'Sửa thông tin nhóm': 'fa-folder-open', 'Thêm mẫu vào nhóm': 'fa-plus', 'Nhân bản mẫu': 'fa-copy', 'Vô hiệu hóa': 'fa-pause', 'Kích hoạt': 'fa-play', 'Xóa mẫu': 'fa-trash-can', 'Tùy chỉnh theo phạm vi': 'fa-sliders', 'Lịch sử phiên bản': 'fa-clock-rotate-left' };
       for (const action of [...actions.children]) {
         const label = action.textContent; action.prepend(icon(icons[label] || 'fa-gear'));
         if (label === 'Sửa mẫu') action.classList.add('wp-edit-primary');
@@ -877,18 +894,21 @@
     }));
   }
   function importDialog(bundle) {
-    const dialog = modal('Import gói nghiệp vụ');
+    const dialog = modal('Nhập nhóm nghiệp vụ từ file');
     const file = document.createElement('input'); file.type = 'file'; file.accept = '.json,application/json'; dialog.body.appendChild(file);
-    const advanced = document.createElement('details'); advanced.className = 'wp-advanced'; advanced.innerHTML = '<summary>Nâng cao: xem hoặc sửa nội dung gói</summary>'; dialog.body.appendChild(advanced);
-    const editor = field(advanced, 'Definition JSON', JSON.stringify(bundle || { manifest: { id: 'my_package', name: 'Gói mới', version: 1, engineContractVersion: 1 }, templates: [] }, null, 2), { multiline: true });
-    const summary = document.createElement('p'); dialog.body.insertBefore(summary, advanced); const describe = () => { try { const data = JSON.parse(editor.value); summary.textContent = `${data.manifest.name} · ${data.templates.length} mẫu quy trình`; } catch (_) { summary.textContent = 'File chưa có cấu trúc gói hợp lệ.'; } }; describe(); file.onchange = async () => { if (file.files[0]) { editor.value = await file.files[0].text(); describe(); } };
+    const advanced = document.createElement('details'); advanced.className = 'wp-advanced'; advanced.innerHTML = '<summary>Nâng cao: xem hoặc sửa nội dung nhóm</summary>'; dialog.body.appendChild(advanced);
+    const editor = field(advanced, 'Nội dung file (JSON)',JSON.stringify(bundle || { manifest: { id: 'my_package', name: 'Gói mới', version: 1, engineContractVersion: 1 }, templates: [] }, null, 2), { multiline: true });
+    const summary = document.createElement('p'); dialog.body.insertBefore(summary, advanced); const describe = () => { try { const data = JSON.parse(editor.value); summary.textContent = `${data.manifest.name} · ${data.templates.length} mẫu quy trình`; } catch (_) { summary.textContent = 'File chưa đúng cấu trúc nhóm nghiệp vụ.'; } }; describe(); file.onchange = async () => { if (file.files[0]) { editor.value = await file.files[0].text(); describe(); } };
     const errors = document.createElement('p'); errors.setAttribute('role', 'alert'); dialog.body.appendChild(errors);
     dialog.footer.appendChild(button('Import draft', async () => { try { const parsed = JSON.parse(editor.value); const previous = state.packages.find(item => item.id === parsed.manifest.id); await api('/api/workflow-plugins', 'POST', { bundle: parsed, revision: previous?.revision ?? null }); dialog.backdrop.remove(); await refresh(); } catch (failure) { errors.textContent = failure.message; } }));
   }
   let configTabsId = 0;
   function configTabs(container, activeIndex, onSelect) {
     const sections = [...container.children].filter(child => child.tagName === 'DETAILS');
-    const labels = ['1. Thông tin & đầu vào', '2. Nguồn dữ liệu', '3. Các bước xử lý', '4. Kết quả trả về', '5. Dữ liệu chạy thử'];
+    // Panels keep their original indexes; only the tab strip is regrouped: the three business
+    // questions first, then the two sections a technical reviewer checks.
+    const labels = ['1. Hỏi gì', 'Nguồn dữ liệu', 'Các bước xử lý', '2. Trả về gì', '3. Kiểm tra'];
+    const order = [0, 3, 4, 1, 2], businessCount = 3;
     const tabList = document.createElement('div'); tabList.className = 'wp-config-tabs'; tabList.setAttribute('role', 'tablist'); tabList.setAttribute('aria-label', 'Cấu hình chung của mẫu');
     container.insertBefore(tabList, sections[0]);
     const prefix = `wp-config-${++configTabsId}`;
@@ -903,11 +923,17 @@
       const tab = button(labels[index], () => activate(index)); tab.id = `${prefix}-tab-${index}`; tab.setAttribute('role', 'tab'); tab.setAttribute('aria-controls', panel.id);
       const symbol = heading.querySelector('.wp-config-icon i'); if (symbol) tab.prepend(symbol.cloneNode(true));
       const mark = document.createElement('span'); mark.className = 'wp-tab-mark'; mark.hidden = true; tab.appendChild(mark);
-      tabList.appendChild(tab); tabs.push(tab);
+      tabs.push(tab);
       tab.addEventListener('keydown', event => {
-        const next = event.key === 'ArrowRight' ? (index + 1) % sections.length : event.key === 'ArrowLeft' ? (index + sections.length - 1) % sections.length : event.key === 'Home' ? 0 : event.key === 'End' ? sections.length - 1 : null;
-        if (next !== null) { event.preventDefault(); activate(next); tabs[next].focus(); }
+        const position = order.indexOf(index);
+        const next = event.key === 'ArrowRight' ? (position + 1) % order.length : event.key === 'ArrowLeft' ? (position + order.length - 1) % order.length : event.key === 'Home' ? 0 : event.key === 'End' ? order.length - 1 : null;
+        if (next !== null) { event.preventDefault(); activate(order[next]); tabs[order[next]].focus(); }
       });
+    });
+    order.forEach((index, position) => {
+      if (position === businessCount) { const divider = document.createElement('span'); divider.className = 'wp-tab-group-label'; divider.setAttribute('role', 'presentation'); divider.append(icon('fa-screwdriver-wrench'), document.createTextNode(' Dành cho kỹ thuật')); tabList.appendChild(divider); }
+      if (position >= businessCount) tabs[index].classList.add('wp-tab-technical');
+      tabList.appendChild(tabs[index]);
     });
     function activate(index) {
       tabs.forEach((tab, position) => { tab.setAttribute('aria-selected', String(position === index)); tab.tabIndex = position === index ? 0 : -1; panels[position].hidden = position !== index; });
@@ -915,21 +941,31 @@
     }
     const navigation = document.createElement('div'); navigation.className = 'wp-editor-navigation';
     let selectedIndex = activeIndex;
-    const previous = button('Quay lại', () => activate(selectedIndex - 1));
+    // Back/next stay inside one group, so the business flow ends at "Kiểm tra" instead of leading into SQL.
+    const step = offset => activate(order[order.indexOf(selectedIndex) + offset]);
+    const previous = button('Quay lại', () => step(-1));
     const progress = document.createElement('span'); progress.setAttribute('aria-live', 'polite');
-    const next = button('Tiếp theo', () => activate(selectedIndex + 1));
+    const next = button('Tiếp theo', () => step(1));
     navigation.append(previous, progress, next); container.appendChild(navigation);
     const originalSelect = onSelect;
-    onSelect = index => { selectedIndex = index; previous.hidden = index === 0; next.hidden = index === sections.length - 1; progress.textContent = `Phần ${index + 1} / ${sections.length}`; originalSelect(index); };
+    onSelect = index => {
+      selectedIndex = index; const position = order.indexOf(index), business = position < businessCount;
+      previous.hidden = position === 0 || position === businessCount; next.hidden = position === businessCount - 1 || position === order.length - 1;
+      progress.textContent = business ? `Bước ${position + 1} / ${businessCount}` : 'Phần dành cho kỹ thuật';
+      container.classList.toggle('wp-with-preview', business);
+      originalSelect(index);
+    };
     activate(activeIndex);
     // problem === '' marks the section complete; a message marks it as needing attention.
-    return function setStatus(index, problem) {
+    setStatus.activate = index => { activate(index); tabs[index].focus(); };
+    return setStatus;
+    function setStatus(index, problem) {
       const mark = tabs[index]?.querySelector('.wp-tab-mark'); if (!mark) return;
       mark.hidden = false; mark.className = 'wp-tab-mark ' + (problem ? 'is-warning' : 'is-complete');
       mark.replaceChildren(icon(problem ? 'fa-circle-exclamation' : 'fa-circle-check'));
       const hidden = document.createElement('span'); hidden.className = 'sr-only'; hidden.textContent = problem ? ` — cần bổ sung: ${problem}` : ' — đã đủ'; mark.appendChild(hidden);
       tabs[index].title = problem || 'Đã đủ thông tin';
-    };
+    }
   }
   function pipelineConnectors(pipeline) {
     const ns = 'http://www.w3.org/2000/svg';
@@ -977,7 +1013,48 @@
     return true;
   }
   // Calls the drafting endpoint, which reports each stage as one JSON line, and shows them as a checklist.
-  async function draftWithProgress(request, host, controls) {
+  // What a revised draft changes compared with the template in the form, in the author's terms.
+  function templateChanges(before, after) {
+    const changes = [], labelsOf = template => template.output?.presentation?.labels || {}, sqlOf = template => Object.values(template.bindings || {}).map(binding => binding?.sql || '').filter(Boolean).join('\n\n');
+    if (before.name !== after.name) changes.push(`Tên: “${before.name}” → “${after.name}”`);
+    if ((before.description || '') !== (after.description || '')) changes.push('Mục đích và phạm vi được viết lại');
+    const names = (template, keys) => keys.map(key => template.inputs[key]?.label || key).join(', ');
+    const addedInputs = Object.keys(after.inputs || {}).filter(key => !Object.hasOwn(before.inputs || {}, key)), removedInputs = Object.keys(before.inputs || {}).filter(key => !Object.hasOwn(after.inputs || {}, key));
+    if (addedInputs.length) changes.push(`Thêm thông tin cần hỏi: ${names(after, addedInputs)}`);
+    if (removedInputs.length) changes.push(`Bỏ thông tin cần hỏi: ${names(before, removedInputs)}`);
+    const old = labelsOf(before), next = labelsOf(after);
+    const addedColumns = Object.keys(next).filter(key => !Object.hasOwn(old, key)), removedColumns = Object.keys(old).filter(key => !Object.hasOwn(next, key)), renamed = Object.keys(next).filter(key => Object.hasOwn(old, key) && old[key] !== next[key]);
+    if (addedColumns.length) changes.push(`Thêm cột kết quả: ${addedColumns.map(key => next[key]).join(', ')}`);
+    if (removedColumns.length) changes.push(`Bỏ cột kết quả: ${removedColumns.map(key => old[key]).join(', ')}`);
+    if (renamed.length) changes.push(`Đổi tên cột: ${renamed.map(key => `${old[key]} → ${next[key]}`).join(', ')}`);
+    const exported = template => (template.workflow?.steps || []).some(step => step.type === 'export');
+    if (exported(before) !== exported(after)) changes.push(exported(after) ? 'Thêm bước xuất file' : 'Bỏ bước xuất file');
+    const added = (after.examples || []).filter(item => !(before.examples || []).includes(item)).length;
+    if (added) changes.push(`Thêm ${added} câu hỏi mẫu`);
+    const sqlBefore = sqlOf(before), sqlAfter = sqlOf(after);
+    if (sqlBefore !== sqlAfter) changes.push('Câu truy vấn thay đổi (xem hai bản bên dưới)');
+    return { changes, sqlBefore, sqlAfter, sqlChanged: sqlBefore !== sqlAfter };
+  }
+  // Shows the changes of a revised draft and resolves true only when the author accepts them.
+  function confirmRevision(before, after) {
+    return new Promise(resolve => {
+      const dialog = modal('Xem thay đổi trước khi áp dụng', { closeOnBackdrop: false }); dialog.backdrop.classList.add('wp-revision-dialog');
+      const { changes, sqlBefore, sqlAfter, sqlChanged } = templateChanges(before, after);
+      const intro = document.createElement('p'); intro.textContent = changes.length ? 'AI đề xuất các thay đổi sau. Mẫu chỉ đổi khi bạn bấm Áp dụng.' : 'AI không đề xuất thay đổi nào so với mẫu hiện tại.'; dialog.body.appendChild(intro);
+      const list = document.createElement('ul'); list.className = 'wp-revision-changes'; changes.forEach(text => { const item = document.createElement('li'); item.textContent = text; list.appendChild(item); }); dialog.body.appendChild(list);
+      if (sqlChanged) {
+        const compare = document.createElement('div'); compare.className = 'wp-revision-compare';
+        for (const [title, sql] of [['Câu truy vấn hiện tại', sqlBefore], ['Câu truy vấn sau khi sửa', sqlAfter]]) { const column = document.createElement('div'), heading = document.createElement('strong'), code = document.createElement('pre'); heading.textContent = title; code.textContent = sql || '(chưa có)'; column.append(heading, code); compare.appendChild(column); }
+        dialog.body.appendChild(compare);
+      }
+      const note = document.createElement('p'); note.className = 'wp-section-help'; note.textContent = 'Sau khi áp dụng, các trường hợp kiểm tra cũ được thay bằng bản nháp. Hãy chạy lại bằng dữ liệu thật ở phần Kiểm tra.'; dialog.body.appendChild(note);
+      let settled = false; const finish = accepted => { if (settled) return; settled = true; dialog.backdrop.remove(); resolve(accepted); };
+      dialog.backdrop.querySelector('header button').onclick = () => finish(false);
+      const apply = button('Áp dụng thay đổi', () => finish(true)); apply.className = 'btn-primary'; apply.disabled = !changes.length;
+      dialog.footer.append(button('Bỏ', () => finish(false)), apply);
+    });
+  }
+  async function draftWithProgress(request, host, controls, extra = {}) {
     const controller = new AbortController(), started = Date.now(), steps = [];
     const list = document.createElement('ol'), footer = document.createElement('div'), elapsed = document.createElement('span');
     footer.className = 'wp-ai-progress-footer'; list.className = 'wp-ai-progress-steps';
@@ -995,7 +1072,7 @@
     controls.forEach(control => { control.hidden = true; });
     try {
       add('Đang gửi yêu cầu cho AI');
-      const response = await fetch('/api/workflow-plugins/draft-template', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request }), signal: controller.signal });
+      const response = await fetch('/api/workflow-plugins/draft-template', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request, ...extra }), signal: controller.signal });
       if (!response.ok || !response.body) { const data = await response.json().catch(() => ({})); throw new Error(data.message || data.error || 'Không thể soạn mẫu.'); }
       const reader = response.body.getReader(), decoder = new TextDecoder(); let buffer = '', result = null;
       for (;;) {
@@ -1019,6 +1096,69 @@
       return null;
     } finally { clearInterval(timer); controls.forEach(control => { control.hidden = false; }); }
   }
+  // Plain-language summary of one data source, shown in place of the query until the reader opens it.
+  function describeBinding(binding, template) {
+    if (!binding || typeof binding !== 'object') return '';
+    if (binding.type === 'api') { let host = ''; try { host = new URL(binding.url).host; } catch (_) { /* Address not filled in yet. */ } return host ? `Gọi dịch vụ bên ngoài tại ${host}.` : 'Gọi một dịch vụ bên ngoài (chưa nhập địa chỉ).'; }
+    if (binding.type === 'file') return binding.documentId ? 'Đọc dữ liệu từ một file trong Thư viện.' : 'Đọc dữ liệu từ file trong Thư viện (chưa chọn file).';
+    if (binding.type === 'previous') return 'Dùng lại kết quả của một bước đã chạy trước đó.';
+    if (typeof binding.sql !== 'string') return '';
+    if (!binding.sql.trim()) return 'Chưa có câu truy vấn. Mở chi tiết để nhập, hoặc dùng “Soạn nhanh bằng AI”.';
+    const named = (Array.isArray(binding.tables) ? binding.tables : []).map(table => typeof table === 'string' ? table : table?.name || table?.table || '').filter(Boolean);
+    const tables = named.length ? named : [...new Set([...binding.sql.matchAll(/\b(?:from|join)\s+([\w.[\]"]+)/gi)].map(match => match[1].replace(/[[\]"]/g, '').split('.').pop()).filter(Boolean))];
+    const filters = Object.entries(binding.parameters || {}).map(([name, parameter]) => template.inputs?.[parameter?.slot]?.label || name);
+    const columns = (Array.isArray(binding.resultMapping) ? binding.resultMapping : []).map(item => item?.label || item?.column).filter(Boolean);
+    return [`Lấy dữ liệu từ ${tables.length ? `bảng ${tables.join(', ')}` : 'cơ sở dữ liệu'}`, filters.length ? `lọc theo ${filters.join(', ')}` : '', columns.length ? `trả về ${columns.length} cột: ${columns.slice(0, 6).join(', ')}${columns.length > 6 ? '…' : ''}` : ''].filter(Boolean).join('; ') + '.';
+  }
+  // Sketch of the conversation this template produces: sample question, follow-up for missing details, result card.
+  // Values come from the first test case when it has real ones; nothing is executed.
+  function renderChatPreview(host, template, goTo) {
+    host.replaceChildren();
+    const head = document.createElement('div'); head.className = 'wp-preview-head';
+    const title = document.createElement('strong'); title.append(icon('fa-comments'), document.createTextNode(' Xem trước trong trò chuyện'));
+    const note = document.createElement('small'); note.textContent = 'Minh họa theo nội dung đang soạn, chưa chạy dữ liệu thật.'; head.append(title, note);
+    const thread = document.createElement('div'); thread.className = 'wp-preview-thread'; host.append(head, thread);
+    const bubble = (who, ...content) => { const node = document.createElement('div'); node.className = `wp-preview-bubble is-${who}`; node.append(...content); thread.appendChild(node); };
+    const empty = text => { const node = document.createElement('span'); node.className = 'wp-preview-empty'; node.textContent = text; return node; };
+    const fixture = template.fixtures?.[0] || {}, real = value => value !== null && value !== undefined && typeof value !== 'object' && value !== '' && !/^__.*__$/.test(String(value));
+    bubble('user', template.examples?.[0] || empty('Câu hỏi mẫu đầu tiên sẽ hiện ở đây'));
+    const asks = Object.entries(template.inputs || {}).filter(([, slot]) => slot.required && !Object.hasOwn(slot, 'default'));
+    if (asks.length) {
+      const list = document.createElement('ul'); asks.forEach(([key, slot]) => { const line = document.createElement('li'); line.textContent = slot.ask || slot.label || key; list.appendChild(line); });
+      bubble('bot', 'Nếu câu hỏi chưa đủ thông tin, trợ lý hỏi lại:', list);
+      const answers = asks.map(([key, slot]) => real(fixture.input?.[key]) ? `${slot.label || key}: ${fixture.input[key]}` : '').filter(Boolean);
+      bubble('user', answers.length ? answers.join(' · ') : empty('Người dùng trả lời…'));
+    }
+    const mapping = template.output?.mapping, labels = template.output?.presentation?.labels || {};
+    const keys = mapping && typeof mapping === 'object' && !Array.isArray(mapping) ? Object.keys(mapping) : [];
+    const card = document.createElement('div'); card.className = 'wp-preview-result';
+    const name = document.createElement('strong'); name.textContent = template.name || 'Kết quả'; card.appendChild(name);
+    if (keys.length) {
+      const table = document.createElement('dl');
+      keys.forEach(key => {
+        const term = document.createElement('dt'), value = document.createElement('dd'), expected = fixture.expected?.[key];
+        term.textContent = labels[key] || key;
+        const rows = Array.isArray(expected) ? expected.filter(row => row && typeof row === 'object' && !Array.isArray(row)) : [];
+        if (rows.length) {
+          // A list result shows as a small table: first columns and rows only, the rest summarised.
+          const columns = [...new Set(rows.flatMap(row => Object.keys(row)))], shown = columns.slice(0, 3);
+          const grid = document.createElement('table'), headRow = grid.createTHead().insertRow(), body = grid.createTBody();
+          shown.forEach(column => { const cell = document.createElement('th'); cell.textContent = column; headRow.appendChild(cell); });
+          rows.slice(0, 3).forEach(row => { const line = body.insertRow(); shown.forEach(column => { line.insertCell().textContent = real(row[column]) ? String(row[column]) : '…'; }); });
+          const more = [rows.length > 3 ? `còn ${rows.length - 3} dòng` : '', columns.length > 3 ? `còn ${columns.length - 3} cột` : ''].filter(Boolean).join(', ');
+          value.appendChild(grid); if (more) { const rest = document.createElement('small'); rest.textContent = `… ${more}`; value.appendChild(rest); }
+        } else value.textContent = real(expected) ? String(expected) : Array.isArray(expected) && expected.length ? `${expected.length} giá trị` : '…';
+        table.append(term, value);
+      });
+      card.appendChild(table);
+    } else {
+      const link = document.createElement('button'); link.type = 'button'; link.className = 'wp-preview-link'; link.textContent = 'Chưa chọn dữ liệu trả về. Bấm để thêm.'; link.onclick = () => goTo(3); card.appendChild(link);
+    }
+    const types = new Set((template.workflow?.steps || []).map(step => step.type)), extras = document.createElement('div'); extras.className = 'wp-preview-extras';
+    for (const [type, symbol, text] of [['chart', 'fa-chart-column', 'Kèm biểu đồ'], ['export', 'fa-file-export', 'Kèm file tải về']]) if (types.has(type)) { const chip = document.createElement('span'); chip.append(icon(symbol), document.createTextNode(' ' + text)); extras.appendChild(chip); }
+    if (extras.childNodes.length) card.appendChild(extras);
+    bubble('bot', card);
+  }
   function editDialog(record, initialIndex = 0, { showPackage = false, addTemplate = false } = {}) {
     // Backdrop clicks must not discard a half-finished template.
     const dialog = modal('Thiết lập mẫu nghiệp vụ', { closeOnBackdrop: false }); dialog.backdrop.classList.add('wp-business-editor'); const bundle = structuredClone(record.draft);
@@ -1034,8 +1174,8 @@
     // Package fields apply to every template in the package, so they stay out of the way unless asked for.
     const packageSection = document.createElement('details'); packageSection.className = 'wp-editor-section'; packageSection.open = !record.id || showPackage; packageSection.hidden = Boolean(record.id) && !showPackage; packageSection.innerHTML = '<summary>Thông tin lưu trữ và phân loại mẫu</summary>'; dialog.body.appendChild(packageSection);
     const packageFields = document.createElement('div'); packageFields.className = 'wp-form-grid wp-package-fields'; packageSection.appendChild(packageFields);
-    const packageId = field(packageFields, 'ID gói', bundle.manifest.id); packageId.readOnly = Boolean(record.id);
-    const packageName = field(packageFields, 'Tên gói', bundle.manifest.name);
+    const packageId = field(packageFields, 'Mã nhóm nghiệp vụ', bundle.manifest.id); packageId.readOnly = Boolean(record.id);
+    const packageName = field(packageFields, 'Tên nhóm nghiệp vụ', bundle.manifest.name);
     const domain = field(packageFields, 'Lĩnh vực', bundle.manifest.domain || '');
     const tags = field(packageFields, 'Từ khóa (phân cách bằng dấu phẩy)', (bundle.manifest.tags || []).join(', '));
     packageId.parentElement.classList.add('wp-advanced-only'); autoId(packageName, packageId, 'goi');
@@ -1050,19 +1190,22 @@
       if (suggestion.name && replaceable(packageName, aiPackage.name)) { packageName.value = aiPackage.name = suggestion.name; packageName.dispatchEvent(new Event('input')); }
       if (suggestion.domain && replaceable(domain, aiPackage.domain)) domain.value = aiPackage.domain = suggestion.domain;
       if (suggestion.tags?.length && replaceable(tags, aiPackage.tags)) tags.value = aiPackage.tags = suggestion.tags.join(', ');
-    }; packageName.placeholder = 'Tên gói nghiệp vụ'; domain.placeholder = 'Ví dụ: Nhân sự, Kế toán'; tags.placeholder = 'Nhập các từ khóa để tìm mẫu';
+    }; packageName.placeholder = 'Ví dụ: Đối chiếu hóa đơn điện'; domain.placeholder = 'Ví dụ: Nhân sự, Kế toán'; tags.placeholder = 'Nhập các từ khóa để tìm mẫu';
     if (packageSection.hidden) {
       const packageNote = document.createElement('div'); packageNote.className = 'wp-package-note';
-      const noteText = document.createElement('span'); noteText.append(icon('fa-folder-open'), document.createTextNode(` Thuộc gói “${bundle.manifest.name}” · ${bundle.templates.length} mẫu${bundle.manifest.domain ? ` · Lĩnh vực: ${bundle.manifest.domain}` : ''}`));
-      const editPackage = button('Sửa thông tin gói', () => { packageSection.hidden = false; packageSection.open = true; packageNote.remove(); packageSection.scrollIntoView({ block: 'nearest' }); });
+      const noteText = document.createElement('span'); noteText.append(icon('fa-folder-open'), document.createTextNode(` Thuộc nhóm “${bundle.manifest.name}” · ${bundle.templates.length} mẫu${bundle.manifest.domain ? ` · Lĩnh vực: ${bundle.manifest.domain}` : ''}`));
+      const editPackage = button('Sửa thông tin nhóm', () => { packageSection.hidden = false; packageSection.open = true; packageNote.remove(); packageSection.scrollIntoView({ block: 'nearest' }); });
       packageNote.append(noteText, editPackage); dialog.body.insertBefore(packageNote, packageSection);
     }
-    const fields = document.createElement('div'); dialog.body.appendChild(fields); let saveCurrent, activeConfigTab = 0, clearConnectors, setTabStatus, lastReport = null, assistNote = null, assistText = '', assistOpen = null;
+    const fields = document.createElement('div'); dialog.body.appendChild(fields); let saveCurrent, activeConfigTab = 0, clearConnectors, setTabStatus, lastReport = null, assistNote = null, assistText = '', assistOpen = null, startWithAi = null, refreshPreview = null; const liveValues = {};
     const removalObserver = new MutationObserver(() => { if (!dialog.backdrop.isConnected) { clearConnectors?.(); removalObserver.disconnect(); } });
     removalObserver.observe(document.body, { childList: true });
     function renderTemplate() {
       clearConnectors?.();
       fields.replaceChildren(); fields.className = 'wp-builder-grid'; const template = bundle.templates[currentIndex];
+      // A blank template opens on the AI prompt alone; the manual form appears after a draft or on request.
+      if (startWithAi === null) startWithAi = !template.id && !template.examples.length && !Object.keys(template.bindings || {}).length;
+      dialog.backdrop.classList.toggle('wp-start-ai', startWithAi);
       const main = document.createElement('div'); main.className = 'wp-builder-main'; fields.appendChild(main);
       const shared = document.createElement('section'); shared.className = 'wp-shared-config';
       const recognition = document.createElement('details'); recognition.className = 'wp-editor-section wp-recognition-section'; recognition.open = !template.id;
@@ -1073,9 +1216,11 @@
       name.placeholder = 'Ví dụ: Tra cứu hợp đồng khách hàng'; description.placeholder = '1–2 câu: nghiệp vụ trả về thông tin gì và không xử lý trường hợp nào.';
       templateId.placeholder = 'Ví dụ: lookup_contract (không dấu, không khoảng trắng)';
       about.insertBefore(name.parentElement, templateId.parentElement); templateId.parentElement.classList.add('wp-advanced-only'); autoId(name, templateId, 'nghiep_vu');
-      const assist = document.createElement('details'); assist.className = 'wp-ai-assist'; assist.open = assistOpen ?? (!template.examples.length || Boolean(assistNote)); assist.addEventListener('toggle', () => { assistOpen = assist.open; });
-      assist.innerHTML = '<summary><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Soạn nhanh bằng AI</summary><p class="wp-section-help">Mô tả nghiệp vụ bằng lời. <b>Soạn trọn mẫu</b>: AI chọn bảng trong danh mục dữ liệu, viết truy vấn chỉ đọc, các bước, kết quả và dữ liệu chạy thử. <b>Chỉ phần nhận diện</b>: chỉ điền tên, mục đích, câu hỏi mẫu và thông tin cần hỏi.</p>';
-      const assistRequest = field(assist, 'Bạn muốn trợ lý làm gì?', assistText, { multiline: true }); assistRequest.addEventListener('input', () => { assistText = assistRequest.value; }); assistRequest.placeholder = 'Ví dụ: Tôi muốn xem tổng tiền hóa đơn điện của một khách hàng trong một khoảng ngày, tách trước thuế, VAT và sau thuế.';
+      const assist = document.createElement('details'); assist.className = 'wp-ai-assist'; assist.open = startWithAi || (assistOpen ?? (!template.examples.length || Boolean(assistNote))); assist.addEventListener('toggle', () => { if (startWithAi) assist.open = true; else assistOpen = assist.open; });
+      assist.innerHTML = startWithAi
+        ? '<summary><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Bạn muốn hỏi trợ lý việc gì?</summary><p class="wp-section-help">Mô tả bằng lời như đang nói với đồng nghiệp. AI sẽ tìm dữ liệu phù hợp và soạn sẵn mẫu để bạn xem lại, chạy thử rồi phát hành.</p>'
+        : '<summary><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Soạn nhanh bằng AI</summary><p class="wp-section-help">Mô tả nghiệp vụ bằng lời. <b>Soạn trọn mẫu</b>: AI chọn bảng trong danh mục dữ liệu, viết truy vấn chỉ đọc, các bước, kết quả và dữ liệu chạy thử. <b>Chỉ phần nhận diện</b>: chỉ điền tên, mục đích, câu hỏi mẫu và thông tin cần hỏi.</p>';
+      const assistRequest = field(assist, startWithAi ? 'Mô tả nghiệp vụ' : 'Bạn muốn trợ lý làm gì?', assistText, { multiline: true }); assistRequest.addEventListener('input', () => { assistText = assistRequest.value; }); assistRequest.placeholder = 'Ví dụ: Tôi muốn xem tổng tiền hóa đơn điện của một khách hàng trong một khoảng ngày, tách trước thuế, VAT và sau thuế.';
       const assistButton = button('Soạn nháp', async () => {
         const result = await api('/api/workflow-plugins/draft-assist', 'POST', { request: assistRequest.value });
         const draft = result.draft; saveCurrent(); applyPackageSuggestion(draft.package);
@@ -1090,7 +1235,7 @@
         Object.assign(template, { name: draft.name, description: draft.description, examples: draft.examples, inputs: merged,
           instructions: [draft.instructions, ...guardrails.filter((_, index) => guardrailBoxes[index].checked)].filter(Boolean).join(' ') });
         if (keepAuto) template.id = slugId(draft.name, 'nghiep_vu');
-        activeConfigTab = 0; renderTemplate(); updateTabStatus();
+        startWithAi = false; activeConfigTab = 0; renderTemplate(); updateTabStatus();
         notify('AI đã điền nháp phần nhận diện. Hãy xem lại trước khi lưu.');
       });
       assistButton.textContent = 'Chỉ phần nhận diện'; assistButton.classList.add('wp-ai-assist-button');
@@ -1110,12 +1255,39 @@
           Object.keys(template).forEach(key => delete template[key]); Object.assign(template, draft);
           assistNote = { tables: result.tables, unmapped: result.unmappedColumns || [], exportFile: result.exportFile, columns: result.columns || [],
             sql: draft.bindings?.query?.sql || '', inputs: Object.values(draft.inputs).map(slot => slot.label), steps: draft.workflow.steps.map(step => step.name), at: new Date() };
-          lastReport = null; activeConfigTab = 0; renderTemplate(); updateTabStatus();
+          startWithAi = false; lastReport = null; activeConfigTab = 0; renderTemplate(); updateTabStatus();
           setPublishable(false, 'AI đã soạn bản nháp. Xem lại rồi bấm Lưu & chạy thử.');
         } catch (failure) { notify(failure.message, true); }
       });
       fullButton.className = 'btn-primary wp-ai-assist-button'; fullButton.prepend(icon('fa-wand-magic-sparkles'));
-      const assistActions = document.createElement('div'); assistActions.className = 'wp-ai-assist-actions'; assistActions.append(fullButton, assistButton);
+      // Revise in words: the same drafting pipeline receives the current template and returns it changed;
+      // nothing is applied until the author accepts the comparison.
+      const reviseButton = button('Sửa theo mô tả', async () => {
+        saveCurrent();
+        try {
+          assist.querySelector('.wp-ai-review')?.remove(); assistNote = null;
+          const result = await draftWithProgress(assistRequest.value, assistStatus, [fullButton, assistButton, reviseButton], { current: template });
+          if (!result) return;
+          const draft = result.template; draft.id = template.id; draft.enabled = enabled.checked;
+          draft.instructions = [draft.instructions, ...guardrails.filter((_, index) => guardrailBoxes[index].checked)].filter(Boolean).join(' ');
+          if (!await confirmRevision(template, draft)) { notify('Đã bỏ đề xuất của AI, mẫu giữ nguyên.'); return; }
+          // Real values of the first test case stay ready in the live-run form, since the old cases are replaced.
+          for (const [key, value] of Object.entries(template.fixtures?.[0]?.input || {})) if (Object.hasOwn(draft.inputs, key) && liveValues[key] === undefined && !/^__.*__$/.test(String(value))) liveValues[key] = value;
+          Object.keys(template).forEach(key => delete template[key]); Object.assign(template, draft);
+          lastReport = null; activeConfigTab = 4; renderTemplate(); updateTabStatus();
+          setPublishable(false, 'Đã áp dụng thay đổi. Chạy lại bằng dữ liệu thật rồi bấm Lưu & chạy thử.');
+        } catch (failure) { notify(failure.message, true); }
+      });
+      reviseButton.classList.add('wp-ai-assist-button'); reviseButton.prepend(icon('fa-pen-to-square'));
+      reviseButton.title = 'Mô tả điều cần đổi, ví dụ: thêm cột sản lượng, lọc thêm theo kỳ';
+      const revisable = Object.values(template.bindings || {}).some(binding => typeof binding?.sql === 'string' && binding.sql.trim());
+      const assistActions = document.createElement('div'); assistActions.className = 'wp-ai-assist-actions'; assistActions.append(fullButton, ...(revisable ? [reviseButton] : []), assistButton);
+      if (revisable) { const tip = document.createElement('p'); tip.className = 'wp-section-help'; tip.innerHTML = '<b>Sửa theo mô tả</b>: giữ mẫu hiện tại và chỉ đổi điều bạn nêu (ví dụ “thêm cột sản lượng”), có bảng so sánh trước khi áp dụng.'; assist.appendChild(tip); }
+      if (startWithAi) {
+        assistRequest.rows = 5; assistButton.hidden = true;
+        const manual = button('Tự điền từng phần', () => { saveCurrent(); startWithAi = false; assistOpen = false; renderTemplate(); updateTabStatus(); });
+        manual.className = 'wp-start-manual'; assistActions.appendChild(manual);
+      }
       assist.append(assistActions, assistStatus);
       if (assistNote) {
         const review = document.createElement('div'); review.className = 'wp-ai-review'; review.setAttribute('role', 'note');
@@ -1128,9 +1300,9 @@
         replaced.append(replacedTitle, facts, sql); review.appendChild(replaced);
         const title = document.createElement('strong'); title.textContent = 'Trước khi phát hành, hãy kiểm tra:';
         const list = document.createElement('ul');
-        [`Bảng đã dùng: ${assistNote.tables.join(', ')}. Xem câu truy vấn ở tab “2. Nguồn dữ liệu”.`,
+        [`Bảng đã dùng: ${assistNote.tables.join(', ')}. Xem câu truy vấn ở phần “Nguồn dữ liệu” (dành cho kỹ thuật).`,
           'Thông tin cần hỏi và câu hỏi mẫu ở tab này có đúng nghiệp vụ không.',
-          ...(assistNote.exportFile ? ['Đã thêm bước Xuất file ở tab “3. Các bước xử lý”.'] : []),
+          ...(assistNote.exportFile ? ['Đã thêm bước Xuất file ở phần “Các bước xử lý”.'] : []),
           'Dữ liệu chạy thử AI tạo chỉ kiểm tra trường hợp không có dữ liệu. Hãy thay giá trị dạng __MA__ bằng dữ liệu thật đã đối chiếu và nhập kết quả mong đợi.',
           ...(assistNote.unmapped.length ? [`Các cột tính toán chưa gắn cột gốc: ${assistNote.unmapped.join(', ')}.`] : [])
         ].forEach(item => { const line = document.createElement('li'); line.textContent = item; list.appendChild(line); });
@@ -1140,33 +1312,91 @@
       }
       // Starting point for a new business flow, so it sits above the package and the tabs.
       dialog.body.querySelector(':scope > .wp-ai-assist')?.remove(); dialog.body.prepend(assist);
-      const enabledLabel = document.createElement('label'); enabledLabel.textContent = 'Cho phép sử dụng mẫu sau khi phát hành'; const enabled = document.createElement('input'); enabled.type = 'checkbox'; enabled.checked = template.enabled !== false; enabledLabel.prepend(enabled); recognition.appendChild(enabledLabel);
-      const matching = document.createElement('div'); matching.className = 'wp-recognition-about'; matching.innerHTML = '<h4>Khi nào dùng nghiệp vụ này?</h4><p class="wp-section-help">Ghi các câu người dùng hay hỏi. Trợ lý dựa vào đây để chọn đúng nghiệp vụ.</p>'; recognition.appendChild(matching);
-      const examples = field(matching, 'Người dùng thường hỏi thế nào? (mỗi dòng một câu)', template.examples.join('\n'), { multiline: true }); examples.placeholder = 'Ví dụ: Tra cứu thông tin khách hàng\nTìm khách hàng theo mã';
-      const tryRow = document.createElement('div'); tryRow.className = 'wp-route-test'; matching.appendChild(tryRow);
-      const tryQuestion = field(tryRow, 'Thử nhận diện một câu hỏi', ''); tryQuestion.placeholder = 'Gõ một câu như người dùng sẽ hỏi';
-      const tryResult = document.createElement('div'); tryResult.className = 'wp-route-result'; tryResult.setAttribute('aria-live', 'polite');
-      const tryButton = button('Thử nhận diện', async () => {
-        saveCurrent(); tryResult.className = 'wp-route-result'; tryResult.textContent = 'Đang hỏi trợ lý…';
+      const enabledLabel = document.createElement('label'); enabledLabel.textContent = 'Cho phép dùng mẫu này trong trò chuyện sau khi phát hành'; const enabled = document.createElement('input'); enabled.type = 'checkbox'; enabled.checked = template.enabled !== false; enabledLabel.prepend(enabled);
+      const matching = document.createElement('div'); matching.className = 'wp-recognition-about'; matching.innerHTML = '<h4>Khi nào dùng nghiệp vụ này?</h4><p class="wp-section-help">Ghi các câu người dùng hay hỏi, mỗi ô một câu. Bấm <b>Thử</b> để xem trợ lý có chọn đúng nghiệp vụ này không.</p>'; recognition.appendChild(matching);
+      // One row per sample question, each with its own recognition check and pass/miss mark.
+      const exampleList = document.createElement('div'); exampleList.className = 'wp-example-list'; exampleList.setAttribute('role', 'group'); exampleList.setAttribute('aria-label', 'Câu hỏi mẫu'); matching.appendChild(exampleList);
+      const exampleRows = [];
+      const readExamples = () => exampleRows.map(item => item.input.value.trim()).filter(Boolean);
+      const examplesChanged = () => exampleList.dispatchEvent(new Event('change', { bubbles: true }));
+      const renumberExamples = () => exampleRows.forEach((item, index) => { item.input.setAttribute('aria-label', `Câu hỏi mẫu ${index + 1}`); item.remove.setAttribute('aria-label', `Xóa câu hỏi mẫu ${index + 1}`); });
+      const markExample = (item, state) => {
+        item.mark.className = 'wp-example-mark' + (state ? ` is-${state}` : ''); item.mark.hidden = !state;
+        item.mark.replaceChildren(...(state ? [icon(state === 'match' ? 'fa-circle-check' : state === 'miss' ? 'fa-circle-exclamation' : 'fa-spinner fa-spin')] : []));
+        item.mark.title = state === 'match' ? 'Trợ lý chọn đúng nghiệp vụ này' : state === 'miss' ? 'Trợ lý chưa chọn đúng nghiệp vụ này' : '';
+      };
+      const addExample = (text = '', after = null) => {
+        const row = document.createElement('div'); row.className = 'wp-example-row';
+        const input = document.createElement('input'); input.type = 'text'; input.value = text; input.placeholder = 'Ví dụ: Tra cứu thông tin khách hàng theo mã';
+        const mark = document.createElement('span'); mark.hidden = true;
+        const item = { row, input, mark };
+        const test = button('Thử', () => tryExample(item)); test.prepend(icon('fa-vial')); test.classList.add('wp-example-test'); test.title = 'Thử xem trợ lý có nhận ra câu này không';
+        item.remove = button('', () => { exampleRows.splice(exampleRows.indexOf(item), 1); row.remove(); if (!exampleRows.length) addExample(); renumberExamples(); examplesChanged(); });
+        item.remove.className = 'wp-example-remove'; item.remove.title = 'Xóa câu hỏi này'; item.remove.appendChild(icon('fa-xmark'));
+        input.addEventListener('input', () => markExample(item, ''));
+        input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); addExample('', item).input.focus(); } });
+        // Pasting several lines fills one row per line.
+        input.addEventListener('paste', event => {
+          const lines = (event.clipboardData?.getData('text') || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+          if (lines.length < 2) return;
+          event.preventDefault(); let last = item;
+          lines.forEach((line, index) => { if (index === 0 && !input.value.trim()) input.value = line; else last = addExample(line, last); });
+          markExample(item, ''); examplesChanged();
+        });
+        row.append(input, mark, test, item.remove);
+        if (after) { after.row.after(row); exampleRows.splice(exampleRows.indexOf(after) + 1, 0, item); } else { exampleList.appendChild(row); exampleRows.push(item); }
+        renumberExamples(); return item;
+      };
+      (template.examples.length ? template.examples : ['']).forEach(text => addExample(text));
+      const addExampleButton = button('Thêm câu hỏi', () => addExample().input.focus()); addExampleButton.prepend(icon('fa-plus')); addExampleButton.classList.add('wp-example-add'); matching.appendChild(addExampleButton);
+      const tryResult = document.createElement('div'); tryResult.className = 'wp-route-result'; tryResult.setAttribute('aria-live', 'polite'); matching.appendChild(tryResult);
+      const tryExample = async item => {
+        const question = item.input.value.trim();
+        if (!question) { item.input.focus(); return; }
+        saveCurrent(); markExample(item, 'pending'); tryResult.className = 'wp-route-result'; tryResult.textContent = 'Đang hỏi trợ lý…';
         try {
-          const result = await api('/api/workflow-plugins/route-test', 'POST', { question: tryQuestion.value, packageId: bundle.manifest.id || record.id, templates: bundle.templates });
+          const result = await api('/api/workflow-plugins/route-test', 'POST', { question, packageId: bundle.manifest.id || record.id, templates: bundle.templates });
           const own = result.status === 'matched' && result.draft && result.templateId === template.id;
-          tryResult.classList.add(own ? 'is-match' : 'is-miss');
+          tryResult.classList.add(own ? 'is-match' : 'is-miss'); markExample(item, own ? 'match' : result.status === 'unavailable' ? '' : 'miss');
           const headline = document.createElement('strong');
-          headline.textContent = own ? 'Chọn đúng nghiệp vụ này.'
+          headline.textContent = `“${question}” — ` + (own ? 'chọn đúng nghiệp vụ này.'
             : result.status === 'matched' ? `Trợ lý chọn nghiệp vụ khác: “${result.name}”.`
             : result.status === 'unavailable' ? 'Chưa thử được: mô hình AI chưa sẵn sàng.'
-            : 'Trợ lý không chọn nghiệp vụ nào và sẽ trả lời như trò chuyện thường.';
+            : 'Trợ lý không chọn nghiệp vụ nào và sẽ trả lời như trò chuyện thường.');
           const detail = document.createElement('span');
           detail.textContent = own ? (result.inputs.length ? `Lấy được: ${result.inputs.map(item => `${item.label} = ${typeof item.value === 'object' ? JSON.stringify(item.value) : item.value}`).join('; ')}.` : 'Chưa lấy được thông tin nào từ câu hỏi; trợ lý sẽ hỏi lại người dùng.')
             : result.status === 'unavailable' ? '' : 'Hãy thêm cách hỏi tương tự hoặc làm rõ mục đích để phân biệt.';
           tryResult.replaceChildren(headline, detail);
-        } catch (failure) { tryResult.classList.add('is-miss'); tryResult.textContent = failure.message; }
-      });
-      tryButton.prepend(icon('fa-vial')); tryQuestion.parentElement.after(tryButton); tryRow.after(tryResult);
-      tryQuestion.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); tryButton.click(); } });
+          if (!own && result.status === 'matched') {
+            // Two workflows compete for this question: show both side by side and what they share.
+            const words = value => new Set(String(value || '').normalize('NFC').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => word.length > 2));
+            const mine = words([name.value, description.value, ...readExamples()].join(' ')), theirs = words([result.name, result.description, ...(result.examples || [])].join(' '));
+            const shared = [...mine].filter(word => theirs.has(word)).slice(0, 12);
+            const compare = document.createElement('div'); compare.className = 'wp-route-compare';
+            for (const [title, purpose, samples] of [[`Nghiệp vụ này: ${name.value}`, description.value, readExamples()], [`Trợ lý đã chọn: ${result.name}`, result.description, result.examples || []]]) {
+              const column = document.createElement('div'), heading = document.createElement('strong'), text = document.createElement('p'), list = document.createElement('ul');
+              heading.textContent = title; text.textContent = purpose || '(chưa có mục đích)';
+              samples.slice(0, 3).forEach(sample => { const line = document.createElement('li'); line.textContent = sample; list.appendChild(line); });
+              column.append(heading, text, list); compare.appendChild(column);
+            }
+            const advice = document.createElement('p');
+            advice.textContent = (shared.length ? `Hai nghiệp vụ cùng dùng các từ: ${shared.join(', ')}. ` : '') + 'Hãy nêu rõ điểm khác nhau trong Mục đích (ví dụ: “là tiền trên hóa đơn, không phải số tiền đã thu”), hoặc ghi chú phân biệt bên dưới.';
+            const distinguish = document.createElement('button'); distinguish.type = 'button'; distinguish.className = 'btn-secondary-sm'; distinguish.textContent = 'Ghi chú phân biệt';
+            distinguish.onclick = () => {
+              const starter = `Khác với “${result.name}”: `;
+              if (!instructions.value.includes(starter)) instructions.value = [instructions.value.trim(), starter].filter(Boolean).join(' ');
+              moreOptions.open = true; instructions.focus(); instructions.setSelectionRange(instructions.value.length, instructions.value.length);
+              instructions.dispatchEvent(new Event('input', { bubbles: true }));
+            };
+            tryResult.append(compare, advice, distinguish);
+          }
+        } catch (failure) { markExample(item, ''); tryResult.classList.add('is-miss'); tryResult.textContent = failure.message; }
+      };
+      // Notes, shared rules and the on/off switch are rarely changed, so they stay folded below the main fields.
+      const moreOptions = document.createElement('details'); moreOptions.className = 'wp-more-options';
+      const moreSummary = document.createElement('summary'); moreSummary.append(icon('fa-sliders'), document.createTextNode(' Tùy chọn thêm')); const moreHint = document.createElement('small'); moreSummary.appendChild(moreHint); moreOptions.appendChild(moreSummary);
       const ruleState = splitGuardrails(template.instructions, !template.id);
-      const instructions = field(matching, 'Lưu ý riêng của nghiệp vụ', ruleState.notes, { multiline: true });
+      const instructions = field(moreOptions, 'Lưu ý riêng của nghiệp vụ', ruleState.notes, { multiline: true });
       instructions.placeholder = 'Chỉ ghi điều riêng của nghiệp vụ này. Ví dụ: Đây là tiền trên hóa đơn, không phải số tiền đã thu.';
       const duplicate = document.createElement('p'); duplicate.className = 'wp-duplicate-note'; instructions.parentElement.after(duplicate);
       const checkDuplicate = () => {
@@ -1181,12 +1411,21 @@
       const guardrailBoxes = guardrails.map((rule, index) => { const box = field(rules, rule, '', { type: 'checkbox' }); box.checked = ruleState.checked[index]; return box; });
       duplicate.after(rules);
       const composeInstructions = () => [instructions.value.trim(), ...guardrails.filter((_, index) => guardrailBoxes[index].checked)].filter(Boolean).join(' ');
+      const describeOptions = () => { const active = guardrailBoxes.filter(box => box.checked).length; moreHint.textContent = [instructions.value.trim() ? 'có lưu ý riêng' : 'chưa có lưu ý riêng', `${active}/${guardrails.length} quy tắc chung`, enabled.checked ? 'đang cho phép dùng' : 'đang tắt'].join(' · '); };
+      moreOptions.appendChild(enabledLabel); moreOptions.addEventListener('input', describeOptions); moreOptions.addEventListener('change', describeOptions); describeOptions();
+      moreOptions.open = !duplicate.hidden;
       const slots = slotsEditor(recognition, template.inputs);
+      recognition.appendChild(moreOptions);
       const scriptHeader = document.createElement('div'); scriptHeader.className = 'wp-script-header'; main.appendChild(scriptHeader);
       const heading = document.createElement('h4'); heading.textContent = 'Các bước xử lý'; scriptHeader.appendChild(heading);
-      const hint = document.createElement('p'); hint.textContent = 'Chọn bước để chỉnh sửa. Kéo tay cầm và thả lên node khác để hoán đổi hai bước; các bước chạy từ trái sang phải, từ trên xuống dưới.'; main.appendChild(hint);
+      const hint = document.createElement('p'); hint.textContent = 'Chọn bước để chỉnh sửa. Kéo tay cầm và thả lên bước khác để hoán đổi hai bước; các bước chạy từ trái sang phải, từ trên xuống dưới.'; main.appendChild(hint);
       const workspace = document.createElement('div'); workspace.className = 'wp-script-workspace'; main.appendChild(workspace);
       const pipeline = document.createElement('div'); pipeline.className = 'wp-script-pipeline'; pipeline.setAttribute('aria-label', 'Các bước trong kịch bản'); workspace.appendChild(pipeline);
+      // Basic mode reads the steps as a numbered list; the drag-and-drop diagram is kept for advanced mode.
+      hint.classList.add('wp-advanced-only'); workspace.classList.add('wp-advanced-only');
+      const outlineHint = document.createElement('p'); outlineHint.className = 'wp-basic-only'; outlineHint.textContent = 'Các bước chạy lần lượt từ trên xuống. Chọn một bước để xem hoặc chỉnh.'; hint.after(outlineHint);
+      const outline = document.createElement('ol'); outline.className = 'wp-step-outline wp-basic-only'; outline.setAttribute('aria-label', 'Các bước xử lý theo thứ tự'); workspace.after(outline);
+      const syncOutline = () => [...outline.children].forEach((item, position) => { const selected = stepButtons[position]?.classList.contains('selected'); item.classList.toggle('selected', Boolean(selected)); item.querySelector('.wp-outline-select')?.setAttribute('aria-pressed', String(Boolean(selected))); });
       shared.append(recognition);
       const steps = document.createElement('aside'); steps.className = 'wp-step-inspector'; steps.innerHTML = '<div class="wp-inspector-heading"><strong>Thiết lập bước đang chọn</strong><p>Chọn thẻ phía trên, rồi cấu hình thao tác và dữ liệu của bước đó tại đây.</p></div>'; fields.appendChild(steps); const stepEditors = [], stepPanels = [], stepButtons = [];
       for (const [index, step] of template.workflow.steps.entries()) {
@@ -1204,7 +1443,7 @@
           } catch (failure) { notify(failure.message, true); }
         };
         const drag = button('', () => {}); drag.className = 'wp-node-drag';
-        drag.title = 'Kéo lên node khác để hoán đổi vị trí. Dùng phím mũi tên để đổi với bước kế bên.';
+        drag.title = 'Kéo lên bước khác để hoán đổi vị trí. Dùng phím mũi tên để đổi với bước kế bên.';
         drag.setAttribute('aria-label', `Di chuyển bước ${index + 1}`); drag.appendChild(icon('fa-grip-vertical')); shell.appendChild(drag);
         let dragTarget = index;
         const clearDrag = () => { shell.classList.remove('wp-node-dragging'); pipeline.querySelectorAll('.wp-drop-target').forEach(node => node.classList.remove('wp-drop-target')); };
@@ -1241,13 +1480,13 @@
         stepButton.replaceChildren(number, nodeIcon, title, nodeDescription);
         const remove = button('', async () => { if (!await confirmDelete(`Xóa bước “${stepName.value || step.id}” khỏi kịch bản?`)) return; saveCurrent(); template.workflow.steps.splice(index, 1); renderTemplate(); });
         remove.className = 'wp-node-remove'; remove.title = 'Xóa bước'; remove.setAttribute('aria-label', `Xóa bước ${step.name || step.id}`); remove.appendChild(icon('fa-xmark')); shell.appendChild(remove);
-        const badge = document.createElement('small'); badge.textContent = step.type; stepButton.appendChild(badge);
+        const badge = document.createElement('small'); badge.textContent = stepTypeLabels[step.type] || step.type; stepButton.appendChild(badge);
         const stepName = field(wrapper, 'Tên bước', step.name || step.id), stepId = field(wrapper, 'ID bước', step.id); stepId.parentElement.classList.add('wp-advanced-only');
         const descriptionInput = field(wrapper, 'Mô tả bước', step.description || '', { multiline: true });
         descriptionInput.rows = 1;
         descriptionInput.oninput = () => { nodeDescription.textContent = descriptionInput.value || descriptions[type.value] || ''; };
         let backgroundColor = /^#[\da-f]{6}$/i.test(step.ui?.backgroundColor || '') ? step.ui.backgroundColor : undefined;
-        const color = field(wrapper, 'Màu nền node', backgroundColor || '#eef2ff', { type: 'color' });
+        const color = field(wrapper, 'Màu nền thẻ bước', backgroundColor || '#eef2ff', { type: 'color' });
         const applyColor = () => {
           stepButton.style.backgroundColor = backgroundColor || '';
           if (backgroundColor) {
@@ -1267,12 +1506,12 @@
         resetColor.title = 'Khôi phục màu mặc định';
         resetColor.setAttribute('aria-label', 'Khôi phục màu mặc định');
         resetColor.innerHTML = '<i class="fas fa-rotate-left" aria-hidden="true"></i>';
-        color.title = 'Chọn màu nền node';
-        color.setAttribute('aria-label', 'Chọn màu nền node');
+        color.title = 'Chọn màu nền thẻ bước';
+        color.setAttribute('aria-label', 'Chọn màu nền thẻ bước');
         const colorControls = document.createElement('div'); colorControls.className = 'wp-node-color-controls';
         color.parentElement.appendChild(colorControls); colorControls.append(color, resetColor); applyColor(); colorControls.parentElement.classList.add('wp-advanced-only');
         const typeLabel = document.createElement('label'); typeLabel.textContent = 'Thao tác của bước';
-        const type = document.createElement('select'); type.setAttribute('aria-label', 'Thao tác của bước'); Object.entries({ chart: 'Biểu đồ sản lượng', transform: 'Chuẩn hóa dữ liệu', condition: 'Kiểm tra điều kiện', assert: 'Xác thực dữ liệu', collect: 'Thu thập thông tin', delay: 'Chờ', sql: 'Truy vấn SQL', source: 'Đọc nguồn SQL / API / file / bước trước', export: 'Xuất file' }).forEach(([value, text]) => type.appendChild(new Option(text, value))); type.value = step.type; typeLabel.appendChild(type); wrapper.appendChild(typeLabel);
+        const type = document.createElement('select'); type.setAttribute('aria-label', 'Thao tác của bước'); Object.entries({ ...stepTypeLabels, sql: 'Truy vấn dữ liệu (SQL)', source: 'Đọc nguồn dữ liệu (SQL, API, file, bước trước)' }).forEach(([value, text]) => type.appendChild(new Option(text, value))); type.value = step.type; typeLabel.appendChild(type); wrapper.appendChild(typeLabel);
         wrapper.appendChild(colorControls.parentElement);
         const configHost = document.createElement('div'); wrapper.appendChild(configHost);
         const savedConfigs = { [step.type]: structuredClone(step.config || {}) }; let activeType = step.type;
@@ -1295,24 +1534,38 @@
           } catch(failure) { notify(failure.message,true); }
         },true);
         let config = nodeForm(configHost, activeType, savedConfigs[activeType], template, sourceSelected, addSource);
-        type.onchange = () => { try { savedConfigs[activeType] = config(); activeType = type.value; configHost.replaceChildren(); config = nodeForm(configHost, activeType, savedConfigs[activeType] || {}, template, sourceSelected, addSource); badge.textContent = activeType; stepButton.dataset.type = activeType; nodeIcon.replaceChildren(icon(nodeIcons[activeType])); nodeDescription.textContent = descriptionInput.value || descriptions[activeType] || ''; } catch (failure) { type.value = activeType; notify(failure.message, true); } };
+        type.onchange = () => { try { savedConfigs[activeType] = config(); activeType = type.value; configHost.replaceChildren(); config = nodeForm(configHost, activeType, savedConfigs[activeType] || {}, template, sourceSelected, addSource); badge.textContent = stepTypeLabels[activeType] || activeType; stepButton.dataset.type = activeType; nodeIcon.replaceChildren(icon(nodeIcons[activeType])); nodeDescription.textContent = descriptionInput.value || descriptions[activeType] || ''; } catch (failure) { type.value = activeType; notify(failure.message, true); } };
         stepName.oninput = () => { title.textContent = stepName.value; stepButton.setAttribute('aria-label', `Bước ${index + 1}: ${stepName.value}`); remove.setAttribute('aria-label', `Xóa bước ${stepName.value || step.id}`); };
         const conditionEnabled = field(wrapper, 'Chỉ chạy khi thỏa điều kiện', '', { type: 'checkbox' }); conditionEnabled.checked = Boolean(step.when);
         const whenHost = document.createElement('div'); wrapper.appendChild(whenHost); whenHost.hidden = !conditionEnabled.checked;
         const when = structuredField(whenHost, 'Điều kiện chạy', step.when || { left: '', operator: 'equals', right: '' });
         conditionEnabled.onchange = () => { whenHost.hidden = !conditionEnabled.checked; };
+        const outlineItem = document.createElement('li'), outlineSelect = document.createElement('button'); outlineSelect.type = 'button'; outlineSelect.className = 'wp-outline-select';
+        const outlineIcon = document.createElement('span'); outlineIcon.className = 'wp-outline-icon'; outlineIcon.dataset.type = step.type;
+        const outlineText = document.createElement('span'), outlineTitle = document.createElement('strong'), outlineDetail = document.createElement('small'); outlineText.className = 'wp-outline-text'; outlineText.append(outlineTitle, outlineDetail);
+        const describeOutline = () => { outlineIcon.replaceChildren(icon(nodeIcons[type.value])); outlineIcon.dataset.type = type.value; outlineTitle.textContent = stepName.value || stepTypeLabels[type.value]; outlineDetail.textContent = `${stepTypeLabels[type.value] || type.value}: ${descriptionInput.value || descriptions[type.value] || ''}`; };
+        outlineSelect.append(outlineIcon, outlineText); outlineSelect.onclick = () => stepButton.click(); stepButton.addEventListener('click', syncOutline);
+        wrapper.addEventListener('input', describeOutline); wrapper.addEventListener('change', describeOutline); describeOutline();
+        const outlineTools = document.createElement('span'); outlineTools.className = 'wp-outline-tools';
+        for (const [offset, symbol, text] of [[-1, 'fa-arrow-up', 'Đưa lên trước'], [1, 'fa-arrow-down', 'Đưa xuống sau']]) {
+          const move = document.createElement('button'); move.type = 'button'; move.title = text; move.setAttribute('aria-label', `${text}: bước ${index + 1}`); move.appendChild(icon(symbol));
+          move.disabled = index + offset < 0 || index + offset >= template.workflow.steps.length; move.onclick = () => moveTo(index + offset); outlineTools.appendChild(move);
+        }
+        const outlineRemove = document.createElement('button'); outlineRemove.type = 'button'; outlineRemove.className = 'wp-outline-remove'; outlineRemove.title = 'Xóa bước'; outlineRemove.setAttribute('aria-label', `Xóa bước ${index + 1} khỏi danh sách`); outlineRemove.appendChild(icon('fa-xmark')); outlineRemove.onclick = () => remove.click(); outlineTools.appendChild(outlineRemove);
+        outlineItem.append(outlineSelect, outlineTools); outline.appendChild(outlineItem);
         steps.appendChild(wrapper); stepEditors.push(() => ({ ...step, description: descriptionInput.value, ui: { ...step.ui, backgroundColor }, id: stepId.value.trim(), name: stepName.value, type: type.value, config: config(), when: conditionEnabled.checked ? when() : undefined }));
       }
-      if (!template.workflow.steps.length) { const empty = document.createElement('p'); empty.className = 'wp-empty-script'; empty.textContent = 'Chưa có bước. Thêm ít nhất một bước để lưu nghiệp vụ.'; pipeline.appendChild(empty); }
+      syncOutline();
+      if (!template.workflow.steps.length) { const empty = document.createElement('p'); empty.className = 'wp-empty-script'; empty.textContent = 'Chưa có bước. Thêm ít nhất một bước để lưu nghiệp vụ.'; workspace.after(empty); }
       const addStep = button('Thêm bước', () => { saveCurrent(); let number = template.workflow.steps.length + 1; while (template.workflow.steps.some(step => step.id === `step_${number}`)) number++; template.workflow.steps.push({ id: `step_${number}`, name: 'Bước mới', type: 'transform', config: { mapping: {} } }); renderTemplate(); [...fields.querySelectorAll('.wp-node-select')].at(-1).click(); }); addStep.prepend(icon('fa-plus')); scriptHeader.appendChild(addStep);
       fields.appendChild(shared);
-      const bindings = structuredField(shared, 'Nguồn dữ liệu và truy vấn', template.bindings || {}, '', 'bindings',{template});
+      const bindings = structuredField(shared, 'Nguồn dữ liệu và truy vấn', template.bindings || {}, '', 'bindings',{template}); const bindingsSection = shared.lastElementChild;
       const script = document.createElement('details'); script.className='wp-editor-section wp-script-section';
       const scriptSummary=document.createElement('summary'); scriptSummary.textContent='Các bước xử lý'; script.append(scriptSummary,main,steps); shared.appendChild(script);
       const output = outputForm(shared, template.output);
       const fixtures = fixturesForm(shared, template.fixtures, slots, output);
       const sectionDesign = [
-        ['fa-folder-open', 'Thông tin gói và phân loại', 'Một gói có thể chứa nhiều mẫu. Lĩnh vực và từ khóa ở đây áp dụng cho các mẫu trong gói.'],
+        ['fa-folder-open', 'Nhóm nghiệp vụ và phân loại', 'Một nhóm chứa nhiều mẫu nghiệp vụ liên quan. Lĩnh vực và từ khóa ở đây áp dụng cho mọi mẫu trong nhóm.'],
         ['fa-bullseye', 'Nhận diện nghiệp vụ và thông tin cần hỏi', 'Định nghĩa khi nào chạy mẫu và thông tin cần người dùng cung cấp.'],
         ['fa-database', 'Nguồn dữ liệu và truy vấn', 'Thêm nguồn SQL, API hoặc file để sử dụng trong các bước xử lý. Nếu chỉ xử lý thông tin người dùng nhập, có thể bỏ qua phần này.'],
         ['fa-diagram-project', 'Các bước xử lý', 'Sắp xếp thứ tự thực hiện và cấu hình từng bước sử dụng nguồn dữ liệu.'],
@@ -1327,26 +1580,116 @@
         summary.append(visual, copy, icon('fa-chevron-down'));
         if (index === 2) section.classList.add('wp-bindings-section');
       });
+      // Each saved source opens as one plain sentence; the query and its settings unfold on request.
+      [...bindingsSection.querySelectorAll('.wp-source-card')].forEach((card, index) => {
+        const text = describeBinding(Object.values(template.bindings || {})[index], template); if (!text) return;
+        const plain = document.createElement('div'); plain.className = 'wp-source-plain';
+        const sentence = document.createElement('p'); sentence.append(icon('fa-circle-info'), document.createTextNode(' ' + text));
+        const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'btn-secondary-sm';
+        const sync = () => { const collapsed = card.classList.contains('wp-source-collapsed'); toggle.textContent = collapsed ? 'Xem câu truy vấn và cấu hình' : 'Thu gọn'; toggle.setAttribute('aria-expanded', String(!collapsed)); };
+        toggle.onclick = () => { card.classList.toggle('wp-source-collapsed'); sync(); card.querySelectorAll('textarea').forEach(input => input._renderCode?.()); };
+        // The summary sits above the card, not inside its grid, and leaves with it when the source is deleted.
+        plain.append(sentence, toggle); card.before(plain); card.querySelector(':scope > .wp-field-remove')?.addEventListener('click', () => plain.remove());
+        if (!advancedToggle.checked) card.classList.add('wp-source-collapsed'); sync();
+      });
       setTabStatus = configTabs(shared, activeConfigTab, index => { activeConfigTab = index; });
+      const preview = document.createElement('aside'); preview.className = 'wp-chat-preview'; preview.setAttribute('aria-label', 'Xem trước trong trò chuyện'); shared.appendChild(preview);
+      refreshPreview = () => renderChatPreview(preview, template, index => setTabStatus.activate(index)); refreshPreview();
+      shared.querySelector('.wp-fixtures-section > .wp-config-panel-heading')?.after(liveRunCard(template));
       if (lastReport) shared.querySelector('.wp-fixtures-section > .wp-config-panel-heading')?.after(inlineFixtureReport(lastReport, template));
       clearConnectors = pipelineConnectors(pipeline);
-      saveCurrent = () => { Object.assign(template, { id: templateId.value.trim(), name: name.value, description: description.value, enabled: enabled.checked, examples: examples.value.split('\n').map(value => value.trim()).filter(Boolean), instructions: composeInstructions(), inputs: slots(), bindings: bindings(), output: output(), fixtures: fixtures(), workflow: { steps: stepEditors.map(read => read()) } }); template.allowedCapabilities = [...new Set(template.workflow.steps.map(step => ({ chart: 'data.chart', transform: 'data.transform', condition: 'data.condition', assert: 'data.validate', collect: 'input.collect', delay: 'runtime.delay', sql: 'sql.read', source: 'data.read', export: 'artifact.export' }[step.type])))]; };
+      saveCurrent = () => { Object.assign(template, { id: templateId.value.trim(), name: name.value, description: description.value, enabled: enabled.checked, examples: readExamples(), instructions: composeInstructions(), inputs: slots(), bindings: bindings(), output: output(), fixtures: fixtures(), workflow: { steps: stepEditors.map(read => read()) } }); template.allowedCapabilities = [...new Set(template.workflow.steps.map(step => ({ chart: 'data.chart', transform: 'data.transform', condition: 'data.condition', assert: 'data.validate', collect: 'input.collect', delay: 'runtime.delay', sql: 'sql.read', source: 'data.read', export: 'artifact.export' }[step.type])))]; };
     }
     const errors = document.createElement('p'); errors.setAttribute('role', 'alert');
     const saveNote = document.createElement('span'); saveNote.className = 'wp-editor-save-note'; saveNote.setAttribute('aria-live', 'polite');
+    // The footer note says what happens next; below it, each unfinished section is a link to its tab.
+    const noteText = document.createElement('span'), missing = document.createElement('span'); missing.className = 'wp-editor-missing'; saveNote.append(noteText, missing);
     let canPublish = false;
     function updateTabStatus() {
       if (!setTabStatus) return;
       try { saveCurrent(); } catch (_) { return; }
+      refreshPreview?.();
       const template = bundle.templates[currentIndex], mapping = template.output?.mapping;
       const sourceSteps = template.workflow.steps.filter(step => ['sql', 'source'].includes(step.type) && step.config?.bindingRef);
-      setTabStatus(0, template.id && template.name && template.examples.length ? '' : template.name && template.examples.length ? 'Cần mã mẫu (bật Thiết lập nâng cao để nhập)' : 'Cần tên nghiệp vụ và ít nhất một câu hỏi mẫu');
-      setTabStatus(1, sourceSteps.every(step => template.bindings?.[step.config.bindingRef]) ? '' : 'Có bước dùng nguồn dữ liệu chưa khai báo');
-      setTabStatus(2, template.workflow.steps.length ? '' : 'Chưa có bước xử lý');
-      setTabStatus(3, mapping && (typeof mapping !== 'object' || Object.keys(mapping).length) ? '' : 'Chưa chọn dữ liệu trả về');
-      setTabStatus(4, !template.fixtures.length ? 'Chưa có trường hợp chạy thử' : placeholderFixtureCount(template.fixtures) ? 'Dữ liệu thử còn giá trị giả' : '');
+      const problems = [
+        template.id && template.name && template.examples.length ? '' : template.name && template.examples.length ? 'Cần mã mẫu (bật Thiết lập nâng cao để nhập)' : 'Cần tên nghiệp vụ và ít nhất một câu hỏi mẫu',
+        sourceSteps.every(step => template.bindings?.[step.config.bindingRef]) ? '' : 'Có bước dùng nguồn dữ liệu chưa khai báo',
+        template.workflow.steps.length ? '' : 'Chưa có bước xử lý',
+        mapping && (typeof mapping !== 'object' || Object.keys(mapping).length) ? '' : 'Chưa chọn dữ liệu trả về',
+        !template.fixtures.length ? 'Chưa có trường hợp chạy thử' : placeholderFixtureCount(template.fixtures) ? 'Dữ liệu thử còn giá trị giả' : ''
+      ];
+      problems.forEach((problem, index) => setTabStatus(index, problem));
+      missing.replaceChildren();
+      problems.forEach((problem, index) => {
+        if (!problem) return;
+        if (!missing.childNodes.length) missing.append('Còn thiếu: ');
+        const link = document.createElement('button'); link.type = 'button'; link.className = 'wp-missing-link'; link.textContent = problem;
+        link.title = 'Mở phần cần bổ sung'; link.onclick = () => setTabStatus.activate(index); missing.appendChild(link);
+      });
     }
-    function setPublishable(value, note) { canPublish = value; publishButton.disabled = !value; saveNote.textContent = note; }
+    // One primary action at a time: test until a run passes, then publish.
+    function setPublishable(value, note) {
+      canPublish = value; publishButton.disabled = !value; publishButton.hidden = !value; noteText.textContent = note;
+      testButton.classList.toggle('btn-primary', !value); testButton.classList.toggle('btn-secondary-sm', value);
+    }
+    // Real-data check: the author enters the details a user would give, sees the live (read-only) result,
+    // and keeps it as a test case only after confirming the numbers.
+    function liveRunCard(template) {
+      const card = document.createElement('section'); card.className = 'wp-live-run';
+      card.innerHTML = '<h4><i class="fa-solid fa-bolt" aria-hidden="true"></i> Chạy thử bằng dữ liệu thật</h4><p class="wp-section-help">Nhập thông tin như người dùng sẽ cung cấp. Hệ thống chỉ đọc dữ liệu, không lưu lượt chạy. Nếu kết quả đúng, giữ lại làm trường hợp kiểm tra.</p>';
+      // Values typed here are not part of the template, so they must not mark the draft as changed.
+      for (const type of ['change', 'input']) card.addEventListener(type, event => event.stopPropagation());
+      const grid = document.createElement('div'); grid.className = 'wp-form-grid'; card.appendChild(grid);
+      const readers = [], stored = template.fixtures?.[0]?.input || {};
+      for (const [key, slot] of Object.entries(template.inputs || {})) {
+        const schema = slot.schema || { type: 'string' }, label = (slot.label || key) + (slot.required ? '' : ' (không bắt buộc)');
+        const initial = liveValues[key] ?? (stored[key] !== undefined && typeof stored[key] !== 'object' && !/^__.*__$/.test(String(stored[key])) ? stored[key] : '');
+        let input;
+        if (schema.type === 'boolean' || Array.isArray(schema.enum)) {
+          const wrapper = document.createElement('label'); wrapper.textContent = label; input = document.createElement('select'); input.setAttribute('aria-label', label);
+          input.appendChild(new Option('— Chưa chọn —', ''));
+          (schema.type === 'boolean' ? [['true', 'Có'], ['false', 'Không']] : schema.enum.map(value => [String(value), String(value)])).forEach(([value, text]) => input.appendChild(new Option(text, value)));
+          input.value = String(initial); wrapper.appendChild(input); grid.appendChild(wrapper);
+        } else {
+          input = field(grid, label, initial, { type: schema.format === 'date' ? 'date' : ['integer', 'number'].includes(schema.type) ? 'number' : 'text' });
+          if (schema.type === 'number') input.step = 'any';
+          if (slot.ask) input.title = slot.ask;
+        }
+        readers.push(() => {
+          liveValues[key] = input.value;
+          if (input.value === '') return null;
+          return [key, ['integer', 'number'].includes(schema.type) ? Number(input.value) : schema.type === 'boolean' ? input.value === 'true' : input.value];
+        });
+      }
+      if (!readers.length) { const none = document.createElement('p'); none.className = 'wp-section-help'; none.textContent = 'Mẫu này không cần người dùng cung cấp thông tin.'; card.appendChild(none); }
+      const result = document.createElement('div'); result.className = 'wp-live-result'; result.setAttribute('aria-live', 'polite');
+      const run = button('Chạy với dữ liệu thật', async () => {
+        saveCurrent(); result.replaceChildren();
+        const input = Object.fromEntries(readers.map(read => read()).filter(Boolean));
+        let report;
+        try { report = await api('/api/workflow-plugins/live-run', 'POST', { template, input, packageId: bundle.manifest.id || record.id }); }
+        catch (failure) { const problem = document.createElement('p'); problem.className = 'wp-live-error'; problem.append(icon('fa-circle-exclamation'), document.createTextNode(' ' + failure.message)); result.appendChild(problem); return; }
+        const summary = document.createElement('p'); summary.className = 'wp-live-summary';
+        const counted = report.steps.filter(step => Number.isInteger(step.rowCount));
+        summary.append(icon('fa-circle-check'), document.createTextNode(' Đã đọc dữ liệu thật' + (counted.length ? ': ' + counted.map(step => `${step.name} — ${step.rowCount} dòng`).join('; ') : '') + '.'));
+        const view = document.createElement('div'); view.className = 'wp-live-view'; view.appendChild(renderResult(report.result, template.output?.presentation || {}));
+        const keep = button('Kết quả này đúng — lưu làm trường hợp kiểm tra', () => {
+          saveCurrent();
+          // Generated placeholder cases cannot be published, so the confirmed case replaces them.
+          const kept = template.fixtures.filter(fixture => !placeholderFixtureCount([fixture]));
+          template.fixtures = [...kept, structuredClone(report.fixture)];
+          lastReport = null; activeConfigTab = 4; renderTemplate(); updateTabStatus();
+          setPublishable(false, 'Đã lưu trường hợp kiểm tra từ dữ liệu thật. Bấm Lưu & chạy thử.');
+        });
+        keep.className = 'btn-primary'; keep.prepend(icon('fa-check'));
+        const caution = document.createElement('p'); caution.className = 'wp-section-help';
+        caution.textContent = 'Hãy đối chiếu số liệu với nguồn bạn tin cậy trước khi lưu.' + (report.truncated ? ` Trường hợp kiểm tra chỉ giữ ${report.fixtureRows} dòng đầu của mỗi nguồn.` : '');
+        result.append(summary, view, caution, keep);
+      });
+      run.prepend(icon('fa-play')); run.classList.add('wp-live-run-button');
+      card.append(run, result);
+      return card;
+    }
     function inlineFixtureReport(report, template) {
       const results = report.results.filter(result => result.templateId === template.id), passed = results.filter(result => result.passed).length;
       const success = results.length > 0 && passed === results.length;
@@ -1356,7 +1699,7 @@
       const copy = document.createElement('div'), title = document.createElement('h3'), detail = document.createElement('p');
       title.textContent = success ? `Chạy thử đạt ${passed}/${results.length} trường hợp` : results.length ? `Chưa đạt ${results.length - passed}/${results.length} trường hợp` : 'Mẫu chưa có trường hợp chạy thử';
       const notes = ['Chạy bằng dữ liệu giả lập, chưa thực thi truy vấn thật.'];
-      if (success && !report.passed) notes.push('Một mẫu khác trong gói chưa đạt nên gói chưa phát hành được.');
+      if (success && !report.passed) notes.push('Một mẫu khác trong nhóm chưa đạt nên cả nhóm chưa phát hành được.');
       if (placeholderFixtureCount(template.fixtures)) notes.push('Dữ liệu thử còn giá trị giả nên chưa phát hành được.');
       detail.textContent = notes.join(' '); copy.append(title, detail); banner.append(mark, copy); box.appendChild(banner);
       for (const result of results.filter(item => !item.passed)) {
@@ -1387,8 +1730,10 @@
     // Any edit invalidates the last test run; the server would reject publishing it anyway.
     let statusTimer;
     dialog.body.addEventListener('change', () => { if (canPublish) setPublishable(false, 'Đã có thay đổi. Bấm Lưu & chạy thử lại trước khi phát hành.'); clearTimeout(statusTimer); statusTimer = setTimeout(updateTabStatus, 250); });
-    const cancelButton = button('Hủy', () => dialog.backdrop.remove());
-    const draftButton = button('Lưu nháp', async () => { try { errors.textContent = ''; await persist(); dialog.backdrop.remove(); await refresh(); } catch (failure) { errors.textContent = failure.message; } });
+    // Typing refreshes the preview and the checklist without waiting for the field to lose focus.
+    dialog.body.addEventListener('input', () => { clearTimeout(statusTimer); statusTimer = setTimeout(updateTabStatus, 400); });
+    const cancelButton = button('Hủy', () => dialog.backdrop.remove()); cancelButton.classList.add('wp-cancel-action');
+    const draftButton = button('Lưu & đóng', async () => { try { errors.textContent = ''; await persist(); dialog.backdrop.remove(); await refresh(); } catch (failure) { errors.textContent = failure.message; } });
     const testButton = button('Lưu & chạy thử', async () => {
       try {
         errors.textContent = ''; await persist();
@@ -1397,7 +1742,7 @@
         activeConfigTab = 4; renderTemplate(); updateTabStatus();
         const placeholders = bundle.templates.reduce((total, template) => total + placeholderFixtureCount(template.fixtures), 0);
         if (lastReport.passed && !placeholders) setPublishable(true, 'Chạy thử đạt. Có thể phát hành để dùng trong trò chuyện.');
-        else setPublishable(false, lastReport.passed ? 'Chạy thử đạt nhưng dữ liệu thử còn giá trị giả.' : 'Chạy thử chưa đạt. Xem chi tiết ở phần Dữ liệu chạy thử.');
+        else setPublishable(false, lastReport.passed ? 'Chạy thử đạt nhưng dữ liệu thử còn giá trị giả.' : 'Chạy thử chưa đạt. Xem chi tiết ở phần Kiểm tra.');
         refresh().catch(() => {});
       } catch (failure) { errors.textContent = failure.message; }
     });
@@ -1409,7 +1754,8 @@
     });
     publishButton.className = 'btn-primary wp-publish-action';
     dialog.footer.append(saveNote, cancelButton, draftButton, testButton, publishButton);
-    setPublishable(false, 'Lưu nháp → Chạy thử → Phát hành để dùng trong trò chuyện');
+    draftButton.title = 'Lưu bản nháp để làm tiếp sau, chưa chạy thử';
+    setPublishable(false, 'Chạy thử đạt thì nút Phát hành sẽ hiện ra.');
   }
   function overlayDialog(record) {
     const dialog = modal('Tùy chỉnh theo scope'); dialog.backdrop.classList.add('wp-scope-editor'); const scope = field(dialog.body, 'Scope tài khoản (account:<ID>) hoặc tenant đã xác thực', '');
@@ -1417,9 +1763,29 @@
     dialog.footer.appendChild(button('Kiểm thử và publish tùy chỉnh', async () => { await api(`/api/workflow-plugins/${encodeURIComponent(record.id)}/overlay`, 'POST', { scopeId: scope.value, bundle: definition(), revision: record.revision }); dialog.backdrop.remove(); await refresh(); }));
   }
   function rollbackDialog(record) {
-    const dialog = modal('Khôi phục version published'); const select = document.createElement('select');
-    (record.versions || []).forEach(bundle => { const option = document.createElement('option'); option.value = bundle.manifest.version; option.textContent = `Version ${bundle.manifest.version}`; select.appendChild(option); }); dialog.body.appendChild(select);
-    dialog.footer.appendChild(button('Khôi phục', async () => { await api(`/api/workflow-plugins/${encodeURIComponent(record.id)}/rollback`, 'POST', { version: Number(select.value), revision: record.revision }); dialog.backdrop.remove(); await refresh(); }));
+    // Every publication is kept; going back only changes which one the chat uses, never the draft.
+    const dialog = modal('Lịch sử phiên bản'); dialog.backdrop.classList.add('wp-version-dialog');
+    const intro = document.createElement('p'); intro.textContent = 'Mỗi lần phát hành tạo một phiên bản. “Dùng lại bản này” đưa trò chuyện quay về phiên bản đó; bản nháp đang soạn không đổi.'; dialog.body.appendChild(intro);
+    const list = document.createElement('ol'); list.className = 'wp-version-list'; dialog.body.appendChild(list);
+    const current = record.published, same = (first, second) => JSON.stringify(first) === JSON.stringify(second);
+    for (const bundle of [...(record.versions || [])].reverse()) {
+      const version = bundle.manifest.version, active = current?.manifest.version === version;
+      const item = document.createElement('li'), copy = document.createElement('div'), title = document.createElement('strong'), detail = document.createElement('small');
+      title.textContent = `Phiên bản ${version}`;
+      if (active) { const badge = document.createElement('span'); badge.className = 'wp-version-active'; badge.textContent = 'Đang dùng'; title.append(' ', badge); }
+      const changed = active || !current ? [] : bundle.templates.filter(template => !same(template, current.templates.find(item => item.id === template.id))).map(template => template.name);
+      const missing = active || !current ? [] : current.templates.filter(template => !bundle.templates.some(item => item.id === template.id)).map(template => template.name);
+      detail.textContent = [`${bundle.templates.length} mẫu: ${bundle.templates.map(template => template.name).join(', ')}`,
+        active ? '' : changed.length ? `Khác bản đang dùng ở: ${changed.join(', ')}` : 'Nội dung các mẫu giống bản đang dùng', missing.length ? `Chưa có: ${missing.join(', ')}` : ''].filter(Boolean).join(' · ');
+      copy.append(title, detail); item.appendChild(copy);
+      if (!active) item.appendChild(button('Dùng lại bản này', async () => {
+        if (!await confirmDelete(`Trò chuyện sẽ dùng lại phiên bản ${version} của “${record.draft.manifest.name}”. Có thể đổi lại bất cứ lúc nào.`, { heading: 'Quay về phiên bản này?', action: 'Dùng lại', symbol: 'fa-clock-rotate-left' })) return;
+        await api(`/api/workflow-plugins/${encodeURIComponent(record.id)}/rollback`, 'POST', { version, revision: record.revision });
+        dialog.backdrop.remove(); await refresh(); notify(`Đã quay về phiên bản ${version}.`);
+      }));
+      list.appendChild(item);
+    }
+    if (!list.children.length) { const none = document.createElement('p'); none.textContent = 'Chưa có phiên bản nào được phát hành.'; dialog.body.appendChild(none); }
   }
   async function showRun(execution) {
     const dialog = modal(execution.name);
