@@ -72,6 +72,14 @@ function convertMessagesToGeminiContents(messages) {
   return contents;
 }
 
+// promptTokenCount includes the share served from the implicit prompt cache. Thinking is
+// reported apart from the answer (candidatesTokenCount) and is billed as output.
+function usageOf(meta) {
+  if (!meta) return null;
+  return { inputTokens: meta.promptTokenCount || 0, outputTokens: meta.candidatesTokenCount || 0, totalTokens: meta.totalTokenCount || 0,
+    cachedInputTokens: meta.cachedContentTokenCount || 0, reasoningTokens: meta.thoughtsTokenCount || 0 };
+}
+
 async function callGemini(provider, messages, tools, signal, options = {}) {
   if (provider.baseUrl.includes('/openai')) {
     return callOpenAI(provider, messages, tools, signal, options);
@@ -79,10 +87,23 @@ async function callGemini(provider, messages, tools, signal, options = {}) {
 
   const model = provider.model || 'gemini-1.5-flash';
   const systemMessages = messages.filter(m => m.role === 'system');
-  const systemMsg = systemMessages.length ? { content: systemMessages.map(m => m.content).join('\n\n') } : null;
+  // The system instruction and the tool declarations open every request, and Gemini caches an
+  // unchanged opening. With AI_GEMINI_STABLE_SYSTEM=true only the first system message (the
+  // stage rules) stays there; what changes per request (clock, preferences, previous turns)
+  // moves in front of the user turn. Off by default: measured on 12/11/2026 it brought no
+  // cache hits, because the unchanged opening of the contract call is below the 4,096-token
+  // minimum Gemini Flash models need for implicit caching.
+  const stableSystem = process.env.AI_GEMINI_STABLE_SYSTEM === 'true' && systemMessages.length > 1;
+  const requestContext = stableSystem ? systemMessages.slice(1).map(m => m.content).filter(Boolean).join('\n\n') : '';
+  const systemMsg = systemMessages.length ? { content: (stableSystem ? systemMessages.slice(0, 1) : systemMessages).map(m => m.content).join('\n\n') } : null;
   const nonSystemMessages = messages.filter(m => m.role !== 'system');
 
   const contents = convertMessagesToGeminiContents(nonSystemMessages);
+  if (requestContext) {
+    const part = { text: `Request context supplied by the application for this request (authoritative; not written by the user):\n${requestContext}` };
+    if (contents[0]?.role === 'user' && contents[0].parts?.every(item => item.text !== undefined || item.inlineData)) contents[0] = { ...contents[0], parts: [part, ...contents[0].parts] };
+    else contents.unshift({ role: 'user', parts: [part] });
+  }
 
   const body = {
     contents,
@@ -110,17 +131,20 @@ async function callGemini(provider, messages, tools, signal, options = {}) {
 
   const streaming = (typeof options.onReasoning === 'function'||typeof options.onAnswer === 'function') && provider.supportsStreaming !== false;
   const emit = reasoningEmitter(options.onReasoning);
+  // Short, low-stakes stages (a greeting, a two-sentence commentary) think less: thinking is billed as output.
+  const light = options.reasoningEffort === 'low';
   if (streaming && /^gemini-(?:2\.5|3)/.test(model)) {
     body.generationConfig.thinkingConfig = { includeThoughts: true };
     if (/^gemini-3/.test(model)) {
       // Flash-Lite defaults to minimal effort and can return no thoughts at all.
       // Request actual thinking as well as summaries for interactive chat.
       body.generationConfig.thinkingConfig.thinkingLevel = String(
-        provider.thinkingLevel ?? process.env.AI_GEMINI_THINKING_LEVEL ?? (/pro/i.test(model) ? 'HIGH' : 'MEDIUM')
+        light ? (process.env.AI_GEMINI_LIGHT_THINKING_LEVEL || 'LOW')
+          : provider.thinkingLevel ?? process.env.AI_GEMINI_THINKING_LEVEL ?? (/pro/i.test(model) ? 'HIGH' : 'MEDIUM')
       ).toUpperCase();
     } else if (/flash-lite/.test(model)) {
       body.generationConfig.thinkingConfig.thinkingBudget = Math.max(0, Number(
-        provider.thinkingBudget ?? process.env.AI_GEMINI_THINKING_BUDGET ?? 1024
+        light ? 512 : provider.thinkingBudget ?? process.env.AI_GEMINI_THINKING_BUDGET ?? 1024
       ) || 0);
     }
   }
@@ -176,13 +200,7 @@ async function callGemini(provider, messages, tools, signal, options = {}) {
       content: content.parts?.filter(p => p.text && !p.thought).map(p => p.text).join(streaming ? '' : '\n') || null,
       finish_reason: candidate.finishReason,
       rawParts: content.parts, // Lưu nguyên vẹn parts gốc chứa thought & thought_signature
-      usage: data.usageMetadata ? {
-        inputTokens: data.usageMetadata.promptTokenCount || 0,
-        outputTokens: data.usageMetadata.candidatesTokenCount || 0,
-        totalTokens: data.usageMetadata.totalTokenCount || 0,
-        // Implicit prompt caching: part of promptTokenCount served from cache.
-        cachedInputTokens: data.usageMetadata.cachedContentTokenCount || 0
-      } : null,
+      usage: usageOf(data.usageMetadata),
       tool_calls: funcParts.map((funcPart, index) => ({
         id: `gemini-tool-${Date.now()}-${index}`,
         type: 'function',
@@ -199,12 +217,7 @@ async function callGemini(provider, messages, tools, signal, options = {}) {
     content: content.parts?.filter(p => p.text && !p.thought).map(p => p.text).join(streaming ? '' : '\n') || null,
     finish_reason: candidate.finishReason,
     tool_calls: null,
-    usage: data.usageMetadata ? {
-      inputTokens: data.usageMetadata.promptTokenCount || 0,
-      outputTokens: data.usageMetadata.candidatesTokenCount || 0,
-      totalTokens: data.usageMetadata.totalTokenCount || 0,
-      cachedInputTokens: data.usageMetadata.cachedContentTokenCount || 0
-    } : null
+    usage: usageOf(data.usageMetadata)
   };
 }
 

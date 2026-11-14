@@ -140,6 +140,13 @@ function estimateAuditCost(history, providers) {
 function estimateAuditRecordCost(item = {}, providers = []) {
   const provider = findAnalyticsProvider(item, providers);
   const costPer1k = Number(provider.tokenCost || 0);
+  // Output (the answer plus thinking: the rest of the total after the input) has its own price.
+  const usage = item.requestPayload?.tokenUsage;
+  if (usage && Number(usage.inputTokens) > 0 && Number.isFinite(Number(usage.outputTokens))) {
+    const input = Number(usage.inputTokens), output = Math.max(Number(usage.outputTokens), (Number(usage.totalTokens) || 0) - input);
+    const outputPer1k = provider.outputCost == null ? costPer1k : Number(provider.outputCost);
+    return (input * costPer1k + output * outputPer1k) / 1000;
+  }
   const reportedTokens = Number(item.requestPayload?.tokenUsage?.totalTokens || 0);
   const estimatedTokens = reportedTokens || Number(item.estimatedTokens) || Math.max(120, Math.round(((item.question || '').length + (item.replyText || '').length + (item.sqlQuery || '').length) / 4));
   return (estimatedTokens / 1000) * costPer1k;

@@ -79,6 +79,7 @@ function toRow(record) {
     inputTokens: Number(payload.tokenUsage?.inputTokens) || null,
     outputTokens: Number(payload.tokenUsage?.outputTokens) || null,
     cachedInputTokens: usage.reduce((sum, step) => sum + (Number(step.cachedInputTokens) || 0), 0),
+    reasoningTokens: usage.reduce((sum, step) => sum + (Number(step.reasoningTokens) || 0), 0),
     clarify: failures.includes('V2_CLARIFY'),
     fallbackCode: diagnostics.v2Attempt ? diagnostics.v2Attempt.fallbackCode || 'UNKNOWN' : null,
     contractKind: diagnostics.v2Contract?.kind || null,
@@ -87,7 +88,8 @@ function toRow(record) {
     metrics: compiled?.operation === 'aggregate' ? compiled.metrics || [] : null,
     rag: ragRow(payload, diagnostics, usage),
     routing: (diagnostics.steps || []).filter(step => step.type === 'ROUTING_DECISION').at(-1) || null,
-    failures, stages: usage.map(step => ({ stage: step.stage || 'unknown', inputTokens: Number(step.inputTokens) || 0, calls: Number(step.calls) || 1 }))
+    failures, stages: usage.map(step => ({ stage: step.stage || 'unknown', inputTokens: Number(step.inputTokens) || 0, calls: Number(step.calls) || 1,
+      cachedInputTokens: Number(step.cachedInputTokens) || 0, reasoningTokens: Number(step.reasoningTokens) || 0, outputTokens: Number(step.outputTokens) || 0 }))
   };
 }
 
@@ -99,6 +101,7 @@ function aggregate(rows) {
   return { total, byStatus, successRate: share(byStatus.SUCCESS, total), clarifyRate: share(rows.filter(row => row.clarify).length, total),
     modelCalls: summary(rows.map(row => row.modelCalls)), latencyMs: summary(rows.map(row => row.latencyMs)),
     inputTokens: summary(rows.map(row => row.inputTokens)), outputTokens: summary(rows.map(row => row.outputTokens)),
+    reasoningTokens: summary(rows.map(row => row.reasoningTokens || 0)),
     cache: { inputTokens: input, cachedInputTokens: cached, cachedShare: share(cached, input) } };
 }
 
@@ -165,7 +168,10 @@ function computeMetrics(records = [], { since = null, until = null, excludeSessi
     providers: countBy(rows.filter(row => row.provider), row => row.provider),
     stages: countBy(stageRows, stage => stage.stage).map(item => {
       const list = stageRows.filter(stage => stage.stage === item.name);
-      return { ...item, inputTokens: summary(list.map(stage => stage.inputTokens)) };
+      const input = list.reduce((sum, stage) => sum + stage.inputTokens, 0);
+      return { ...item, inputTokens: summary(list.map(stage => stage.inputTokens)), outputTokens: summary(list.map(stage => stage.outputTokens || 0)),
+        reasoningTokens: summary(list.map(stage => stage.reasoningTokens || 0)),
+        cachedShare: share(list.reduce((sum, stage) => sum + (stage.cachedInputTokens || 0), 0), input) };
     }),
     daily: [...new Set(rows.map(row => dayKey(row.time)))].map(day => {
       const list = rows.filter(row => dayKey(row.time) === day);

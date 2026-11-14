@@ -17,6 +17,15 @@ test('Gemini preserves every tool call and signed part, with all system context'
   assert.deepEqual(response.rawParts, parts);
   assert.equal(response.content, null);
   assert.equal(request.systemInstruction.parts[0].text, 'primary\n\nmemory');
+  // Opt-in: the first system message is the cached opening; later ones (per-request
+  // context) are kept, in front of the user turn.
+  process.env.AI_GEMINI_STABLE_SYSTEM = 'true';
+  t.after(() => { delete process.env.AI_GEMINI_STABLE_SYSTEM; });
+  await callGemini(provider, messages, [], null, { reasoningEffort: 'low' });
+  assert.equal(request.systemInstruction.parts[0].text, 'primary');
+  assert.match(request.contents[0].parts[0].text, /^Request context supplied by the application[^\n]*\nmemory$/);
+  assert.equal(request.contents[0].parts[1].text, 'go');
+  delete process.env.AI_GEMINI_STABLE_SYSTEM;
   await callGemini(provider, [...messages, { ...response, role: 'assistant' },
     ...response.tool_calls.map(call => ({ role: 'tool', name: call.function.name, tool_call_id: call.id, content: '{"success":true}' }))], []);
   assert.deepEqual(request.contents.find(item => item.role === 'model').parts, parts);

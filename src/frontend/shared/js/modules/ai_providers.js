@@ -193,6 +193,8 @@ function editAiProvider(id) {
     'page-new-prov-key': '',
     'page-new-prov-priority': String(provider.priority || 1),
     'page-new-prov-cost': String(Number((Number(provider.tokenCost || 0) * 1000).toPrecision(12))),
+    'page-new-prov-output-cost': provider.outputCost == null ? '' : String(Number((Number(provider.outputCost) * 1000).toPrecision(12))),
+    'page-new-prov-cached-cost': provider.cachedInputCost == null ? '' : String(Number((Number(provider.cachedInputCost) * 1000).toPrecision(12))),
     'page-new-prov-tools': provider.supportsToolCalling ? 'native' : provider.supportsJsonToolCalling ? 'json' : 'none',
     'page-new-prov-context': String(provider.contextWindow || provider.numCtx || 16384),
     'page-new-prov-reserve': String(provider.outputReserve || 2048),
@@ -331,6 +333,9 @@ async function savePageNewAiProvider() {
   const priority = parseInt(document.getElementById('page-new-prov-priority')?.value || '1', 10);
   // The API retains USD per 1k tokens for compatibility with existing stored prices.
   const tokenCost = parseFloat(document.getElementById('page-new-prov-cost')?.value || '0') / 1000;
+  // Empty means "same as the input price" and is stored as null.
+  const optionalPrice = id => { const raw = document.getElementById(id)?.value; return raw === undefined || raw === '' ? null : parseFloat(raw) / 1000; };
+  const outputCost = optionalPrice('page-new-prov-output-cost'), cachedInputCost = optionalPrice('page-new-prov-cached-cost');
   const editingId = window.editingAiProviderId;
 
   if (!name || !model) {
@@ -348,7 +353,7 @@ async function savePageNewAiProvider() {
     if (outputReserve >= contextWindow) throw new Error('Tokens dành cho câu trả lời phải nhỏ hơn dung lượng ngữ cảnh.');
     const payload = { name, type, apiFormat, baseUrl, model,
       supportsToolCalling: capability === 'native' || (capability === 'auto' && apiFormat !== 'ollama'),
-      supportsJsonToolCalling: capability === 'json', contextWindow, outputReserve, priority, tokenCost,
+      supportsJsonToolCalling: capability === 'json', contextWindow, outputReserve, priority, tokenCost, outputCost, cachedInputCost,
       useForAttachments: document.getElementById('page-new-prov-attachments')?.value === 'on',
       ...(document.getElementById('page-new-prov-internal') ? { rejectInternalData: document.getElementById('page-new-prov-internal').value === 'reject' } : {}) };
     // Empty Ollama options fall back to the shared LOCAL_MODEL_* settings.

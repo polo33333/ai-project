@@ -40,6 +40,18 @@ function applyLocalOptions(target, data) {
   }
 }
 
+// Output and cached-input prices per 1K tokens. Left empty (null) they follow tokenCost,
+// which is the input price.
+function optionalPrices(data = {}) {
+  const result = {};
+  for (const key of ['outputCost', 'cachedInputCost']) {
+    if (data[key] === undefined) continue;
+    const value = data[key] === null || data[key] === '' ? null : Number(data[key]);
+    result[key] = value !== null && Number.isFinite(value) && value >= 0 ? value : null;
+  }
+  return result;
+}
+
 class AiProviderManager {
   constructor() {
     const defaultProviders = [
@@ -100,7 +112,7 @@ class AiProviderManager {
   publicProvider(provider) {
     if (!provider) return null;
     const allowed = ['id', 'name', 'type', 'apiFormat', 'executionClass', 'baseUrl', 'model',
-      'supportsToolCalling', 'supportsJsonToolCalling', 'useForAttachments', 'contextWindow', 'outputReserve', 'priority', 'isActive', 'status', 'tokenCost',
+      'supportsToolCalling', 'supportsJsonToolCalling', 'useForAttachments', 'contextWindow', 'outputReserve', 'priority', 'isActive', 'status', 'tokenCost', 'outputCost', 'cachedInputCost',
       'temperature', 'think', 'keepAlive', 'rejectInternalData'];
     const result = {};
     for (const key of allowed) result[key] = provider[key];
@@ -173,6 +185,7 @@ class AiProviderManager {
       isActive: false,
       status: "connected",
       tokenCost: parseFloat(data.tokenCost) || 0,
+      ...optionalPrices(data),
       rejectInternalData: data.rejectInternalData === true || data.rejectInternalData === 'true'
     };
 
@@ -190,6 +203,7 @@ class AiProviderManager {
     const pending = { ...target };
 
     const allowed = ['name', 'type', 'apiFormat', 'executionClass', 'baseUrl', 'apiKey', 'model', 'supportsToolCalling', 'supportsJsonToolCalling', 'useForAttachments', 'contextWindow', 'outputReserve', 'priority', 'tokenCost', 'rejectInternalData'];
+    Object.assign(pending, optionalPrices(data));
     for (const key of allowed) {
       if (data[key] !== undefined) {
         pending[key] = ['supportsToolCalling', 'supportsJsonToolCalling', 'useForAttachments', 'rejectInternalData'].includes(key)

@@ -10,6 +10,9 @@ const {
   isSimpleEntityListRequest, positive, aborted, withToolProgress, createProviderBudget, recoverable, boundedCall, wireMessages
 } = require('./common');
 const localStage = require('../local_stage_prompt');
+// Stages whose answer is short and checked afterwards (numbers against the rows) or carries
+// no business data: they run with the lowest reasoning effort the provider offers.
+const LIGHT_STAGES = new Set(['v2_chat', 'v2_chat_retry', 'v2_narration']);
 
 function createDispatch(s) {
   const { harness, userMessage, provider, enabledToolNames, resourceSnapshot, question, messages, context, onProgress, budget, candidates, plan, requestTime, resultStore, toolContext, toolDefs,
@@ -80,6 +83,7 @@ function createDispatch(s) {
         const response = await boundedCall(signal => harness.dispatch(structured ? structured.provider : candidate, outgoing, stageDefinitions, signal, { executionBudget: budget,
           onAnswer:answerPreview?.push,
           onToolCall:()=>answerPreview?.cancel(),
+          stage, ...(LIGHT_STAGES.has(stage) ? { reasoningEffort: 'low' } : {}),
           onReasoning: delta => emitProgress(onProgress, { type: 'reasoning_delta', delta, iteration: trace.iterations, label: 'Reasoning', icon: 'brain' }) }), context.signal, Math.min(providerTimeout, budget.remainingMs()));
         const usage = response.usage;
         trace.steps.push({ type: 'MODEL_USAGE', stage: stage === 'agent' && context.mode === 'knowledge' ? 'knowledge_answer' : stage,
@@ -88,6 +92,7 @@ function createDispatch(s) {
           inputTokens: usage ? Number(usage.inputTokens) || 0 : null,
           outputTokens: usage ? Number(usage.outputTokens) || 0 : null,
           cachedInputTokens: usage ? Number(usage.cachedInputTokens) || 0 : null,
+          reasoningTokens: usage ? Number(usage.reasoningTokens) || 0 : null,
           totalTokens: usage ? Number(usage.totalTokens) || (Number(usage.inputTokens) || 0) + (Number(usage.outputTokens) || 0) : null,
           inputTokensEstimated: estimateTokens(outgoing) + estimateTokens(stageDefinitions), usageAvailable: Boolean(usage),
           messageTokensEstimated: estimateTokens(outgoing), toolDefinitionsTokensEstimated: estimateTokens(stageDefinitions),

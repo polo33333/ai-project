@@ -60,7 +60,17 @@ async function dispatchToProvider(provider, messages, tools, signal, options = {
       ? Number(provider.costPerToken) : Math.max(0, Number(provider.tokenCost) || 0) / 1000;
     const receipt = budget?.reserveUsage({ tokens: estimated, cost: estimated * unitCost, purpose: options.purpose || 'work' });
     let response;
-    try { response = await dispatchUnchecked(provider, messages, tools, signal, options); return response; }
+    try {
+      response = await dispatchUnchecked(provider, messages, tools, signal, options);
+      // Input, cached input, output and thinking have different prices: the cost of the call is
+      // worked out from the reported parts and travels with the usage into traces and reports.
+      const legacyUnit = Number.isFinite(Number(provider.costPerToken)) && Number(provider.costPerToken) >= 0;
+      if (response?.usage && response.usage.cost === undefined && !legacyUnit) {
+        const computed = require('../../utils/model_cost').cost(provider, response.usage);
+        if (computed !== undefined) response.usage.cost = computed;
+      }
+      return response;
+    }
     finally { if (receipt !== undefined) budget.reconcileUsage(receipt, { tokens: response?.usage?.totalTokens,
       cost: response?.usage?.cost ?? (Number.isFinite(response?.usage?.totalTokens) ? response.usage.totalTokens * unitCost : undefined) }); }
   }, {
