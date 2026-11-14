@@ -10,7 +10,15 @@
     repair_sql: ['Sửa truy vấn', 'fa-wrench', 'tool'],
     search_schema: ['Tìm cấu trúc dữ liệu', 'fa-magnifying-glass', 'search'],
     calculate_stats: ['Tính thống kê', 'fa-calculator', 'chart'],
-    get_current_datetime: ['Thời gian hệ thống', 'fa-clock', 'clock']
+    get_current_datetime: ['Thời gian hệ thống', 'fa-clock', 'clock'],
+    calculate_expression: ['Tính toán', 'fa-calculator', 'chart'],
+    query_sql_metric: ['Truy vấn chỉ tiêu', 'fa-database', 'database'],
+    search_knowledge_base: ['Tra cứu tài liệu', 'fa-book-open', 'search'],
+    get_glossary_term: ['Tra thuật ngữ', 'fa-book', 'search'],
+    list_workflows: ['Tìm quy trình', 'fa-diagram-project', 'layers'],
+    run_workflow: ['Chạy quy trình', 'fa-play', 'layers'],
+    get_workflow_dataset: ['Đọc kết quả quy trình', 'fa-table-list', 'database'],
+    read_context_result: ['Đọc thêm kết quả', 'fa-table-list', 'database']
   };
   const paths = {
     database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/>',
@@ -101,6 +109,24 @@
     .kai-tool-panel .kai-tool-name,.kai-tool-panel .kai-tool-subtitle .kai-tool-name{font-family:inherit;font-size:12px;font-weight:400;line-height:1.5}
     .kai-tool-panel .kai-tool-count,.kai-tool-panel .kai-tool-failures,.kai-tool-panel .kai-tool-chip,.kai-tool-panel .kai-tool-state,.kai-tool-panel .kai-tool-metrics .kai-tool-state,.kai-tool-panel .kai-tool-meta,.kai-tool-panel .kai-tool-elapsed,.kai-tool-panel .kai-tool-error{font-size:12px;line-height:1.5}
     @media(prefers-reduced-motion:reduce){.kai-tool-chevron{transition:none}}
+    /* Compact: one line per tool, sized to sit under a short answer. */
+    .kai-tool-panel{margin:0 0 8px;border-radius:9px}
+    .kai-tool-panel>summary{padding:6px 10px;gap:8px}
+    .kai-tool-summary-icon{width:20px;height:20px;border-radius:6px}.kai-tool-panel .kai-tool-summary-icon svg{width:12px;height:12px}.kai-tool-summary-icon i{font-size:11px}
+    .kai-tool-panel .kai-tool-list{padding:0 10px}
+    .kai-tool-panel .kai-tool-step{padding:6px 0;gap:9px;align-items:center}
+    .kai-tool-icon{flex:0 0 24px;height:24px;border-radius:7px}.kai-tool-panel .kai-tool-icon svg{width:13px;height:13px}.kai-tool-icon i{font-size:11px}
+    .kai-tool-balanced.kai-tool-info{gap:6px 12px}
+    .kai-tool-identity{display:flex;align-items:baseline;gap:2px 8px;flex-wrap:wrap}
+    .kai-tool-subtitle{margin-top:0;gap:8px}
+    .kai-tool-metrics{display:flex;align-items:center;justify-content:flex-end;gap:6px}
+    .kai-tool-metrics>time,.kai-tool-metrics>.kai-tool-state{min-height:0;width:auto}
+    .kai-tool-panel .kai-tool-chip,.kai-tool-panel .kai-tool-metrics .kai-tool-state{padding:1px 8px;gap:5px;font-size:11px;line-height:1.6}
+    .kai-tool-panel .kai-tool-chip svg,.kai-tool-panel .kai-tool-state svg{width:11px;height:11px}
+    .kai-tool-panel .kai-tool-summary-title,.kai-tool-panel .kai-tool-identity>strong{font-size:12.5px;line-height:1.5}
+    .kai-tool-panel .kai-tool-name,.kai-tool-panel .kai-tool-subtitle .kai-tool-name{font-size:11px}
+    .kai-tool-panel .kai-tool-count,.kai-tool-panel .kai-tool-failures{font-size:10.5px;padding:1px 6px}
+    @container(max-width:560px){.kai-tool-metrics{justify-content:flex-start}}
   `;
   root.ChatToolUI = { render, styles };
   if (typeof document !== 'undefined' && !document.getElementById('kai-tool-ui-styles')) {

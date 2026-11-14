@@ -146,7 +146,7 @@ test('every page loads the updated scripts', () => {
   for (const page of ['src/frontend/admin-client/index.html', 'src/frontend/chat-client/index.html']) {
     const html = fs.readFileSync(page, 'utf8');
     assert.match(html, /embed\/chat-attachments\.js\?v=20261106-sheet-tools/);
-    assert.match(html, /js\/modules\/page_chat\.js\?v=20261107-download-meta/);
+    assert.match(html, /js\/modules\/page_chat\.js\?v=20261112-web-retry/);
   }
   assert.match(fs.readFileSync('src/frontend/embed-client/knowledgehub-chat.js', 'utf8'), /chat-attachments\.js\?v=20261106-sheet-tools/);
 });

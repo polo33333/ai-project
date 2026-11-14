@@ -673,3 +673,11 @@ main.main-content.chat-workspace-page {
 #view-page_chat .page-chat-composer.is-multiline .page-chat-knowledge-inline { grid-area:3 / 1 / 4 / -1 !important; }
 #view-page_chat .page-chat-composer.is-multiline .page-chat-add-wrap { grid-area:4 / 1 / 5 / 2 !important; margin-top:4px; }
 #view-page_chat .page-chat-composer.is-multiline .page-chat-composer-actions { grid-area:4 / 3 / 5 / 4 !important; margin-top:4px; justify-content:flex-end; }
+
+/* Query details: full width as before, with slimmer padding. */
+.chat-technical-details { margin-top:8px; }
+.chat-technical-details > summary { padding:6px 12px; }
+.chat-technical-details > summary .chat-process-total { padding:1px 8px; }
+.chat-technical-content { padding:8px 10px; }
+.chat-technical-content .chat-response-meta { gap:6px; margin-top:6px; }
+.chat-technical-content .metric-tag { padding:2px 7px; gap:4px; }

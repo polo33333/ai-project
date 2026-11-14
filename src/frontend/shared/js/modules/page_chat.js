@@ -1877,7 +1877,7 @@ async function sendPageChatMessage(retryQuestion, retryContext = null) {
       <i class="fa-solid fa-user"></i>
     </div>
   `;
-  userRecord={ role: 'user', content: msg, html: userDiv.outerHTML,
+  userRecord={ role: 'user', content: msg, html: userDiv.outerHTML, webSearch: window.pageChatWebSearchEnabled === true,
     ...(attachedFiles.length?{attachments:window.ChatAttachments.describe(attachedFiles)}:{}) };
   appendChatMessage(userRecord);
   renderQuickPrompts();
@@ -1910,6 +1910,7 @@ async function sendPageChatMessage(retryQuestion, retryContext = null) {
     const knowledgeSources = getChatKnowledgeValues();
     const requestMessage = msg || 'Đã gửi tệp đính kèm';
     if (!isRetry) userRecord.requestMessage=requestMessage;
+    const webSearch = isRetry ? pageChatRetryUsesWeb(retryContext) : window.pageChatWebSearchEnabled === true;
     const requestPayload = {
       question: requestMessage,
       message: requestMessage,
@@ -1918,9 +1919,9 @@ async function sendPageChatMessage(retryQuestion, retryContext = null) {
       ...(isRetry ? {retryMessageIndex:(session._page?.start || 0)+retryContext.index} : {}),
       sessionId: session.id,
       providerId: selectedProviderId,
-      knowledgeSearchEnabled: !window.pageChatWebSearchEnabled && !knowledgeSources.includes('none'),
-      knowledgeSourceIds: !window.pageChatWebSearchEnabled ? knowledgeSources.filter(value => !['auto', 'none'].includes(value)) : [],
-      webSearch: window.pageChatWebSearchEnabled,
+      knowledgeSearchEnabled: !webSearch && !knowledgeSources.includes('none'),
+      knowledgeSourceIds: !webSearch ? knowledgeSources.filter(value => !['auto', 'none'].includes(value)) : [],
+      webSearch,
       attachments: attachedFiles.map(file => ({ name: file.name, type: file.type, size: file.size }))
     };
     const hasAttachments=attachedFiles.length>0 || userRecord.attachmentBatchId || userRecord.attachments?.length>0;
@@ -2178,6 +2179,15 @@ async function sendPageChatMessage(retryQuestion, retryContext = null) {
       setPageChatResponding(false);
     }
   }
+}
+
+// A retry asks the question again the way it was first asked: an answer from web search is
+// retried with web search even if the switch was turned off since (or the page reloaded).
+// Questions saved before this flag existed are recognised by the web-search label of their answer.
+function pageChatRetryUsesWeb(retryContext) {
+  const stored = retryContext?.questionRecord?.webSearch;
+  if (typeof stored === 'boolean') return stored;
+  return /<span>Web Search<\/span>/.test(String(retryContext?.record?.html || '')) || window.pageChatWebSearchEnabled === true;
 }
 
 async function populateChatKnowledgeSources() {
