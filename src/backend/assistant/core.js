@@ -44,7 +44,7 @@ class IntelligentCore {
     options={...options,answerStream};
     try {
     const result = await (options.webSearch
-      ? require('../governance/context').isolateResources(() => this._chat(userMessage, { providerId: options.providerId, webSearch: true, signal: options.signal, onProgress: options.onProgress }))
+      ? require('../governance/context').isolateResources(() => this._chat(userMessage, { providerId: options.providerId, webSearch: true, signal: options.signal, onProgress: options.onProgress, answerStream: options.answerStream }))
       : this._chat(userMessage, options));
     const workflow = [...(result.toolCalls || [])].reverse().find(call => call.success && ['run_workflow', 'get_workflow_status', 'resume_workflow', 'cancel_workflow'].includes(call.toolName));
     if (workflow?.result?.execution && !result.execution) result.execution = workflow.result.execution;

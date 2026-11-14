@@ -100,7 +100,90 @@ async function search(query, { signal = null } = {}) {
   }
 }
 
+// ── Reading result pages ────────────────────────────────────────────────────────────
+// A search snippet is one or two sentences; the answer is usually in the page. The first
+// results are fetched and reduced to text. The address comes from the search engine, so it
+// is checked before every request and after every redirect: only public http(s) hosts, never
+// this machine or the internal network.
+function privateAddress(address) {
+  const value = String(address || '').toLowerCase().replace(/^\[|\]$/g, '');
+  const mapped = value.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/)?.[1];
+  const v4 = (mapped || value).match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) {
+    const [a, b] = v4.slice(1).map(Number);
+    return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254)
+      || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19));
+  }
+  if (!value.includes(':')) return true; // not an address at all
+  return value === '::' || value === '::1' || /^f[cd]/.test(value) || /^fe[89ab]/.test(value) || /^ff/.test(value) || value.startsWith('::ffff:') || value.startsWith('64:ff9b:');
+}
+
+async function publicUrl(value, lookup = require('node:dns').promises.lookup) {
+  let url;
+  try { url = new URL(value); } catch { return null; }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
+  if (url.port && !['80', '443'].includes(url.port)) return null;
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  if (!host || host === 'localhost' || /\.(?:localhost|local|internal|lan|home|corp)$/i.test(host)) return null;
+  if (require('node:net').isIP(host)) return privateAddress(host) ? null : url;
+  try {
+    const addresses = await lookup(host, { all: true });
+    if (!addresses.length || addresses.some(item => privateAddress(item.address))) return null;
+  } catch { return null; }
+  return url;
+}
+
+function pageText(html = '', maxChars = 3000) {
+  const body = String(html).replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(script|style|noscript|svg|nav|header|footer|form|iframe|template)\b[\s\S]*?<\/\1\s*>/gi, ' ')
+    .replace(/<\/(?:p|div|li|tr|h[1-6]|section|article|br)\s*>|<br\s*\/?>/gi, '\n')
+    // Inline markup sits inside words and sentences: removing it must not add spaces.
+    .replace(/<\/?(?:b|i|em|strong|span|a|u|small|sup|sub|mark|code|font)\b[^>]*>/gi, '');
+  const text = body.split('\n').map(line => decodeHtml(line)).filter(line => line.length > 1).join('\n');
+  return text.length > maxChars ? `${text.slice(0, maxChars)}…` : text;
+}
+
+async function readPage(address, { signal = null, maxChars = 3000, maxBytes = 400000, fetchImpl = fetch, lookup } = {}) {
+  let url = await publicUrl(address, lookup);
+  for (let hop = 0; url && hop < 4; hop++) {
+    const response = await fetchImpl(url.href, { redirect: 'manual', signal,
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; KnowledgeHub/1.0)', Accept: 'text/html,text/plain;q=0.9' } });
+    if (response.status >= 300 && response.status < 400) {
+      const next = response.headers.get('location');
+      url = next ? await publicUrl(new URL(next, url).href, lookup) : null;
+      continue;
+    }
+    if (!response.ok || !/^text\/(?:html|plain)\b/i.test(response.headers.get('content-type') || '')) return '';
+    // Stop reading once the size limit is reached; a page can be arbitrarily large.
+    const reader = response.body?.getReader?.();
+    if (!reader) return pageText((await response.text()).slice(0, maxBytes), maxChars);
+    const chunks = []; let size = 0;
+    while (size < maxBytes) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); size += value.length; }
+    reader.cancel().catch(() => {});
+    return pageText(new TextDecoder('utf-8').decode(Buffer.concat(chunks).subarray(0, maxBytes)), maxChars);
+  }
+  return '';
+}
+
+// Adds `content` (page text) to the first results. A page that cannot be read keeps its snippet.
+async function readPages(results = [], { signal = null, fetchImpl, lookup } = {}) {
+  const count = Math.max(0, Math.min(5, Number(process.env.WEB_SEARCH_READ_PAGES ?? 2) || 0));
+  if (!count) return results;
+  const maxChars = Math.max(500, Math.min(12000, Number(process.env.WEB_SEARCH_PAGE_CHARS) || 3000));
+  const timeoutMs = Math.max(1000, Math.min(15000, Number(process.env.WEB_SEARCH_PAGE_TIMEOUT_MS) || 6000));
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) controller.abort(); else signal?.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(abort, timeoutMs);
+  try {
+    const pages = await Promise.all(results.slice(0, count).map(item =>
+      readPage(item.url, { signal: controller.signal, maxChars, ...(fetchImpl ? { fetchImpl } : {}), lookup }).catch(() => '')));
+    return results.map((item, index) => pages[index] ? { ...item, content: pages[index] } : item);
+  } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
+}
+
 module.exports = {
+  readPages, readPage, publicUrl, privateAddress, pageText,
   search, parseResults, buildContextualQuery, getVietnamDateContext,
   getTemporalGrounding, groundTemporalQuery, rankResultsForTemporalGrounding
 };
