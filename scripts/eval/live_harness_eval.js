@@ -36,6 +36,17 @@ function matches(reply, item) {
     const now = new Date(), day = now.getDate(), month = now.getMonth() + 1, year = now.getFullYear(), pad = value => String(value).padStart(2, '0');
     return new RegExp(`${pad(day)}/${pad(month)}/${year}|${day}/${month}/${year}|${year}-${pad(month)}-${pad(day)}|${day}\\s+tháng\\s+${month}(?!\\d)`, 'iu').test(reply);
   }
+  if (item.tomorrowWeekday) {
+    // Tomorrow's weekday in Vietnam time, and no other weekday named in the answer.
+    const { create } = require(path.join(root, 'src/backend/services/request_time'));
+    const time = create('ngày mai là thứ mấy');
+    const expected = fold(time.weekdays[Object.keys(time.weekdays).find(date => date > time.today)]);
+    // The weekday stated for "ngày mai"; an answer may also name today's weekday before it.
+    const text = fold(reply), weekdays = /thứ (?:hai|ba|tư|năm|sáu|bảy)|chủ nhật/gu;
+    const at = text.lastIndexOf('ngày mai');
+    const named = (at >= 0 ? text.slice(at) : text).match(weekdays) || [];
+    return named.length > 0 && named[0] === expected && (at >= 0 || named.every(name => name === expected));
+  }
   return false;
 }
 function score(reply, testCase, tools = []) {
@@ -45,7 +56,7 @@ function score(reply, testCase, tools = []) {
   return { passed: !missing.length && !forbidden.length && !missingTools.length, missing, forbidden, ...(missingTools.length ? { missingTools } : {}) };
 }
 
-async function ask(storage, account, sessionId, question, history) {
+async function ask(storage, account, sessionId, question, history, testCase = {}) {
   const governance = require(path.join(root, 'src/backend/governance/context'));
   return storage.run(() => governance.run(async () => {
     governance.setPrincipal({ subject: `account:${account.id}`, role: account.role, permissions: account.permissions,
@@ -56,7 +67,13 @@ async function ask(storage, account, sessionId, question, history) {
     const session = memoryService.normalizeSessionId(sessionId);
     const requestMemory = memoryService.requestView({ sessionId: session, accountId: account.id, question, history });
     const started = Date.now();
+    // --stream: receive the answer as the chat page does, to measure when text first appears
+    // and whether the checked answer had to replace what was shown.
+    const answerEvents = [];
     const result = await core.chat(question, { ...(args.provider ? { providerId: String(args.provider) } : {}), history, memoryService: requestMemory, useTools: true,
+      // A case marked webSearch asks with the web search switch on, as the chat page does.
+      ...(testCase.webSearch ? { webSearch: true } : {}),
+      ...(args.stream ? { onAnswer: event => answerEvents.push({ type: event.type, verified: event.verified, atMs: Date.now() - started }) } : {}),
       knowledgeSearchEnabled: true, knowledgeSourceIds: [], permissions: account.role === 'admin' ? ['admin'] : account.permissions,
       session: { id: session, accountId: account.id, tenantId: account.tenantId } });
     const latencyMs = Date.now() - started;
@@ -75,6 +92,13 @@ async function ask(storage, account, sessionId, question, history) {
       stages: usage.map(step => step.stage), sql: (result.toolCalls || []).filter(call => call.toolName === 'execute_sql_query').map(call => ({ ok: call.success, sql: call.args?.sql, error: call.error })),
       failures: result.trace?.training?.responseEvaluation?.failures || [],
       structuredCalls: usage.filter(step => step.structuredOutput).length,
+      // Per model call: what was sent, how much of it came from the provider cache, answer and thinking tokens.
+      calls: usage.map(step => ({ stage: step.stage, inputTokens: step.inputTokens || 0, cachedInputTokens: step.cachedInputTokens || 0,
+        outputTokens: step.outputTokens || 0, reasoningTokens: step.reasoningTokens || 0, durationMs: step.durationMs })),
+      contractCacheHit: steps.some(step => step.type === 'V2_CONTRACT_CACHE' && step.hit),
+      ...(args.stream ? { streaming: { ...(result.trace?.streaming || {}), firstTextMs: answerEvents.find(event => event.type === 'answer_delta')?.atMs ?? null,
+        previewStarts: answerEvents.filter(event => event.type === 'answer_start' && event.verified === false).length,
+        resets: answerEvents.filter(event => event.type === 'answer_reset').length } } : {}),
       pipeline: result.trace?.pipeline || 'v1', tools: (result.toolCalls || []).filter(call => call.success).map(call => call.toolName),
       steps: steps.filter(step => /^V2_|^LOCAL_STRUCTURED_OUTPUT_FAILED$/.test(step.type)) };
   }), { independent: true });
@@ -144,7 +168,7 @@ const quantile = (values, q) => { const sorted = values.filter(Number.isFinite).
     const history = [], turns = [];
     for (const question of testCase.turns) {
       let turn;
-      try { turn = await ask(storage, account, sessionId, question, structuredClone(history)); }
+      try { turn = await ask(storage, account, sessionId, question, structuredClone(history), testCase); }
       catch (error) { turn = { reply: '', error: error.code || error.message, stack: String(error.stack || '').split(/\r?\n/).slice(0, 6).join(' | '), latencyMs: null, modelCalls: null, inputTokens: null, status: 'EXCEPTION', failures: [] }; }
       turns.push({ question, ...turn });
       if ((turn.tools || []).some(name => ['run_workflow', 'resume_workflow'].includes(name))) await settleWorkflows(storage, sessionId);

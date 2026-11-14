@@ -750,6 +750,39 @@
       ]
     },
     {
+      "id": "web-gold-today",
+      "group": "web",
+      "webSearch": true,
+      "turns": [
+        "giá vàng hôm nay"
+      ],
+      "must": [
+        {
+          "re": "vàng"
+        }
+      ],
+      "mustNot": [
+        {
+          "re": "<\\/?data-"
+        },
+        {
+          "re": "bật.{0,20}tìm kiếm web"
+        }
+      ]
+    },
+    {
+      "id": "chat-tomorrow-weekday",
+      "group": "chat",
+      "turns": [
+        "ngày mai là thứ mấy"
+      ],
+      "must": [
+        {
+          "tomorrowWeekday": true
+        }
+      ]
+    },
+    {
       "id": "chat-thanks",
       "group": "chat",
       "turns": [
