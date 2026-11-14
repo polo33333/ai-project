@@ -183,6 +183,9 @@ function checkChatRateLimit(key) {
   const now = Date.now();
   const windowMs = Number(process.env.CHAT_RATE_WINDOW_MS || 60000);
   const max = Number(process.env.CHAT_RATE_MAX || 30);
+  // Windows that have ended are dropped once the map grows, so one entry per caller ever
+  // seen does not stay in memory for the life of the process.
+  if (requestWindows.size >= 2000) for (const [entry, window] of requestWindows) if (window.resetAt <= now) requestWindows.delete(entry);
   const current = requestWindows.get(key);
   if (!current || current.resetAt <= now) {
     requestWindows.set(key, { count: 1, resetAt: now + windowMs });

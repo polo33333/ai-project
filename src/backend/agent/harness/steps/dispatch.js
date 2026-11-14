@@ -21,6 +21,7 @@ function createDispatch(s) {
     if (['v2_contract', 'v2_contract_repair'].includes(stage)) emitProgress(onProgress, { type: 'model_started', label: stage === 'v2_contract'
       ? 'Đang phân tích câu hỏi và lập kế hoạch truy vấn' : 'Đang điều chỉnh kế hoạch truy vấn', status: 'running', icon: 'brain' });
     let lastError;
+    const retried = new Set();
     const queue = [s.activeProvider, ...candidates.filter(item => item.id !== s.activeProvider?.id)];
     for (let index = 0; index < queue.length; index++) {
       const candidate = queue[index];
@@ -77,7 +78,12 @@ function createDispatch(s) {
         const resolvedGeneral=resolution?.relation==='independent'&&resolution.operation==='conversation'&&resolution.dataUse==='none'&&resolution.sourceScope==='general';
         const previewEligible=(definitions.length===0||resolvedGeneral)&&context.mode==='general'&&!context.webSearch&&!context.knowledgeGrounding?.required
           &&!plan.outputs?.data&&!plan.outputs?.chart&&!plan.outputs?.export&&!plan.workflowReference&&!toolContext.workflowReference&&!toolCalls.length&&stage==='agent';
-        const answerPreview=context.answerStream?.begin(previewEligible);
+        // v2 answers written by the model in one call: conversation, and answers from documents
+        // the user and this model may read. The text appears while it is written; the checked
+        // answer replaces it if the checks change anything (citation markers, unsupported claims).
+        const v2Preview=definitions.length===0&&!context.webSearch&&(stage==='v2_chat'
+          ||(stage==='v2_document'&&process.env.CHAT_DOCUMENT_STREAMING_ENABLED!=='false'));
+        const answerPreview=context.answerStream?.begin(previewEligible||v2Preview);
         if(context.answerStream?.metrics.enabled&&stage==='agent')trace.steps.push({type:'ANSWER_STREAM_POLICY',eligible:previewEligible,toolCount:definitions.length,
           reason:previewEligible?'general_answer':definitions.length&&!resolvedGeneral?'tools_without_general_resolution':'verified_result_required'});
         const response = await boundedCall(signal => harness.dispatch(structured ? structured.provider : candidate, outgoing, stageDefinitions, signal, { executionBudget: budget,
@@ -132,6 +138,25 @@ function createDispatch(s) {
           continue;
         }
         if (!recoverable(error)) throw error;
+        // A rate limit or a provider hiccup usually clears within a second or two: the same
+        // provider is asked once more after a short wait before the next one is tried (with a
+        // locked provider there is no next one, and the request would fail on a passing error).
+        const status = Number(error.status || error.statusCode || String(error.message).match(/HTTP\s+(\d{3})/i)?.[1]);
+        // An account or provider quota set by the administrator also reports 429: waiting does not lift it.
+        const transient = !String(error.code || '').startsWith('AI_')
+          && (status === 429 || status >= 500 || /rate limit|overloaded|unavailable/i.test(String(error.message)));
+        const waitMs = Math.max(0, Number(process.env.AI_PROVIDER_RETRY_WAIT_MS ?? 1200) || 0);
+        if (transient && !local && !retried.has(candidate.id) && waitMs && budget.remainingMs() > waitMs + 2000) {
+          retried.add(candidate.id);
+          trace.steps.push({ type: 'PROVIDER_RETRY', stage, providerId: candidate.id, status: status || null, waitMs });
+          await new Promise((resolve, reject) => {
+            const timer = setTimeout(done, waitMs);
+            function done() { context.signal?.removeEventListener('abort', stop); resolve(); }
+            function stop() { clearTimeout(timer); reject(aborted()); }
+            if (context.signal?.aborted) stop(); else context.signal?.addEventListener('abort', stop, { once: true });
+          });
+          queue.splice(index + 1, 0, candidate);
+        }
       }
     }
     throw lastError || new Error('Không có AI Provider khả dụng.');
