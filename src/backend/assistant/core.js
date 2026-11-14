@@ -504,7 +504,7 @@ ${strictSelectedKnowledge
       replyText: securityGuard.maskSensitiveData(cleanReplyText),
       type: hasSql ? 'sql_query' : hasChart ? 'chart' : hasCalc ? 'calculation' : 'general_chat',
       executionMode: 'live_llm',
-      toolCalls: toolCallsLog,
+      toolCalls: toolCallsLog.filter(call => !call.routingOnly),
       sqlQuery:        sqlEntry   ? (sqlEntry.result?.sql || sqlEntry.args?.sql) : null,
       executionResult: sqlEntry   ? securityGuard.sanitizeTabularRows(sqlEntry.result?.rows) : null,
       sqlExecutions: sqlEntries.map((entry, index) => ({

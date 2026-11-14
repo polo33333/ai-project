@@ -71,7 +71,8 @@ class GetDateTimeTool extends BaseTool {
       time: `${hour}:${minute}:${second}`,
       date: `${year}-${month}-${day}`,
       display: `${weekday}, ngày ${day}/${month}/${year} ${hour}:${minute}:${second}`,
-      note: 'Use this value as the current date/time. Do not guess.'
+      ...require('../../../services/request_time').calendarAround(`${year}-${month}-${day}`),
+      note: 'Use this value as the current date/time. Do not guess. "weekday" is today only: for yesterday, tomorrow or any other day read its weekday from yesterday/tomorrow/days.'
     };
   }
 }

@@ -166,3 +166,19 @@ test('explicit month windows replace inherited day horizons and require both cal
   assert.equal(clock.validateSql("SELECT SUM(Amount) FROM Records WHERE Date >= '2024-11-01' AND Date < '2026-11-01'",time,metadata).valid,true);
   assert.ok(clock.validateSql("SELECT SUM(Amount) FROM Records WHERE Date >= '2024-11-01'",time,metadata).violations.includes('TEMPORAL_MONTH_WINDOW_REQUIRED'));
 });
+
+test('weekdays of the grounded dates come from the backend calendar', () => {
+  // 12/11/2026 in Vietnam is a Thursday; "ngày mai" is Friday the 13th.
+  const time = clock.create('ngày mai là thứ mấy', new Date('2026-11-11T21:00:00Z'));
+  assert.equal(time.today, '2026-11-12');
+  assert.equal(time.weekday, 'Thứ Năm');
+  assert.equal(time.weekdays['2026-11-13'], 'Thứ Sáu');
+  assert.equal(time.weekdays['2026-11-16'], 'Thứ Hai', 'a weekday question carries the following weeks');
+  assert.match(clock.instruction(time), /never work a weekday out yourself/);
+  const plain = clock.create('doanh thu tháng 10 năm 2026', new Date('2026-11-11T21:00:00Z'));
+  assert.ok(Object.keys(plain.weekdays).length < 8, 'other questions carry only their own dates');
+  const around = clock.calendarAround('2026-11-12');
+  assert.deepEqual(around.yesterday, { date: '2026-11-11', weekday: 'Thứ Tư' });
+  assert.deepEqual(around.tomorrow, { date: '2026-11-13', weekday: 'Thứ Sáu' });
+  assert.equal(around.days['2026-11-15'], 'Chủ Nhật');
+});

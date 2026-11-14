@@ -23,6 +23,7 @@ const contractSchema = { type: 'object', additionalProperties: false, required: 
   output: { type: 'object', additionalProperties: false, properties: {
     chart: { enum: ['none', 'bar', 'line', 'pie'] }, export: { enum: ['none', 'xlsx', 'csv', 'pdf'] }, splitBy: ref } },
   clarification: { type: 'string', maxLength: 300 },
+  clarifyOptions: { type: 'array', maxItems: 3, items: { type: 'string', minLength: 1, maxLength: 200 } },
   documentQuery: { type: 'string', maxLength: 300 },
   followup: { type: 'boolean' },
   root: { type: 'string', maxLength: 128 },
@@ -56,13 +57,42 @@ contractSchema.properties.breakdowns = { type: 'array', maxItems: 3, items: { ty
 // Figures the backend derives from the result rows (pipeline/derived.js).
 contractSchema.properties.derive = { type: 'array', maxItems: 2, items: { enum: ['growth', 'share'] } };
 const validate = new Ajv({ strict: false }).compile(contractSchema);
+// Answers of the first contract call, by a hash of everything the model was given. Kept in
+// memory for a day at most (the prompt carries today's date, so entries stop matching at
+// midnight). V2_CONTRACT_CACHE=off disables it.
+const contractCache = (() => {
+  const entries = new Map(), LIMIT = 300, TTL_MS = 24 * 60 * 60 * 1000;
+  const enabled = () => process.env.V2_CONTRACT_CACHE !== 'off';
+  return {
+    key(model, messages) {
+      if (!enabled()) return null;
+      return require('node:crypto').createHash('sha256').update(JSON.stringify([model || null, RULES, definition, messages])).digest('hex');
+    },
+    get(key) {
+      const entry = entries.get(key);
+      if (!entry) return null;
+      if (Date.now() - entry.at > TTL_MS) { entries.delete(key); return null; }
+      entries.delete(key); entries.set(key, entry); // most recently used last
+      return structuredClone(entry.response);
+    },
+    set(key, response) {
+      // Only what decode() reads; no usage, so a reused answer is not counted as a model call.
+      entries.set(key, { at: Date.now(), response: structuredClone({ role: 'assistant', content: response.content ?? null,
+        tool_calls: response.tool_calls || null, finish_reason: response.finish_reason }) });
+      while (entries.size > LIMIT) entries.delete(entries.keys().next().value);
+    },
+    delete(key) { entries.delete(key); },
+    clear() { entries.clear(); }
+  };
+})();
+
 const definition = { type: 'function', function: { name: 'plan_query',
   description: 'Return the query contract for the current question over the supplied catalog.', parameters: contractSchema } };
 
 const RULES = `You translate the user's business question into a query contract over CATALOG. Call plan_query only; never write SQL or answer.
 - kind=document for questions answered by company documents (user guides, policies, plans, procedures) rather than database records. Set documentQuery to a standalone search query in the question's language: resolve references to PREVIOUS turns ("phần đó", "tài liệu trên") into what they name and drop words addressed to the system ("kho tri thức", "tìm giúp").
 - Questions about how to use, procedures, plans, specifications or error codes described by a LIBRARY document are kind=document even when they share words with catalog columns; counts, totals and lists of records are kind=data.
-- kind=data for questions answered by catalog records; kind=chat for greetings, general explanations or anything in neither the catalog nor LIBRARY; kind=clarify only when a required value is truly ambiguous (Vietnamese question in clarification).
+- kind=data for questions answered by catalog records; kind=chat for greetings, general explanations or anything in neither the catalog nor LIBRARY; kind=clarify only when a required value is truly ambiguous (Vietnamese question in clarification; when there are two or three likely readings, also put each one in clarifyOptions as a complete standalone Vietnamese question the user could send as is).
 - root: the table whose rows are listed, counted or summed (the table holding the measure).
 - Reference columns as "Table.Column". To use a lookup (code, name, status, period name, group) go through the foreign key: "Root.FKColumn->LookupColumn", e.g. "Orders.StatusID->StatusName", "Orders.CustomerID->CustomerCode". Never compare a code or name with a numeric ID column.
 - operation=list returns records: choose the fields the question implies (for transactions include the business date and the main amount; for people include code and name); empty fields = the table's default list. "theo X" / "by X" means groupBy X; a list grouped by X ("chia/phân loại/nhóm theo X") shows the records group by group, while counting per group ("bao nhiêu", "số lượng") is an aggregate. operation=aggregate returns measures, optionally grouped (groupBy). Foreign keys in fields/groupBy are shown by their display column automatically.
@@ -257,6 +287,10 @@ function carryFilters(contract, previous, question) {
 
 async function run({ question, plan, context, toolContext, dispatch, toolManager, trace, toolCalls, requestTime, conversation = [], pendingInput = null }) {
   const step = (type, data = {}) => trace.steps.push({ type, ...data });
+  if (!pendingInput) {
+    const computed = await calculation({ question, toolManager, toolContext, toolCalls, step });
+    if (computed) return computed;
+  }
   // A greeting or thanks needs no schema search, document search or plan_query call.
   // A waiting workflow keeps the contract call: the message may answer its inputs.
   if (!pendingInput && require('../../assistant/schema_context_service').isSocialMessage(question)) return answerWithoutCatalog({ question,
@@ -333,9 +367,16 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
   const forecast = require('./forecast');
   let contract, compiled, parts = [], views = [], lastError, attempts = 2;
   for (let attempt = 0; attempt < attempts && !compiled; attempt++) {
-    const response = await dispatch([definition], messages, attempt ? 'v2_contract_repair' : 'v2_contract');
+    // The first contract call is a pure function of its prompt (rules, catalog, today, previous
+    // turns, question): the same prompt reuses the stored answer instead of asking the model again.
+    // The stored contract is compiled, checked and executed like a fresh one.
+    const cacheKey = !attempt && !pendingInput ? contractCache.key(toolContext.modelDestination?.id, messages) : null;
+    const cached = cacheKey ? contractCache.get(cacheKey) : null;
+    if (cached) step('V2_CONTRACT_CACHE', { hit: true });
+    const response = cached || await dispatch([definition], messages, attempt ? 'v2_contract_repair' : 'v2_contract');
     try {
       contract = decode(response);
+      if (cacheKey && !cached) contractCache.set(cacheKey, response);
       step('V2_CONTRACT', { attempt, contract: structuredClone(contract) });
       // A forecast of data already queried is computed from rows, never answered as conversation.
       if (contract.kind === 'chat' && forecast.asked(question) && previous?.contract?.root)
@@ -355,9 +396,9 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
         const routed = { ...contract, kind: 'document' };
         return { ...(await require('./conversation_answer').searchDocuments({ question, contract: routed, signal, conversation, dispatch, plan, context, toolManager, toolContext, toolCalls, step })), contract: routed };
       }
-      if (contract.kind === 'chat') return { ...(await conversationReply({ question, conversation, dispatch, plan, context, toolContext, previousTurns, recent, step })), contract };
+      if (contract.kind === 'chat') return { ...(await conversationReply({ question, conversation, dispatch, plan, context, toolContext, toolManager, toolCalls,previousTurns, recent, step })), contract };
       if (contract.kind === 'document') {
-        if (!toolContext.allowedToolNames?.includes('search_knowledge_base')) return { ...(await conversationReply({ question, conversation, dispatch, plan, context, toolContext, previousTurns, recent, step })), contract };
+        if (!toolContext.allowedToolNames?.includes('search_knowledge_base')) return { ...(await conversationReply({ question, conversation, dispatch, plan, context, toolContext, toolManager, toolCalls,previousTurns, recent, step })), contract };
         return { ...(await require('./conversation_answer').searchDocuments({ question, contract, signal, conversation, dispatch, plan, context, toolManager, toolContext, toolCalls, step })), contract };
       }
       // Checked before the quotes: a repair round spent on quotes for a run that
@@ -384,7 +425,8 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
         }
         throw Object.assign(new Error(`V2_RESUME_FAILED: ${String(execution.error || execution.code).slice(0, 200)}`), { code: 'V2_RESUME_FAILED' });
       }
-      if (contract.kind === 'clarify') return { contract, reply: contract.clarification || 'Bạn có thể nói rõ hơn phạm vi dữ liệu cần tra cứu không?', status: 'CLARIFY' };
+      if (contract.kind === 'clarify') return { contract, reply: contract.clarification || 'Bạn có thể nói rõ hơn phạm vi dữ liệu cần tra cứu không?', status: 'CLARIFY',
+        suggestions: clarifyChoices(contract.clarifyOptions) };
       if (contract.kind === 'previous') {
         const turn = turns[contract.previous?.turn - 1];
         if (turn?.workflow && (exportFormat(contract, plan) || ['bar', 'line', 'pie'].includes(contract.output?.chart)))
@@ -444,6 +486,8 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
       compiled = main;
     } catch (error) {
       lastError = error;
+      // A contract that needed a repair round is not worth keeping.
+      if (cacheKey) contractCache.delete(cacheKey);
       // Retrieval may miss the right table (a similar entity is selected). A
       // contract naming an authorized table outside the catalog loads its
       // metadata for the repair round instead of failing.
@@ -501,7 +545,7 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
   // the scope; several candidates are asked back instead of guessed.
   if (noMatch(compiled, call.result.rows) && compiled.textFilters.length) {
     const resolved = await resolveValues(compiled.textFilters, contract, toolManager, toolContext, step);
-    if (resolved.clarify) return { contract, reply: resolved.clarify, status: 'CLARIFY' };
+    if (resolved.clarify) return { contract, reply: resolved.clarify, status: 'CLARIFY', suggestions: clarifyChoices(resolved.choices, question) };
     if (resolved.changes.length) {
       step('V2_VALUE_RESOLVED', { changes: resolved.changes });
       compiled = compile(contract.exportLimit ? { ...contract, limit: 1000 } : contract, catalog, { question, previousQuestion: previousQuestions, resultValues });
@@ -809,14 +853,64 @@ function libraryPrompt(toolContext, signal) {
 
 // No catalog for this question (keyword gate said conversation, or no data tools): documents when
 // the signal is strong, otherwise conversation. Saves the plan_query call either way.
+// A clarifying question comes with the readings to choose from as buttons: each sends a
+// complete question, so the next turn does not depend on how the choice is worded.
+// Items are standalone questions (from the model) or values found in the data, which
+// replace the unmatched value in the question the user asked.
+function clarifyChoices(items = [], question = '') {
+  const seen = new Set(), offers = [];
+  for (const item of Array.isArray(items) ? items : []) {
+    const choice = typeof item === 'string' ? { label: item, prompt: item } : item;
+    let prompt = String(choice?.prompt || '').trim();
+    if (!prompt && choice?.value) {
+      const from = String(choice.replaces || ''), at = from ? question.toLocaleLowerCase('vi').indexOf(from.toLocaleLowerCase('vi')) : -1;
+      prompt = at >= 0 ? `${question.slice(0, at)}${choice.value}${question.slice(at + from.length)}` : `${question} (${choice.value})`;
+    }
+    const label = String(choice?.label || prompt).trim();
+    if (!prompt || !label || seen.has(prompt)) continue;
+    seen.add(prompt);
+    offers.push({ speaker: 'user', label: label.length > 60 ? `${label.slice(0, 57)}…` : label, prompt, icon: 'fa-circle-question' });
+  }
+  return offers.slice(0, 3);
+}
+
+// A message that is only an arithmetic expression ("43 + 435") is computed by the
+// calculation tool: no model call, and the tool the answer came from is on record.
+async function calculation({ question, toolManager, toolContext, toolCalls, step }) {
+  const expression = String(question || '').replace(/[\s=?]+$/, '').trim();
+  if (!/\d/.test(expression) || !/\d\s*[+\-*/%]/.test(expression) || !/^[\d\s()+\-*/%.]+$/.test(expression)) return null;
+  // 12/11/2026 and 2026-11-12 are dates, not divisions and subtractions.
+  if (/^\d{1,4}([-/.])\d{1,2}\1\d{1,4}$/.test(expression.replace(/\s+/g, ''))) return null;
+  if (!toolManager || !toolContext.allowedToolNames?.includes('calculate_expression')) return null;
+  const execution = await toolManager.executeTool('calculate_expression', { expression }, toolContext);
+  if (!execution.success || execution.result?.value === undefined) return null;
+  const call = { toolName: 'calculate_expression', args: { expression }, success: true, result: execution.result, durationMs: execution.durationMs };
+  toolCalls.push(call);
+  step('V2_CALCULATION', { modelCalls: 0 });
+  return { reply: require('../harness/calculation_reply').buildCalculationReply(question, call), status: 'SUCCESS', contract: { kind: 'chat' } };
+}
+
+// A question about today or a day relative to it is answered from the backend clock. The
+// date/time tool is run so that the clock the model read is on record as the source.
+async function clockSource({ toolManager, toolContext, toolCalls }) {
+  if (!toolManager || !toolContext.requestTime?.relative || !toolContext.allowedToolNames?.includes('get_current_datetime')
+    || toolCalls.some(call => call.toolName === 'get_current_datetime')) return;
+  const execution = await toolManager.executeTool('get_current_datetime', {}, toolContext);
+  if (execution.success) toolCalls.push({ toolName: 'get_current_datetime', args: {}, success: true, result: execution.result, durationMs: execution.durationMs });
+}
+
 async function answerWithoutCatalog({ question, conversation, dispatch, plan, context, toolContext, toolManager, toolCalls, trace, gate, signal }) {
   const step = (type, data = {}) => trace.steps.push({ type, ...data });
+  if (gate === 'no_catalog') {
+    const computed = await calculation({ question, toolManager, toolContext, toolCalls, step });
+    if (computed) return computed;
+  }
   if (signal === undefined) signal = await documentSignal(question, toolContext);
   const documents = signal?.strength === 'strong', blocked = !documents && Boolean(signal?.blocked);
   step('ROUTING_DECISION', { gate, signal: signalSummary(signal), modelKind: null, final: documents ? 'document' : blocked ? 'document_blocked' : 'chat',
     override: documents ? 'gate_to_document' : blocked ? 'gate_to_blocked_notice' : null, conflict: false });
   // A greeting needs no history; any other conversation may continue the previous turns ("nói ngắn hơn").
-  if (!documents && !blocked) return conversationReply({ question, conversation, dispatch, plan, context, toolContext, step,
+  if (!documents && !blocked) return conversationReply({ question, conversation, dispatch, plan, context, toolContext, toolManager, toolCalls,step,
     ...(gate === 'social' ? { previousTurns: [] } : conversationHistory(context)) });
   const contract = { kind: 'document' };
   return { ...(await require('./conversation_answer').searchDocuments({ question, contract, signal, conversation, dispatch, plan, context, toolManager, toolContext, toolCalls, step })), contract };
@@ -835,9 +929,11 @@ function conversationHistory(context) {
   return { previousTurns, recent };
 }
 
-async function conversationReply({ question, conversation, dispatch, plan, context, toolContext, previousTurns, recent = [], step }) {
+async function conversationReply({ question, conversation, dispatch, plan, context, toolContext, toolManager = null, toolCalls = [], previousTurns, recent = [], step }) {
   if ((toolContext.allowedToolNames || []).some(name => name.startsWith('mcp_'))) return { fallback: 'V2_EXTERNAL_TOOLS' };
-  return require('./conversation_answer').chat({ question, conversation, dispatch, plan, context, previousTurns, recent, step });
+  const answer = await require('./conversation_answer').chat({ question, conversation, dispatch, plan, context, previousTurns, recent, step });
+  if (answer.reply) await clockSource({ toolManager, toolContext, toolCalls });
+  return answer;
 }
 
 function exportFormat(contract, plan) {
@@ -911,7 +1007,8 @@ async function resolveValues(textFilters, contract, toolManager, toolContext, st
     if (!probe.success) { step('V2_VALUE_PROBE_FAILED', { code: probe.code || null, error: String(probe.error || '').slice(0, 200) }); continue; }
     const candidates = [...new Set((probe.result?.rows || []).map(row => row.v).filter(item => typeof item === 'string'))];
     if (!candidates.length || candidates.some(item => fold(item) === fold(value))) continue;
-    if (candidates.length > 1) return { clarify: `Mình chưa tìm thấy giá trị “${value}”. Bạn muốn chọn giá trị nào: ${candidates.map(item => `“${item}”`).join(', ')}?`, changes };
+    if (candidates.length > 1) return { clarify: `Mình chưa tìm thấy giá trị “${value}”. Bạn muốn chọn giá trị nào: ${candidates.map(item => `“${item}”`).join(', ')}?`, changes,
+      choices: candidates.map(item => ({ label: item, value: item, replaces: value })) };
     changes.push({ ref: filter.ref, from: value, to: candidates[0] });
     filter.resolvedFrom = value; filter.value = candidates[0];
   }
@@ -968,5 +1065,5 @@ function render(compiled, call, question, groupBy, { today = null, brief = false
   return `${scope ? `${scope}\n` : ''}${scope && !method ? '\n' : ''}${method}${body}${more}${note}`;
 }
 
-module.exports = { run, answerWithoutCatalog, conversationHistory, breakdownContract, libraryPrompt, render, alsoContract, listGroupRefs, groupOutput, decode, applyRoles, carryFilters, keepMeasures, completeFollowup, uncovered, chartArgs, describeWorkflows, previousRows, datasetChart, contractSchema,
+module.exports = { run, answerWithoutCatalog, calculation, clockSource, contractCache, clarifyChoices,conversationHistory, breakdownContract, libraryPrompt, render, alsoContract, listGroupRefs, groupOutput, decode, applyRoles, carryFilters, keepMeasures, completeFollowup, uncovered, chartArgs, describeWorkflows, previousRows, datasetChart, contractSchema,
   validateContract: validate };

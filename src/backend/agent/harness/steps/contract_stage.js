@@ -44,6 +44,9 @@ async function runContractStage(s) {
           return { replyText: text, toolCalls, usedProvider: s.activeProvider, providerFallbacks, tokenUsage: trace.tokenUsage, trace, conversation };
         }
         if (v2.reply) {
+          // The schema lookup at the start only decides whether the question needs data. When the
+          // answer used no data it is not a tool the answer came from, so it is not listed as one.
+          if (!v2.compiled && v2.contract?.kind !== 'data') for (const call of toolCalls) if (call.toolName === 'search_schema') call.routingOnly = true;
           plan.v2 = { contract: v2.contract, question, dbSourceId: v2.dbSourceId || toolContext.dbSourceId || null };
           if (v2.compiled) {
             plan.requestFilters = v2.compiled.requestFilters;

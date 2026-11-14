@@ -17,6 +17,16 @@ function addMonths(date, months) {
   target.setUTCDate(Math.min(day, last));
   return target.toISOString().slice(0, 10);
 }
+const WEEKDAYS = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+const weekdayOf = date => WEEKDAYS[new Date(date + 'T00:00:00.000Z').getUTCDay()];
+// Yesterday, tomorrow and the three weeks around a date, each with its weekday, for the
+// date/time tool: the model reads the weekday of another day instead of deriving it.
+function calendarAround(date) {
+  const day = offset => { const value = shift(date, offset); return { date: value, weekday: weekdayOf(value) }; };
+  const days = {};
+  for (let offset = -7; offset <= 14; offset++) { const item = day(offset); days[item.date] = item.weekday; }
+  return { yesterday: day(-1), tomorrow: day(1), dayAfterTomorrow: day(2), days };
+}
 function hasExplicitScope(question) {
   const text = normalize(question);
   return /\b\d+\s*(?:ngay|days?|thang|months?|nam|years?)\b|\b\d{4}[-/]\d{1,2}\b|\b\d{1,2}\/\d{1,2}\/\d{4}\b|\b(?:nam|year)\s+\d{4}\b|\b(hien tai|hom nay|hom qua|ngay mai|thang nay|thang truoc|nam nay|nam truoc|today|yesterday|tomorrow|this month|last month)\b/.test(text);
@@ -78,7 +88,15 @@ function create(question, now = new Date(), upcomingDays = process.env.AI_UPCOMI
     const start = `${match[1]}-${match[2]}-01`;
     try { shift(start, 0); dates.add(start); const end = new Date(start+'T00:00:00Z'); end.setUTCMonth(end.getUTCMonth()+1); dates.add(end.toISOString().slice(0,10)); } catch {}
   }
-  return { today, timezone: TIMEZONE, resolvedAt: now.toISOString(), relative,
+  // Weekdays come from the backend calendar: a model working one out from a date gets it
+  // wrong often enough ("ngày mai" answered with today's weekday). A question about
+  // weekdays also gets the surrounding three weeks ("thứ Hai tuần sau là ngày mấy").
+  const weekdayDates = new Set(dates);
+  if (/\bthu (?:may|hai|ba|tu|nam|sau|bay)\b|\bchu nhat\b|\bcuoi tuan\b|\bweekday\b|\bweekend\b|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b/.test(text)) {
+    for (let offset = -7; offset <= 14; offset++) weekdayDates.add(shift(today, offset));
+  }
+  const weekdays = Object.fromEntries([...weekdayDates].sort().map(date => [date, weekdayOf(date)]));
+  return { today, weekday: weekdayOf(today), weekdays, timezone: TIMEZONE, resolvedAt: now.toISOString(), relative,
     dateScoped: relative && (Boolean(monthWindow) || due || relativePeriod || relativeDays || /\b(hom nay|today|hom qua|yesterday|ngay mai|tomorrow)\b/.test(text)),
     ...(monthWindow ? { monthWindow: { start: monthWindow.start, end: monthWindow.end, count: monthCount, includesCurrentMonth: true } } : {}),
     ...(upcomingMonths ? { upcomingMonths } : {}),
@@ -86,7 +104,7 @@ function create(question, now = new Date(), upcomingDays = process.env.AI_UPCOMI
     needsHorizon: relative && soon && !horizon, allowedDates: [...dates] };
 }
 function instruction(time) {
-  return `Authoritative backend request clock: ${JSON.stringify(time)}. This clock is fixed for this entire request. Never infer today's date from training data, conversation history, database MAX dates, examples or metadata. For a current/relative date question use only these grounded dates. In dataQuery calendar offsets use {anchorDate:"today",offsetDays:N}; backend resolves today. Use the business date actually requested (expiry versus invoice/document versus service period), not a convenient unrelated date. Filtering stored future dates is a record lookup, not a forecast: use analysis=none unless the user actually requests inference/prediction or analysis. Expired means date < today; ending today belongs to the not-yet-expired group. Upcoming N calendar days means date >= today AND date < today+N. Past N calendar days includes today: date >= today-(N-1) AND date < tomorrow. NULL date is unknown, not expired. If needsHorizon=true, do not invent a window: query the expired group if requested, omit the unsupported upcoming query and backend asks for the number of days. Do not guess status IDs or exclude renewed/terminated records without verified metadata. If monthWindow is supplied, use its start inclusive/end exclusive as direct date literals on the requested business date. It represents N calendar months including the current month; disclose this range and the current partial month. Do not query all history or replace this with latest available data. For an explicit historical question retain its explicit dates.`;
+  return `Authoritative backend request clock: ${JSON.stringify(time)}. This clock is fixed for this entire request. Never infer today's date from training data, conversation history, database MAX dates, examples or metadata. For a current/relative date question use only these grounded dates. The weekday of a date is the one listed in "weekdays" for that exact date: never work a weekday out yourself, and never reuse today's weekday for another date. In dataQuery calendar offsets use {anchorDate:"today",offsetDays:N}; backend resolves today. Use the business date actually requested (expiry versus invoice/document versus service period), not a convenient unrelated date. Filtering stored future dates is a record lookup, not a forecast: use analysis=none unless the user actually requests inference/prediction or analysis. Expired means date < today; ending today belongs to the not-yet-expired group. Upcoming N calendar days means date >= today AND date < today+N. Past N calendar days includes today: date >= today-(N-1) AND date < tomorrow. NULL date is unknown, not expired. If needsHorizon=true, do not invent a window: query the expired group if requested, omit the unsupported upcoming query and backend asks for the number of days. Do not guess status IDs or exclude renewed/terminated records without verified metadata. If monthWindow is supplied, use its start inclusive/end exclusive as direct date literals on the requested business date. It represents N calendar months including the current month; disclose this range and the current partial month. Do not query all history or replace this with latest available data. For an explicit historical question retain its explicit dates.`;
 }
 
 function validateSql(sql, time, tables = []) {
@@ -140,4 +158,4 @@ function validateSql(sql, time, tables = []) {
   if (time.monthWindow && (!monthBounds.start || !monthBounds.end)) violations.add('TEMPORAL_MONTH_WINDOW_REQUIRED');
   return { valid: violations.size === 0, violations: [...violations] };
 }
-module.exports = { create, instruction, validateSql, shift, TIMEZONE, hasExplicitScope };
+module.exports = { create, instruction, validateSql, shift, TIMEZONE, hasExplicitScope, weekdayOf, calendarAround };

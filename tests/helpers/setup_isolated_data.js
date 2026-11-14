@@ -7,6 +7,9 @@ const path = require('node:path');
 if (!process.env.KNOWLEDGEHUB_TEST_USE_INSTANCE_DATA) {
   process.env.KNOWLEDGEHUB_TEST_ISOLATED = '1';
   process.env.CHAT_ROUTING_RETRIEVAL_MODE ??= 'off';
+  // Tests replay one prompt against different scripted models; the contract cache would
+  // hand a later test the earlier model's answer. Its own test switches it on.
+  process.env.V2_CONTRACT_CACHE ??= 'off';
   process.env.APP_STORAGE_BACKEND = 'json';
   const fixtureDir = path.resolve(__dirname, '..', 'fixtures');
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'knowledgehub-test-'));
