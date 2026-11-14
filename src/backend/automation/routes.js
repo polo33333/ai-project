@@ -36,6 +36,9 @@ async function handle(req, res, pathname, account, readBody) {
       send(pathname.endsWith('route-test') ? await assist.routeTest(body, context) : await assist.draftRecognition(body));
       return true;
     }
+    if (pathname === '/api/workflow-plugins/usage' && req.method === 'GET') { requireAdmin(context); send({ usage: await automation.repository.templateUsage() }); return true; }
+    // One real, read-only execution of the template being edited; nothing is saved.
+    if (pathname === '/api/workflow-plugins/live-run' && req.method === 'POST') { requireAdmin(context); send(await require('./live_check').liveCheck(await readBody(req), context)); return true; }
     if (pathname === '/api/workflow-plugins/starter' && req.method === 'GET') { send({ bundle: await automation.starter(context) }); return true; }
     if (pathname === '/api/workflow-plugins') {
       requireAdmin(context);

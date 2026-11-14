@@ -92,26 +92,32 @@ class PluginRegistry {
     await this.repository.put('catalog', { ...record, testedHash: report.passed ? hash(record.draft) : null, lastTest: report }, record.revision);
     return report;
   }
+  // Runs one template over a test case: steps that read outside data take their recorded result
+  // from fixture.stepResults, everything else is computed. Returns the template's output.
+  async replay(template, fixture, { validateMappings = false } = {}) {
+    const input = validateInputs(template, fixture.input).values, state = { input, steps: {} };
+    for (const step of template.workflow.steps) {
+      if (!condition(step.when, state)) continue;
+      let output;
+      if (step.type === 'sql' || (step.type === 'source' && require('./data_sources').kind(template.bindings[step.config.bindingRef]) !== 'previous')) {
+        const binding = template.bindings[step.config.bindingRef];
+        if (validateMappings && require('./data_sources').kind(binding) === 'sql' && binding.resultMapping?.length) require('./sql').validateResultMapping(binding);
+        ensure(Object.hasOwn(fixture.stepResults || {}, step.id), 'Nguồn dữ liệu ngoài cần dữ liệu giả lập stepResults.');
+        output = fixture.stepResults[step.id];
+      } else if (step.type === 'source') output = await require('./data_sources').executeSource(template.bindings[step.config.bindingRef],state);
+      else if (step.type === 'export') output = { artifactId: 'fixture', filename: 'fixture.csv', empty: false };
+      else output = await require('./runtime').executePure(step, state);
+      state.steps[step.id] = output;
+    }
+    const output = resolve(template.output.mapping, state), failures = validateValue(output, template.output.schema);
+    ensure(!failures.length, failures.join('; '));
+    return output;
+  }
   async testBundle(bundle, { validateMappings = false } = {}) {
     validatePackage(bundle); const results = [];
     for (const template of bundle.templates) for (const [index, fixture] of template.fixtures.entries()) {
       try {
-        const input = validateInputs(template, fixture.input).values, state = { input, steps: {} };
-        for (const step of template.workflow.steps) {
-          if (!condition(step.when, state)) continue;
-          let output;
-          if (step.type === 'sql' || (step.type === 'source' && require('./data_sources').kind(template.bindings[step.config.bindingRef]) !== 'previous')) {
-            const binding = template.bindings[step.config.bindingRef];
-            if (validateMappings && require('./data_sources').kind(binding) === 'sql' && binding.resultMapping?.length) require('./sql').validateResultMapping(binding);
-            ensure(Object.hasOwn(fixture.stepResults || {}, step.id), 'Nguồn dữ liệu ngoài cần dữ liệu giả lập stepResults.');
-            output = fixture.stepResults[step.id];
-          } else if (step.type === 'source') output = await require('./data_sources').executeSource(template.bindings[step.config.bindingRef],state);
-          else if (step.type === 'export') output = { artifactId: 'fixture', filename: 'fixture.csv', empty: false };
-          else output = await require('./runtime').executePure(step, state);
-          state.steps[step.id] = output;
-        }
-        const output = resolve(template.output.mapping, state), failures = validateValue(output, template.output.schema);
-        ensure(!failures.length, failures.join('; '));
+        const output = await this.replay(template, fixture, { validateMappings });
         if (hash(output) !== hash(fixture.expected)) { results.push({ templateId: template.id, fixture: index + 1, passed: false, error: 'Kết quả không khớp kết quả mong đợi.', actual: output }); continue; }
         results.push({ templateId: template.id, fixture: index + 1, passed: true });
       } catch (failure) { results.push({ templateId: template.id, fixture: index + 1, passed: false, error: failure.message }); }

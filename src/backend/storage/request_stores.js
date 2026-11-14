@@ -41,7 +41,7 @@ const routes=new Map([
   ['/api/memory',['long_term_memory.json','db_sources.json','library.json']],
   ['/api/memory/events',['episodic_memory.json','db_sources.json','library.json']],
   // These definitions/runs live in their own SQL repository, not JSON stores.
-  ['/api/workflow-plugins',[]], ['/api/question-templates',[]],
+  ['/api/workflow-plugins',[]], ['/api/question-templates',[]], ['/api/workflow-plugins/usage',[]],
   // Full run views resolve presentation through the current dictionary.
   ['/api/automation-runs',['dictionary.json','table_relationships.json','db_sources.json','library.json']],
   ['/api/persona',['ai_persona.json']],

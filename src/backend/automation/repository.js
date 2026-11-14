@@ -41,6 +41,23 @@ class AutomationRepository {
     }
     return (await this.list('runs',{ownerId,conversationId})).slice(0,100).map(run=>({id:run.id,status:run.status,name:run.definition.name,updatedAt:run.updatedAt}));
   }
+  // Run counts per template for the authoring screen. Reads status and time only, never run data.
+  async templateUsage() {
+    const db = this.database();
+    const rows = db
+      ? (await db.query(`SELECT document->'definition'->>'id' AS id, status, count(*)::int AS count, max(updated_at) AS "lastAt" FROM app.automation_runs GROUP BY 1, 2`)).rows
+      : Object.values(this.readFile('runs')).map(run => ({ id: run.definition?.id, status: run.status, count: 1, lastAt: run.updatedAt }));
+    const usage = {};
+    for (const row of rows) {
+      if (!row.id) continue;
+      const item = usage[row.id] ||= { total: 0, succeeded: 0, failed: 0, lastAt: null }, lastAt = row.lastAt instanceof Date ? row.lastAt.toISOString() : row.lastAt;
+      item.total += row.count;
+      if (row.status === 'SUCCEEDED') item.succeeded += row.count;
+      if (row.status === 'FAILED') item.failed += row.count;
+      if (lastAt && (!item.lastAt || lastAt > item.lastAt)) item.lastAt = lastAt;
+    }
+    return usage;
+  }
   async list(kind, { ownerId, conversationId, statuses } = {}) {
     const db = this.database();
     if (db) {
