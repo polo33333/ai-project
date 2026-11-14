@@ -125,11 +125,12 @@ async function callGemini(provider, messages, tools, signal, options = {}) {
     }
   }
   const operation = streaming ? 'streamGenerateContent' : 'generateContent';
-  const url = `${provider.baseUrl}/v1beta/models/${model}:${operation}?key=${provider.apiKey}${streaming ? '&alt=sse' : ''}`;
+  // The key travels in a header: a key in the URL ends up in proxy logs and error messages.
+  const url = `${provider.baseUrl}/v1beta/models/${model}:${operation}${streaming ? '?alt=sse' : ''}`;
 
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(provider.apiKey ? { 'x-goog-api-key': provider.apiKey } : {}) },
     body: JSON.stringify(body),
     signal
   });

@@ -167,7 +167,7 @@ test('v2 document answers search the contract query inside the previous document
   t.mock.method(memory, 'getSession', () => ({ documentState: { accountId: 'owner', question: 'App IPMS có gì',
     updatedAt: new Date().toISOString(), sources: [{ documentId: 'guide' }] } }));
   t.mock.method(library, 'getChunks', () => []);
-  let toolArgs, toolContext, prompt;
+  let toolArgs, toolContext, prompt, system;
   const toolManager = { executeTool: async (name, args, context) => { toolArgs = args; toolContext = context;
     return { success: true, result: { retrieval: { mode: 'hybrid', method: 'followup_scope' }, documents: [
       { documentId: 'guide', chunkIndex: 10, source: 'Guide', text: 'Đường ống: xem chi tiết Đường ống dẫn khí.' }] } }; } };
@@ -177,11 +177,12 @@ test('v2 document answers search the contract query inside the previous document
     question: 'phần đường ống thì sao', contract: { kind: 'document', documentQuery: 'chức năng đường ống trong app IPMS' },
     conversation: [{ role: 'system', content: 'persona' }], plan: { outputs: { data: false } },
     context: { session: { id: 's', accountId: 'owner' } }, toolManager, toolContext: { allowedToolNames: ['search_knowledge_base'] }, toolCalls,
-    dispatch: async (_tools, messages) => { prompt = messages[0].content; return { content: 'Xem chi tiết Đường ống dẫn khí [1].' }; },
+    dispatch: async (_tools, messages) => { system = messages[0].content; prompt = messages[1].content; return { content: 'Xem chi tiết Đường ống dẫn khí [1].' }; },
     step: (type, data) => steps.push({ type, ...data }) });
   assert.equal(toolArgs.query, 'chức năng đường ống trong app IPMS');
   assert.deepEqual(toolContext.ragPrevious.documentIds, ['guide']);
   assert.match(prompt, /\[Tài liệu 1: Guide · đoạn 11\]\nĐường ống/);
+  assert.doesNotMatch(system, /Đường ống/, 'passages are not placed in the system message');
   assert.equal(result.status, 'SUCCESS');
   assert.equal(toolCalls[0].result.documents[0].citationIndex, 1);
   assert.equal(steps.find(step => step.type === 'V2_DOCUMENTS').retrieval.documentQuery, true);

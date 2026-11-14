@@ -68,6 +68,7 @@ class IntelligentCore {
     if (!inputCheck.safe) return this._buildErrorResponse(userMessage, aiProviderManager.getActiveProvider(), inputCheck.reason);
     if (webSearch) {
       const result = await require('./web_chat').run(userMessage, options);
+      if (inputCheck.signals.length && result.trace) result.trace.injectionSignals = inputCheck.signals;
       return this._buildSuccessResponse(userMessage, result.replyText, [], result.provider, result.tokenUsage, [], result.contextSelection, result.trace);
     }
 
@@ -87,6 +88,8 @@ class IntelligentCore {
     let routingContext;
     try { routingContext = require('../governance/controller').createContext({ ...options, chatProviderSnapshot: explicitlySelectedProvider || undefined }); }
     catch (error) { return { ...this._buildErrorResponse(userMessage, explicitlySelectedProvider, error.message), errorCode: error.code }; }
+    // Signals only: the question is still answered. Tool policy and diagnostics read them.
+    if (inputCheck.signals.length) routingContext.trace.injectionSignals = inputCheck.signals;
     const provider = routingContext.chatProviderSnapshot;
     const executionBudget = routingContext.executionBudget;
     if (require('../governance/context').current()) require('../governance/context').current().executionBudget = executionBudget;
@@ -132,13 +135,9 @@ class IntelligentCore {
     emitProgress(options.onProgress, { type: 'request_started', label: 'Đang phân tích yêu cầu', status: 'running', icon: 'brain', providerName: provider?.name });
     const providerFallbacks = [];
 
-    const scope = securityGuard.checkScope(userMessage);
-    if (!scope.allowed) {
-      return finish(this._buildSuccessResponse(
-        userMessage, scope.reply, [], provider, tokenUsage, [],
-        { mode: 'restricted', selectedTables: [], retrieval: { reason: 'out_of_scope' } }
-      ));
-    }
+    // The persona prompt states the scope and the model declines application-code requests;
+    // the keyword check stays as a trace signal because it also matched ordinary data questions.
+    if (!securityGuard.checkScope(userMessage).allowed) routingContext.trace.scopeSignal = 'application_code';
 
     // ── Retrieve only relevant schema; general chat gets no database context ──
     const selectedDb = options.dbSourceId
@@ -252,12 +251,15 @@ class IntelligentCore {
       ? '\n\nNo matching document passages were found in the selected sources. Explain this in Vietnamese and ask the user to clarify. Do not answer using knowledge outside the selected sources.'
       : documentContext ? `
 
-# Nguồn tài liệu doanh nghiệp${strictSelectedKnowledge ? ' — BẮT BUỘC ƯU TIÊN' : ''}
-${documentContext}
-
+# Nguồn tài liệu doanh nghiệp
+${require('../agent/harness/untrusted_content').RULE}
 ${strictSelectedKnowledge
-  ? 'Trả lời trực tiếp từ nguồn tài liệu trên. Không trả lời kiến thức chung, không nói thiếu thông tin nếu nội dung đã có trong nguồn. Sau mỗi nhận định, chèn số thật như [1] hoặc [2] khớp Tài liệu 1 hoặc Tài liệu 2; tuyệt đối không ghi chữ [N].'
-  : 'Chỉ dùng nội dung trên khi liên quan. Sau mỗi nhận định lấy từ tài liệu, chèn số thật như [1] hoặc [2] khớp Tài liệu 1 hoặc Tài liệu 2; tuyệt đối không ghi chữ [N].'}` : '';
+  ? 'Trả lời trực tiếp từ nguồn tài liệu doanh nghiệp được cung cấp kèm yêu cầu. Không trả lời kiến thức chung, không nói thiếu thông tin nếu nội dung đã có trong nguồn. Sau mỗi nhận định, chèn số thật như [1] hoặc [2] khớp Tài liệu 1 hoặc Tài liệu 2; tuyệt đối không ghi chữ [N].'
+  : 'Chỉ dùng nguồn tài liệu được cung cấp khi liên quan. Sau mỗi nhận định lấy từ tài liệu, chèn số thật như [1] hoặc [2] khớp Tài liệu 1 hoặc Tài liệu 2; tuyệt đối không ghi chữ [N].'}` : '';
+    // Passages go with the question in the user message; the system message keeps rules only.
+    const documentEnvelope = documentContext ? require('../agent/harness/untrusted_content').createEnvelope() : null;
+    const groundedQuestion = documentEnvelope
+      ? documentEnvelope.withQuestion(documentEnvelope.wrap('document', documentContext), userMessage) : userMessage;
 
     // ── Prepare tools and system prompt ───────────────────────────────────
     // General conversation does not need database tools, but utility tools must
@@ -350,11 +352,11 @@ ${strictSelectedKnowledge
 
     // ── Build messages array (OpenAI-compat) ──────────────────────────────
     let messages = strictSelectedKnowledge
-      ? buildSelectedKnowledgeMessages(systemPrompt, userMessage)
+      ? buildSelectedKnowledgeMessages(systemPrompt, groundedQuestion)
       : [
           { role: 'system', content: systemPrompt },
           ...memoryHistory.filter(item => item?.role !== 'system'),
-          { role: 'user', content: userMessage }
+          { role: 'user', content: groundedQuestion }
         ];
 
     if (!strictSelectedKnowledge) messages=require('../services/chat_request_context').withHandoff(messages,options.continuationContext);
@@ -387,6 +389,7 @@ ${strictSelectedKnowledge
           memoryDecision,
           resolutionContext,
           webSearch: Boolean(webSearch),
+          injectionSuspected: inputCheck.signals.length > 0,
           fullRows: options.fullRows === true,
           webSearchResultCount: contextSelection.webSearch?.resultCount || 0,
           webTemporalGrounding,
@@ -461,7 +464,7 @@ ${strictSelectedKnowledge
       ['calculate_stats', 'calculate_expression'].includes(t.toolName) && t.success
     ) : null;
 
-    let cleanReplyText = citationService.splitGroupedMarkers(replyText)
+    let cleanReplyText = citationService.splitGroupedMarkers(require('../agent/harness/untrusted_content').stripTags(replyText))
       .replace(/\{\s*(?:render[_-]?)?chart\s*\}/gi, '')
       .replace(/\{\s*(?:sql|table)\s*\}/gi, '')
       .replace(/\n{3,}/g, '\n\n')
@@ -487,6 +490,12 @@ ${strictSelectedKnowledge
     if (hasSql) {
       cleanReplyText = cleanReplyText.replace(/```(?:sql|tsql)?[\s\S]*?```/gi, '').replace(/\n{3,}/g, '\n\n').trim();
     }
+
+    const links = require('./link_policy').restrictLinks(cleanReplyText, [question,
+      () => contextSelection?.webSearch?.sources, () => contextSelection?.citationEvidence,
+      () => toolCallsLog.map(call => call.result), () => aiPersonaService.getPersona().systemPromptExtra]);
+    cleanReplyText = links.text;
+    if (links.blocked.length && trace) trace.unverifiedLinks = links.blocked.length;
 
     return {
       success: true,

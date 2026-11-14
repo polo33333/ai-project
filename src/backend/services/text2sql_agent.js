@@ -77,7 +77,7 @@ class Text2SqlAgent {
         // 2. Google Gemini Native & OpenAI-Compatible REST API Endpoint
         let validGeminiModel = provider.model || 'gemini-1.5-flash';
 
-        let geminiUrl = `${provider.baseUrl}/v1beta/models/${validGeminiModel}:generateContent?key=${provider.apiKey}`;
+        let geminiUrl = `${provider.baseUrl}/v1beta/models/${validGeminiModel}:generateContent`;
         if (provider.baseUrl.includes('/openai')) {
           geminiUrl = provider.baseUrl;
         }
@@ -86,7 +86,8 @@ class Text2SqlAgent {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            ...(provider.baseUrl.includes('/openai') ? { 'Authorization': `Bearer ${provider.apiKey}` } : {})
+            ...(provider.baseUrl.includes('/openai') ? { 'Authorization': `Bearer ${provider.apiKey}` }
+              : provider.apiKey ? { 'x-goog-api-key': provider.apiKey } : {})
           },
           body: JSON.stringify(provider.baseUrl.includes('/openai') ? {
             model: provider.model || 'gemini-1.5-flash',

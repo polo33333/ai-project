@@ -2349,10 +2349,10 @@ async function handleGovernedRequest(req, res) {
         }
       } else if (type === 'Google Gemini API' || (baseUrl && baseUrl.includes('googleapis.com'))) {
         try {
-          const geminiApiUrl = `${baseUrl || 'https://generativelanguage.googleapis.com'}/v1beta/models?key=${apiKey}`;
+          const geminiApiUrl = `${baseUrl || 'https://generativelanguage.googleapis.com'}/v1beta/models`;
           const controller = new AbortController();
           const timer = setTimeout(() => controller.abort(), 4000);
-          const res = await fetch(geminiApiUrl, { signal: controller.signal });
+          const res = await fetch(geminiApiUrl, { signal: controller.signal, headers: apiKey ? { 'x-goog-api-key': apiKey } : {} });
           clearTimeout(timer);
           if (res.ok) {
             const data = await res.json();

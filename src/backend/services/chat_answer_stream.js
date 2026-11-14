@@ -21,6 +21,8 @@ function createAnswerStream(callback,{signal,enabled=process.env.CHAT_ANSWER_STR
    const opening=state.raw.indexOf('<final_answer>');if(opening<0||state.raw.slice(0,opening).trim())return;
    let body=state.raw.slice(opening+'<final_answer>'.length).trimStart();
    const closing=body.indexOf('</final_answer>');if(closing>=0)body=body.slice(0,closing);
+   // A copied data tag is removed once complete; until then its '<' holds the text back.
+   body=require('../agent/harness/untrusted_content').stripTags(body).trimStart();
    if(body.includes('<')||['{','['].includes(body.trimStart()[0]))return;
    const boundary=Math.max(body.lastIndexOf(' '),body.lastIndexOf('\n'),body.lastIndexOf('\t'));if(boundary<state.sent)return;
    const end=boundary+1,safe=security.maskSensitiveData(body.slice(0,end));

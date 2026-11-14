@@ -227,7 +227,7 @@ async function extract(file,bytes,directory,providers,signal) {
 }
 
 const terms=text=>new Set(String(text||'').normalize('NFC').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word=>word.length>1));
-const neutral=text=>String(text).replace(/<\/?tep_dinh_kem/giu,'‹tep_dinh_kem');
+const neutral=text=>require('../agent/harness/untrusted_content').clean(text).replace(/<\/?tep_dinh_kem/giu,'‹tep_dinh_kem');
 function pieces(segments) {
  return segments.flatMap(segment=>{
   const out=[];

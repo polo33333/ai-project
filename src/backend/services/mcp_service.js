@@ -213,7 +213,8 @@ class McpService {
         name: this.toolAlias(server, tool.name),
         description: `[MCP: ${server.name}] ${tool.description || `Gọi công cụ ${tool.name}`}`.slice(0, 1000),
         parameters: sanitizeSchema(tool.inputSchema),
-        serverId: server.id, remoteName: tool.name, kind: 'tool'
+        serverId: server.id, remoteName: tool.name, kind: 'tool',
+        reviewedReadOnly: Boolean(server.readOnlyTools?.includes(tool.name) && server.readOnlyReview?.toolHashes?.[tool.name] === fingerprint(tool))
       });
       const resources = (server.resources || []).filter(resource => !readOnly || (server.readOnlyResources?.includes(resource.uri) && server.readOnlyReview?.resourceHashes?.[resource.uri] === fingerprint(resource)));
       if (resources.length) specs.push({
@@ -290,7 +291,8 @@ class McpService {
     for (const spec of this.getToolSpecs()) {
       const DynamicMcpTool = class extends this.BaseTool {
         constructor() { super({ name: spec.name, description: spec.description, parameters: spec.parameters, timeoutMs: CALL_TIMEOUT_MS,
-          isDangerous: spec.kind !== 'resource', requiredPermissions: [`mcp:${spec.serverId}:execute`] }); }
+          isDangerous: spec.kind !== 'resource', requiredPermissions: [`mcp:${spec.serverId}:execute`] });
+          this.reviewedReadOnly = spec.reviewedReadOnly === true; }
         async run(args, context) {
           const { envelope, ...result } = await service.executeSpec(spec, args, context);
           return result;

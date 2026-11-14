@@ -108,9 +108,21 @@ function check(sql, source) {
   if (!validation.safe) throw Object.assign(new Error(validation.error), { code: 'SQL_READ_ONLY_DENIED', statusCode: 403 });
   const scope = scopes.forCurrent(source), sqlPolicy = scope.policy.sql;
   const restricted = sqlPolicy.allowedTables.length || sqlPolicy.blockedColumns.length || sqlPolicy.hiddenTables.length || !scope.open;
-  if (!restricted) return validation.cleanedSql;
   const parser = new Parser();
   const neutral = sql => sql.replace(/@[a-zA-Z][a-zA-Z0-9_]*/g, 'NULL');
+  if (!restricted) {
+    // No table limits to check, but the statement must still be one plain SELECT. The
+    // parser does not cover all of T-SQL, so a statement it cannot read is left to the
+    // keyword and structure checks above.
+    let parsed;
+    try { parsed = parser.astify(neutral(validation.cleanedSql), OPTIONS); } catch { return validation.cleanedSql; }
+    const statements = Array.isArray(parsed) ? parsed : [parsed];
+    if (statements.length !== 1) throw deny('SQL_READ_ONLY_DENIED', 'Chỉ cho phép một câu lệnh SELECT.');
+    for (let statement = statements[0]; statement; statement = statement._next) {
+      if (statement.type !== 'select' || statement.into?.expr) throw deny('SQL_READ_ONLY_DENIED', 'Chỉ cho phép câu lệnh SELECT.');
+    }
+    return validation.cleanedSql;
+  }
   let ast;
   try { ast = parser.astify(neutral(validation.cleanedSql), OPTIONS); }
   catch { throw deny('SQL_TABLE_DENIED', 'Không phân tích được câu SQL để kiểm tra phạm vi bảng.'); }

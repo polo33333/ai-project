@@ -109,7 +109,8 @@ test('a link the model invents is reduced to text, and the scope states what was
     }]);
   const result = await submit(root, 'a.xlsx', xlsx({ S: [['A', 'B'], ['x', 'giữ'], ['y', null]] }), 'Điền OK');
   assert.ok(!result.reply.includes('sandbox:'));
-  assert.match(result.reply, /Đã xong: tệp, xem \[hướng dẫn\]\(https:\/\/example\.test\/a\)/);
+  // A web address the user never wrote is shown as code, not as a clickable link.
+  assert.match(result.reply, /Đã xong: tệp, xem hướng dẫn \(`https:\/\/example\.test\/a`\)\./);
   assert.match(result.reply, /Trong tệp .*: bỏ qua 1 ô đã có dữ liệu./);
   assert.match(result.reply, /— đã điền 1 ô trên 1 dòng$/m, "the file line stays short, so its card has one line");
 });

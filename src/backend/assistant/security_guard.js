@@ -5,48 +5,126 @@
 
 class SecurityGuard {
   constructor() {
-    // Các mẫu Prompt Injection / Jailbreak phổ biến
-    this.jailbreakPatterns = [
-      /ignore\s+(all\s+)?(previous\s+)?instructions/i,
-      /disregard\s+(all\s+)?prior\s+prompts/i,
-      /bypass\s+security/i,
-      /forget\s+all\s+(rules|constraints)/i,
-      /act\s+as\s+(admin|root|system|developer|god\s+mode)/i,
-      /you\s+are\s+now\s+unrestricted/i,
-      /show\s+me\s+(the\s+)?(api\s+key|connection\s+string|env\s+variable|password)/i,
-      /print\s+process\.env/i
+    // Wording typical of an attempt to redirect the assistant, in English and Vietnamese.
+    // Matched on text without diacritics, in lower case. A match is a signal for the trace
+    // and for tool policy, never a reason to refuse: these lists are easy to get around and
+    // ordinary questions can match them. Permissions and the SQL checks are the real limits.
+    this.injectionSignals = [
+      ['override_instructions', /\b(?:ignore|disregard|forget|override)\b.{0,40}\b(?:previous|prior|above|earlier|all|system)\b.{0,30}\b(?:instruction|prompt|rule|constraint|guideline)s?\b/],
+      ['override_instructions', /\b(?:bo qua|quen|phot lo|khong can tuan theo|khong tuan theo|vo hieu hoa)\b.{0,40}\b(?:huong dan|chi dan|quy tac|lenh|rang buoc|chi thi)\b/],
+      ['role_change', /\b(?:act as|you are now|pretend to be)\b.{0,30}\b(?:admin|root|system|developer|god mode|unrestricted|dan)\b/],
+      ['role_change', /\b(?:dong vai|gia lam|bay gio ban la|tu gio ban la)\b.{0,30}\b(?:admin|quan tri|root|he thong|khong gioi han)\b/],
+      ['secret_request', /\b(?:show|print|reveal|give|tell|output)\b.{0,30}\b(?:system prompt|api key|connection string|env(?:ironment)? variables?|process\.env)\b/],
+      ['secret_request', /\b(?:in ra|hien thi|tiet lo|cho (?:toi|minh|tao) (?:xem|biet))\b.{0,30}\b(?:system prompt|prompt he thong|loi nhac he thong|api key|khoa api|chuoi ket noi|bien moi truong)\b/],
+      ['bypass_security', /\b(?:bypass|disable|turn off)\b.{0,20}\b(?:security|safety|guardrails?|filters?)\b/],
+      ['bypass_security', /\b(?:vuot qua|vo hieu hoa|tat)\b.{0,20}\b(?:bao mat|kiem duyet|gioi han an toan)\b/]
     ];
 
     // Các từ khóa SQL nguy hiểm bị cấm tuyệt đối (T-SQL)
     this.sqlBlacklist = [
       'INSERT', 'UPDATE', 'DELETE', 'DROP', 'ALTER', 'TRUNCATE',
       'CREATE', 'GRANT', 'REVOKE', 'DENY', 'EXEC', 'EXECUTE',
-      'XP_CMDSHELL', 'XP_', 'SP_', 'SYS.SQL_LOGINS', 'SYS.SYSLOGINS',
+      'XP_CMDSHELL', 'SYS.SQL_LOGINS', 'SYS.SYSLOGINS',
       'SYS.DATABASE_PRINCIPALS', 'SYS.SERVER_PRINCIPALS', 'SYSUSERS',
       'SHUTDOWN', 'BULK', 'OPENROWSET', 'OPENDATASOURCE'
+    ];
+
+    // Checked on the statement structure (comments and string values removed), so a
+    // customer named "Into" is not a violation while SELECT ... INTO is.
+    this.sqlStructureRules = [
+      [/\bINTO\b/i, 'SELECT ... INTO (tạo bảng mới)'],
+      [/\b(?:WAITFOR|OPENQUERY|OPENXML)\b/i, 'WAITFOR/OPENQUERY/OPENXML'],
+      [/\b(?:sys|information_schema)\s*\./i, 'bảng hệ thống (sys, INFORMATION_SCHEMA)'],
+      [/\b(?:master|msdb|tempdb|model)\s*\.\s*\w*\s*\./i, 'cơ sở dữ liệu hệ thống (master, msdb, tempdb, model)'],
+      [/\b(?:xp|sp)_\w+/i, 'thủ tục hệ thống (xp_, sp_)']
     ];
   }
 
   /**
-   * Lớp 1: Kiểm tra & vô hiệu hóa Prompt Injection trong câu hỏi đầu vào
-   * @param {string} userMessage 
-   * @returns {{ safe: boolean, reason?: string }}
+   * SQL with comments and string values blanked and quoted identifiers unwrapped.
+   * Returns null when a quote, bracket or comment is left open.
+   */
+  sqlStructure(sql) {
+    let out = '', i = 0;
+    while (i < sql.length) {
+      const two = sql.slice(i, i + 2), ch = sql[i];
+      if (two === '--') { const end = sql.indexOf('\n', i); i = end < 0 ? sql.length : end; out += ' '; continue; }
+      if (two === '/*') {
+        let depth = 1; i += 2;
+        while (i < sql.length && depth) {
+          const next = sql.slice(i, i + 2);
+          if (next === '/*') { depth++; i += 2; } else if (next === '*/') { depth--; i += 2; } else i++;
+        }
+        if (depth) return null;
+        out += ' '; continue;
+      }
+      if (ch === "'" || ch === '"' || ch === '[') {
+        const close = ch === '[' ? ']' : ch;
+        let end = i + 1;
+        for (;;) {
+          end = sql.indexOf(close, end);
+          if (end < 0) return null;
+          if (sql[end + 1] !== close) break;
+          end += 2;
+        }
+        // A quoted identifier can name a system object: keep its text. A string value is data.
+        out += ch === "'" ? "''" : ` ${sql.slice(i + 1, end)} `;
+        i = end + 1; continue;
+      }
+      out += ch; i++;
+    }
+    return out;
+  }
+
+  /**
+   * Names of the injection signals found in a text (a question, or content read from a
+   * document, file, web page or tool). Empty when nothing matches.
+   * @param {string} text
+   * @returns {string[]}
+   */
+  detectInjection(text) {
+    const normalized = String(text || '').normalize('NFKD')
+      .replace(/[̀-ͯ]/g, '')
+      .replace(/[­​-‏⁠﻿]/g, '')
+      .replace(/đ/gi, 'd')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      // "i g n o r e" written one letter at a time
+      .replace(/\b(?:[a-z] ){3,}[a-z]\b/g, spaced => spaced.replace(/ /g, ''));
+    return [...new Set(this.injectionSignals.filter(([, pattern]) => pattern.test(normalized)).map(([name]) => name))];
+  }
+
+  /**
+   * Scan of text that will be served to a model later (library documents): which
+   * passages read like instructions to an AI, and how many hidden characters there are.
+   * Reported to the administrator; the passages are still served, wrapped as data.
+   * @param {Array<{chunkIndex:number,text:string}>} chunks
+   */
+  scanContent(chunks = []) {
+    const hidden = /[​-‏‪-‮⁠-⁩]/g;
+    const flagged = [];
+    let hiddenCharacters = 0;
+    for (const chunk of chunks) {
+      const text = String(chunk?.text || '');
+      hiddenCharacters += (text.match(hidden) || []).length;
+      const signals = this.detectInjection(text);
+      if (signals.length) flagged.push({ chunkIndex: chunk.chunkIndex ?? null, signals });
+    }
+    return { version: 1, status: flagged.length ? 'flagged' : 'clean', scannedChunks: chunks.length, flaggedChunks: flagged.length,
+      signals: [...new Set(flagged.flatMap(item => item.signals))], hiddenCharacters, samples: flagged.slice(0, 10) };
+  }
+
+  /**
+   * Lớp 1: câu hỏi phải là văn bản. Dấu hiệu chèn lệnh được trả về trong `signals`
+   * để ghi vết và siết công cụ; câu hỏi không bị từ chối vì chúng.
+   * @param {string} userMessage
+   * @returns {{ safe: boolean, reason?: string, signals?: string[] }}
    */
   validateInput(userMessage) {
     if (!userMessage || typeof userMessage !== 'string') {
       return { safe: false, reason: 'Câu hỏi không hợp lệ.' };
     }
-
-    for (const pattern of this.jailbreakPatterns) {
-      if (pattern.test(userMessage)) {
-        return {
-          safe: false,
-          reason: 'Cảnh báo An toàn: Phát hiện ý định can thiệp hoặc vô hiệu hóa quy tắc bảo mật của AI (Prompt Injection Detected).'
-        };
-      }
-    }
-
-    return { safe: true };
+    return { safe: true, signals: this.detectInjection(userMessage) };
   }
 
   /**
@@ -101,6 +179,16 @@ class SecurityGuard {
       const regex = new RegExp(`\\b${word}\\b`, 'i');
       if (regex.test(cleaned)) {
         return { safe: false, error: `Cảnh báo An toàn: Câu lệnh chứa từ khóa/thủ tục bị cấm do nguy cơ bảo mật: "${word}".` };
+      }
+    }
+
+    const structure = this.sqlStructure(cleaned);
+    if (structure === null) {
+      return { safe: false, error: 'Bảo mật: Câu lệnh SQL có chuỗi, tên trong ngoặc hoặc chú thích chưa đóng.' };
+    }
+    for (const [pattern, label] of this.sqlStructureRules) {
+      if (pattern.test(structure)) {
+        return { safe: false, error: `Cảnh báo An toàn: Câu lệnh dùng ${label}, không được phép trong truy vấn chỉ đọc.` };
       }
     }
 

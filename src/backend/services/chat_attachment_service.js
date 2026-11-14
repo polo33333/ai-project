@@ -157,6 +157,8 @@ async function answerFiles(entries,batch,body,options) {
   const reply='Đã lưu tệp nhưng AI chưa xử lý được (mô hình không phản hồi hoặc quá thời gian). Hãy thử lại.';
   return {...response(entries,batchId),reply,replyText:reply,completionStatus:'ERROR',fileProcessingStatus:'failed'};
  }
+ // File content is untrusted: only links the user wrote themself stay clickable in the answer.
+ if(typeof result.reply==='string')result.reply=require('../assistant/link_policy').restrictLinks(result.reply,[body.question,body.history]).text;
  const states=new Map((result.files||[]).map(item=>[item.fileId,{status:item.status,reader:item.reader,note:item.note}]));
  if(batch) {
   batch.manifest.files=batch.manifest.files.map(file=>states.has(file.id)?{...file,processing:states.get(file.id)}:file);

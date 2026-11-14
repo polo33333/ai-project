@@ -40,6 +40,9 @@ async function prepare(harness, { userMessage = '', messages = [], provider, ena
   }, resourceSnapshot);
   const toolContext = { ...context, userMessage: question, modelDestination: { id: activeProvider.id, local: isLocalProvider(activeProvider) }, executionBudget: budget, allowedToolNames: plan.codeOnly ? [] : enabledToolNames };
   toolContext.requestTime = requestTime;
+  // Outside text already in this request; tools add to it as they return documents or MCP output.
+  toolContext.untrustedContent = require('../untrusted_content').createRecord([
+    context.injectionSuspected ? 'question_signal' : null, context.knowledgeGrounding?.required ? 'document' : null]);
   toolContext.readContextResult = args => resultStore.read(args);
   if (!plan.codeOnly && Array.isArray(toolContext.allowedToolNames)
     && toolContext.allowedToolNames.some(name => ['execute_sql_query', 'query_sql_metric', 'get_workflow_dataset'].includes(name)))
@@ -76,6 +79,7 @@ async function prepare(harness, { userMessage = '', messages = [], provider, ena
   const trace = { harness: 'provider_guarded', startTime: Date.now(), iterations: 0, steps: [], toolCalls: [],
     training: { plan, sqlEvaluations: [] }, tokenUsage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, calls: 0, available: false } };
   const toolCalls = [];
+  trace.untrustedContent = toolContext.untrustedContent;
   if (cachedCatalog) trace.steps.push({ type: 'WORKFLOW_CATALOG_REUSED', count: cachedCatalog.length });
   const providerFallbacks = [];
   const seen = new Set();

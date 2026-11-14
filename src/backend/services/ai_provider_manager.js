@@ -231,9 +231,10 @@ class AiProviderManager {
         const testUrl = isOllama
           ? `${baseUrl}/api/tags`
           : (isGemini
-              ? `${baseUrl}/v1beta/models?key=${encodeURIComponent(provider.apiKey || '')}`
+              ? `${baseUrl}/v1beta/models`
               : `${baseUrl}/models`);
         const headers = { 'Accept': 'application/json' };
+        if (isGemini && provider.apiKey) headers['x-goog-api-key'] = provider.apiKey;
         if (!isOllama && !isGemini && provider.apiKey) {
           headers.Authorization = `Bearer ${provider.apiKey}`;
         }

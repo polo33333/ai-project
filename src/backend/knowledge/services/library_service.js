@@ -184,6 +184,7 @@ class LibraryService {
     const pageCount = Math.max(0, ...parts.map(part => part.page || 0)) || null;
     const wordInfo = document.fileType === 'DOCX' ? structuredDocument.wordPageInfo(buffer) : null;
     return { text, chunks, revision, manifestPath, manifestChecksum: checksum,
+      contentScan: require('../../assistant/security_guard').scanContent(chunks),
       pageCount: wordInfo?.pageCount || pageCount,
       pageCountSource: wordInfo?.pageCountSource || (pageCount ? 'pdf_pages' : null) };
   }
@@ -192,7 +193,10 @@ class LibraryService {
     fs.writeFileSync(document.contentPath, prepared.text, 'utf8');
     Object.assign(document, { revision: prepared.revision, manifestPath: prepared.manifestPath,
       manifestChecksum: prepared.manifestChecksum, chunkerVersion: 'structured-v2', pageCount: prepared.pageCount,
-      pageCountSource: prepared.pageCountSource, outline: this.outlineOf(prepared.chunks) });
+      pageCountSource: prepared.pageCountSource, outline: this.outlineOf(prepared.chunks),
+      // Passages that read like instructions to an AI, for the administrator to look at.
+      ...(prepared.contentScan ? { contentScan: { ...prepared.contentScan, scannedAt: new Date().toISOString() } } : {}) });
+    if (prepared.contentScan?.status === 'flagged') console.warn(`[Library] Tài liệu "${document.title || document.id}" có ${prepared.contentScan.flaggedChunks} đoạn giống chỉ dẫn cho AI (${prepared.contentScan.signals.join(', ')}).`);
     this.chunkCache.delete(document.id);
   }
 

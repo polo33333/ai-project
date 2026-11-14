@@ -125,7 +125,11 @@ test('selected knowledge bypasses workflow/schema and excludes old history even 
     assert.deepEqual(request.context.selectedTables, []);
     assert.equal(request.messages.length, 2);
     assert.doesNotMatch(JSON.stringify(request.messages), /OLD_HISTORY_SENTINEL/);
-    assert.match(request.messages[0].content, found ? /IPMS/ : /No matching document passages/);
+    // Passages travel with the question in a per-request tag; the system message holds rules only.
+    if (found) {
+      assert.doesNotMatch(request.messages[0].content, /Tải IPMS từ cửa hàng ứng dụng/);
+      assert.match(request.messages[1].content, /^<data-([0-9a-f]{12}) kind="document">\n[\s\S]*Tải IPMS từ cửa hàng ứng dụng[\s\S]*\n<\/data-\1>\n\nYêu cầu của người dùng: tìm trong kho tri thức: cách tải app$/);
+    } else assert.match(request.messages[0].content, /No matching document passages/);
   }
   }
   assert.equal(schemaCalls.mock.callCount(), 0);
