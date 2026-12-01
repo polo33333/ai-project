@@ -41,6 +41,7 @@ const FRONTEND_DIR = path.join(__dirname, '../../frontend');
 const CLIENT_DIRS = { chat: path.join(FRONTEND_DIR, 'chat-client'), admin: path.join(FRONTEND_DIR, 'admin-client') };
 const SHARED_DIR = path.join(FRONTEND_DIR, 'shared');
 const EMBED_DIR = path.join(FRONTEND_DIR, 'embed-client');
+const INTEGRATION_SDK_DIR = path.join(FRONTEND_DIR, 'integration-sdk');
 const EXPORTS_DIR = getExportsDirectory();
 const LEGACY_EXPORTS_DIR = path.join(__dirname, '../../data/exports');
 
@@ -103,6 +104,8 @@ function resolveStaticFile(client, pathname) {
     return file.startsWith(dir + path.sep) ? file : null;
   };
   if (pathname.startsWith('/embed/')) return inside(EMBED_DIR, pathname.slice('/embed/'.length)) || path.join(EMBED_DIR, 'missing');
+  // /sdk/v1/... is the versioned SDK for integrated host systems (OAuth 2.0 clients).
+  if (pathname.startsWith('/sdk/')) return inside(INTEGRATION_SDK_DIR, pathname.slice('/sdk/'.length)) || path.join(INTEGRATION_SDK_DIR, 'missing');
   for (const dir of [CLIENT_DIRS[client], SHARED_DIR]) {
     const file = inside(dir, pathname);
     if (file && fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return file;
@@ -235,6 +238,12 @@ function buildChatClientPayload(coreResult, execMs, auditId = null) {
   const rawRows = Array.isArray(coreResult.executionResult) ? coreResult.executionResult : [];
   const columns = rawRows[0] ? Object.keys(rawRows[0]) : [];
   const toolResult = rawRows.length ? { columns, rows: rawRows.map(row => columns.map(column => row?.[column] ?? '')) } : null;
+  // A reply table cut to its first rows ("Hiển thị 10/47 kết quả."): every row, ready to page under the same header.
+  // Rows come from the sanitized executions; labels and units from the SQL call that produced them.
+  const resultTable = require('../agent/harness/grounded_reply').pagedTable(coreResult.replyText, (coreResult.sqlExecutions || []).map(execution => {
+    const call = sqlToolCalls.find(item => (item.result?.sql || item.args?.sql) === execution.sql);
+    return { rows: execution.rows, displayNames: call?.result?.displayNames, units: call?.result?.units };
+  }), { question: coreResult.question });
   const toolCalls = (coreResult.toolCalls || []).map(item => ({
     name: item.toolName, success: item.success, rowCount: item.result?.rowCount ?? item.result?.rows?.length ?? null,
     ...(item.toolName === 'execute_sql_query' && item.success === false && typeof item.args?.sql === 'string'
@@ -245,7 +254,7 @@ function buildChatClientPayload(coreResult, execMs, auditId = null) {
   return {
     answerEnvelope: require('../agent/harness/answer_envelope').createAnswerEnvelope(coreResult),
     retryDisposition: require('../services/chat_retry_policy').disposition(coreResult),
-    status: coreResult.success ? 'success' : 'error', completionStatus: coreResult.trace?.completionStatus || (coreResult.success ? 'PARTIAL' : 'ERROR'), reply: coreResult.replyText, generatedSql, toolResult, sqlExecutions, chartSpec, downloadUrl, toolCalls,
+    status: coreResult.success ? 'success' : 'error', completionStatus: coreResult.trace?.completionStatus || (coreResult.success ? 'PARTIAL' : 'ERROR'), reply: coreResult.replyText, generatedSql, toolResult, resultTable, sqlExecutions, chartSpec, downloadUrl, toolCalls,
     executionTime: `${execMs}ms`, executionMode: coreResult.executionMode, auditId, tokenUsage: coreResult.tokenUsage || null,
     providerFallbacks: coreResult.providerFallbacks || [], contextSelection: coreResult.contextSelection || null,
     execution: coreResult.execution || null,
@@ -284,7 +293,7 @@ function isAdminMutation(pathname, method) {
 function isAdminOnlyResource(pathname) {
   if (['/accounts', '/views/accounts.html', '/ai-usage', '/views/ai_usage.html'].includes(pathname)) return true;
   if (pathname === '/api/ai-usage/me') return false; // every user may read their own limit
-  return /^\/api\/(accounts|settings|backups|providers|ai-providers|ai-usage|api-keys|mcp|system-logs|training|workflows)(\/|$)/.test(pathname);
+  return /^\/api\/(accounts|settings|backups|providers|ai-providers|ai-usage|api-keys|mcp|system-logs|training|workflows|integrations)(\/|$)/.test(pathname);
 }
 
 // The cookie this request is signed in with: the shared one, else the framed chat page's one.
@@ -332,6 +341,7 @@ function isPublicPath(pathname) {
     || pathname === '/embed/knowledgehub-chat.js'
     || pathname === '/embed/chat-attachments.js'
     || pathname === '/embed/chat-stream.js'
+    || pathname === '/sdk/v1/knowledgehub.js'
     || pathname === '/api/embed/chat'
     || pathname === '/api/auth/login'
     || pathname === '/api/auth/logout'
@@ -358,6 +368,9 @@ async function handleGovernedRequest(req, res) {
   require('../governance/context').current().requestId = requestId;
   res.setHeader('X-Request-Id', requestId);
   routeClient(req);
+  // OAuth endpoints of the integration platform carry their own CORS rules and never use the session.
+  if (await require('../integrations/routes').handlePublic(req, res)) return;
+  if (await require('../integrations/api').handle(req, res, { intelligentCore, buildChatClientPayload, buildChatDiagnostics, conversationMemoryService, loggerService, aiProviderManager })) return;
   const allowedOrigin = configuredOrigin(req);
   if (allowedOrigin) {
     res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
@@ -517,6 +530,7 @@ async function handleGovernedRequest(req, res) {
 
   if (await require('../automation/routes').handle(req, res, pathname, currentAccount, readJsonBody)) return;
   if (await require('../governance/routes').handle(req, res, pathname, currentAccount, readJsonBody)) return;
+  if (await require('../integrations/routes').handleAdmin(req, res, pathname, currentAccount, readJsonBody)) return;
   if (await require('../memory/routes').handle(req, res, pathname, currentAccount, readJsonBody)) return;
 
   if (pathname === '/api/accounts' || pathname.startsWith('/api/accounts/')) {
@@ -1352,6 +1366,7 @@ async function handleGovernedRequest(req, res) {
       payload.workflowToken=workflowIdentity?.token;
       if(payload.execution) { payload.execution.artifacts=(payload.execution.artifacts||[]).map(({id,filename,expiresAt})=>({id,filename,expiresAt})); for(const value of Object.values(payload.execution.result||{})) if(Array.isArray(value)) value.splice(authorization.config.maxRows); }
       if (payload.toolResult?.rows) payload.toolResult.rows = payload.toolResult.rows.slice(0, authorization.config.maxRows);
+      if (payload.resultTable) payload.resultTable.rows = payload.resultTable.rows.slice(0, Math.max(payload.resultTable.pageSize, authorization.config.maxRows || 0));
       const auditStatus = coreResult.trace?.completionStatus || 'PARTIAL';
       const memoryPersistence = conversationMemoryService.persistSuccessfulExchange({
         sessionId: memorySessionId,
@@ -1850,8 +1865,8 @@ async function handleGovernedRequest(req, res) {
   if (pathname === '/api/chat-history/export' && req.method === 'GET') {
     try {
       const params=new URL(req.url,'http://localhost').searchParams;
-      const file=await require('../services/chat_export').build(currentAccount,{channel:params.get('channel')||'all',format:params.get('format')||'json',issuesOnly:params.get('issues')==='1',limit:params.get('limit'),from:params.get('from')||'',to:params.get('to')||''});
-      res.writeHead(200,{'Content-Type':file.contentType,'Content-Disposition':`attachment; filename="${file.name}"`,'Cache-Control':'private, no-store'});res.end(file.body);
+      const file=await require('../services/chat_export').build(currentAccount,{...require('../services/chat_history_filter').fromQuery(params),format:params.get('format')||'json'});
+      res.writeHead(200,{'Content-Type':file.contentType,'Content-Disposition':`attachment; filename="${file.name}"`,'X-Export-Count':String(file.count),'Cache-Control':'private, no-store'});res.end(file.body);
     }catch(error){res.writeHead(error.statusCode||500,{'Content-Type':'application/json; charset=UTF-8'});res.end(JSON.stringify({message:error.statusCode?error.message:'Không xuất được lịch sử chat.'}));}
     return;
   }
@@ -1861,9 +1876,16 @@ async function handleGovernedRequest(req, res) {
     if(params.has('id')||params.get('list')==='1') {
       try {
         const reader=require('../services/audit_reader');
-        const data=params.has('id')?await reader.detail(params.get('id'),currentAccount):await reader.list(currentAccount);
-        res.writeHead(200,{'Content-Type':'application/json; charset=UTF-8','Cache-Control':'private, no-store'});res.end(JSON.stringify(data));
-      }catch(error){res.writeHead(error.statusCode||500,{'Content-Type':'application/json; charset=UTF-8'});res.end(JSON.stringify({message:error.statusCode===404?error.message:'Không thể tải lịch sử chat.'}));}
+        if(params.has('id')){
+          const data=await reader.detail(params.get('id'),currentAccount);
+          res.writeHead(200,{'Content-Type':'application/json; charset=UTF-8','Cache-Control':'private, no-store'});res.end(JSON.stringify(data));
+        }else{
+          // The table uses the export's filters; the headers tell how many matched and which run is newest.
+          const filter=require('../services/chat_history_filter');
+          const result=filter.apply(await reader.list(currentAccount),filter.fromQuery(params));
+          res.writeHead(200,{'Content-Type':'application/json; charset=UTF-8','X-Matched-Count':String(result.matched),'X-Chat-Anchor':encodeURIComponent(result.anchor),'Cache-Control':'private, no-store'});res.end(JSON.stringify(result.items));
+        }
+      }catch(error){res.writeHead(error.statusCode||500,{'Content-Type':'application/json; charset=UTF-8'});res.end(JSON.stringify({message:[400,404].includes(error.statusCode)?error.message:'Không thể tải lịch sử chat.'}));}
       return;
     }
     if(new URL(req.url,'http://localhost').searchParams.get('summary')==='1') {

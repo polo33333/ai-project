@@ -73,7 +73,10 @@
       const sql = state.data.resources.filter(resource => resource.type === 'sql').length, documents = state.data.resources.length - sql;
       el('governance-mode').textContent = state.data.resources.length ? `${sql} nguồn SQL · ${documents} tài liệu và thư mục${data.externalReadOnly ? ' · SQL và API chỉ đọc' : ' · SQL chỉ đọc'}` : 'Chưa có nguồn để cấu hình.';
       window.renderGovernanceSources();
-      el('metric-source').replaceChildren(...state.data.resources.filter(resource => resource.type === 'sql').map(resource => { const option = document.createElement('option'); option.value = resource.id; option.textContent = resource.name; return option; }));
+      // Keep the chosen source across reloads; start on the default source.
+      const metricSelect = el('metric-source'), previousSource = metricSelect.value, sqlSources = state.data.resources.filter(resource => resource.type === 'sql');
+      metricSelect.replaceChildren(...sqlSources.map(resource => { const option = document.createElement('option'); option.value = resource.id; option.textContent = resource.name; return option; }));
+      metricSelect.value = (sqlSources.find(resource => resource.id === previousSource) || sqlSources.find(resource => resource.isDefault) || sqlSources[0])?.id || '';
       window.DG.onResources?.();
       await Promise.all([window.loadGovernedMetrics(), operationsRequest]);
     } catch (error) { el('governance-mode').textContent = error.message; return false; }

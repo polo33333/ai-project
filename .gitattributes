@@ -1,0 +1,4 @@
+# PostgreSQL migrations are checksummed byte for byte when applied
+# (src/backend/storage/postgres/migrate.js). Keep them LF on every checkout so
+# core.autocrlf cannot change an applied file's checksum.
+migrations/postgres/*.sql text eol=lf

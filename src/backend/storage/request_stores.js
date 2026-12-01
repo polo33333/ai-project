@@ -85,6 +85,13 @@ function requestStores(req) {
   const client=/^\/(chat|admin)(?=\/|$)/.exec(pathname)?.[1];
   if (client) pathname=pathname.slice(client.length+1)||'/';
   if (client==='chat'&&['/','/login'].includes(pathname)) return [...auth,'embed_chat_configs.json'];
+  // OAuth endpoints of the integration platform: metadata and keys read no store, the token
+  // endpoint reads only the client registry (its failure log goes to logs.json).
+  if (!client && ['/.well-known/oauth-authorization-server/integrations','/integrations/oauth/jwks.json'].includes(pathname)) return [];
+  if (!client && pathname === '/integrations/oauth/token') return ['integration_clients.json','logs.json'];
+  // Integration API: a chat turn needs the same stores as any chat request.
+  if (!client && pathname.startsWith('/api/v1/integrations/')) return chatStores;
+  if (pathname === '/api/integrations' || pathname.startsWith('/api/integrations/')) return [...auth,'integration_clients.json','integration_events.json','logs.json'];
   // Hosted MCP executes the same authoring operations as the workflow UI.
   if (pathname.startsWith('/mcp/') || pathname.startsWith('/.well-known/')) return undefined;
   if (!pathname.startsWith('/api/')) return auth;
@@ -94,6 +101,8 @@ function requestStores(req) {
   if(req.method==='GET'&&new URL(req.url,'http://localhost').searchParams.get('summary')==='1'
     &&['/api/chat-history','/api/chat-feedback'].includes(pathname))return auth;
   if (req.method==='POST'&&chatRoutes.has(pathname)) return chatStores;
+  // Switching a workflow package on or off writes only the automation repository (loading every store took seconds).
+  if (req.method==='POST'&&/^\/api\/workflow-plugins\/[^/]+\/enabled$/.test(pathname)) return auth;
   const mutation = mutations.get(`${req.method} ${pathname}`);
   if (mutation) return [...auth,...mutation];
   // Polling a run must not reconstruct the entire chat history. Run documents

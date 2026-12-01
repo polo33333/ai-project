@@ -21,7 +21,7 @@ class DurableMemory {
 
   actor() {
     const principal = governance.principal();
-    if (!principal || principal.channel === 'embed' || !principal.subject.startsWith('account:')) {
+    if (!principal || ['embed', 'integration'].includes(principal.channel) || !principal.subject.startsWith('account:')) {
       throw fail('Bộ nhớ dài hạn chỉ dành cho tài khoản đã đăng nhập.');
     }
     return { ...principal, organization: principal.tenantId || 'instance' };
@@ -111,7 +111,7 @@ class DurableMemory {
   recordEvent({ accountId, sessionId, question, currentPlan, workflow, resources = [] }) {
     if (!enabled()) return;
     const principal = governance.principal();
-    if (!principal || principal.channel === 'embed' || principal.subject !== `account:${accountId}`) return;
+    if (!principal || ['embed', 'integration'].includes(principal.channel) || principal.subject !== `account:${accountId}`) return;
     const actor = this.actor();
     const now = new Date().toISOString();
     const runId = workflow?.runId || currentPlan?.workflowRunId || null;
@@ -132,7 +132,7 @@ class DurableMemory {
 
   context() {
     const principal = governance.principal();
-    if (!enabled() || !principal || principal.channel === 'embed') return [];
+    if (!enabled() || !principal || ['embed', 'integration'].includes(principal.channel)) return [];
     const records = this.list({ limit: 100, approvedOnly: true }).items;
     const max = bounded(process.env.MEMORY_DURABLE_CONTEXT_CHARS, 2400, 8000);
     const selected = [];

@@ -17,6 +17,17 @@ function addMonths(date, months) {
   target.setUTCDate(Math.min(day, last));
   return target.toISOString().slice(0, 10);
 }
+// Wall-clock reading of an instant in a timezone. The model is only ever shown this local time:
+// given a UTC instant next to "Asia/Ho_Chi_Minh" it read 07:01Z as Vietnam time (7 hours behind).
+function localClock(now = new Date(), timezone = TIMEZONE) {
+  const parts = new Intl.DateTimeFormat('vi-VN', { timeZone: timezone, weekday: 'long', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZoneName: 'longOffset' }).formatToParts(now);
+  const get = type => parts.find(part => part.type === type)?.value || '';
+  const [year, month, day, time] = [get('year'), get('month'), get('day'), `${get('hour')}:${get('minute')}:${get('second')}`];
+  const utcOffset = get('timeZoneName').replace(/^GMT/, '') || '+00:00';
+  return { time, display: `${get('weekday')}, ngày ${day}/${month}/${year} ${time}`, date: `${year}-${month}-${day}`,
+    timezone, utcOffset, weekday: get('weekday'), day, month, year };
+}
 const WEEKDAYS = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
 const weekdayOf = date => WEEKDAYS[new Date(date + 'T00:00:00.000Z').getUTCDay()];
 // Yesterday, tomorrow and the three weeks around a date, each with its weekday, for the
@@ -96,15 +107,22 @@ function create(question, now = new Date(), upcomingDays = process.env.AI_UPCOMI
     for (let offset = -7; offset <= 14; offset++) weekdayDates.add(shift(today, offset));
   }
   const weekdays = Object.fromEntries([...weekdayDates].sort().map(date => [date, weekdayOf(date)]));
-  return { today, weekday: weekdayOf(today), weekdays, timezone: TIMEZONE, resolvedAt: now.toISOString(), relative,
+  const clock = localClock(now);
+  return { today, weekday: weekdayOf(today), localTime: clock.time, utcOffset: clock.utcOffset, weekdays, timezone: TIMEZONE, resolvedAt: now.toISOString(), relative,
     dateScoped: relative && (Boolean(monthWindow) || due || relativePeriod || relativeDays || /\b(hom nay|today|hom qua|yesterday|ngay mai|tomorrow)\b/.test(text)),
+    // A period named relative to today ("tháng này", "tuần trước", "3 tháng", "hôm nay"); "sắp hết hạn" is not one
+    // (a named business rule or the expiry date answers it).
+    periodScoped: Boolean(relativePeriod || relativeDays || monthWindow || upcomingMonths || /\b(hom nay|today|hom qua|yesterday|ngay mai|tomorrow)\b/.test(text)),
     ...(monthWindow ? { monthWindow: { start: monthWindow.start, end: monthWindow.end, count: monthCount, includesCurrentMonth: true } } : {}),
     ...(upcomingMonths ? { upcomingMonths } : {}),
     horizonDays: soon ? horizon : null, horizonSource: soon && horizon ? duration.length === 1 ? 'user' : 'configuration' : null,
     needsHorizon: relative && soon && !horizon, allowedDates: [...dates] };
 }
+// `resolvedAt` (UTC) stays in the request for code; the model sees only the local date and time.
 function instruction(time) {
-  return `Authoritative backend request clock: ${JSON.stringify(time)}. This clock is fixed for this entire request. Never infer today's date from training data, conversation history, database MAX dates, examples or metadata. For a current/relative date question use only these grounded dates. The weekday of a date is the one listed in "weekdays" for that exact date: never work a weekday out yourself, and never reuse today's weekday for another date. In dataQuery calendar offsets use {anchorDate:"today",offsetDays:N}; backend resolves today. Use the business date actually requested (expiry versus invoice/document versus service period), not a convenient unrelated date. Filtering stored future dates is a record lookup, not a forecast: use analysis=none unless the user actually requests inference/prediction or analysis. Expired means date < today; ending today belongs to the not-yet-expired group. Upcoming N calendar days means date >= today AND date < today+N. Past N calendar days includes today: date >= today-(N-1) AND date < tomorrow. NULL date is unknown, not expired. If needsHorizon=true, do not invent a window: query the expired group if requested, omit the unsupported upcoming query and backend asks for the number of days. Do not guess status IDs or exclude renewed/terminated records without verified metadata. If monthWindow is supplied, use its start inclusive/end exclusive as direct date literals on the requested business date. It represents N calendar months including the current month; disclose this range and the current partial month. Do not query all history or replace this with latest available data. For an explicit historical question retain its explicit dates.`;
+  const { resolvedAt, ...shown } = time || {};
+  const now = shown.localTime ? `Current local time: ${shown.today} ${shown.localTime} (${shown.timezone}, UTC${shown.utcOffset}). State times to the user in this local time; never present a UTC time as local time. ` : '';
+  return `Authoritative backend request clock: ${JSON.stringify(shown)}. ${now}This clock is fixed for this entire request. Never infer today's date from training data, conversation history, database MAX dates, examples or metadata. For a current/relative date question use only these grounded dates. The weekday of a date is the one listed in "weekdays" for that exact date: never work a weekday out yourself, and never reuse today's weekday for another date. In dataQuery calendar offsets use {anchorDate:"today",offsetDays:N}; backend resolves today. Use the business date actually requested (expiry versus invoice/document versus service period), not a convenient unrelated date. Filtering stored future dates is a record lookup, not a forecast: use analysis=none unless the user actually requests inference/prediction or analysis. Expired means date < today; ending today belongs to the not-yet-expired group. Upcoming N calendar days means date >= today AND date < today+N. Past N calendar days includes today: date >= today-(N-1) AND date < tomorrow. NULL date is unknown, not expired. If needsHorizon=true, do not invent a window: query the expired group if requested, omit the unsupported upcoming query and backend asks for the number of days. Do not guess status IDs or exclude renewed/terminated records without verified metadata. If monthWindow is supplied, use its start inclusive/end exclusive as direct date literals on the requested business date. It represents N calendar months including the current month; disclose this range and the current partial month. Do not query all history or replace this with latest available data. For an explicit historical question retain its explicit dates.`;
 }
 
 function validateSql(sql, time, tables = []) {
@@ -158,4 +176,4 @@ function validateSql(sql, time, tables = []) {
   if (time.monthWindow && (!monthBounds.start || !monthBounds.end)) violations.add('TEMPORAL_MONTH_WINDOW_REQUIRED');
   return { valid: violations.size === 0, violations: [...violations] };
 }
-module.exports = { create, instruction, validateSql, shift, TIMEZONE, hasExplicitScope, weekdayOf, calendarAround };
+module.exports = { create, instruction, validateSql, shift, TIMEZONE, hasExplicitScope, weekdayOf, calendarAround, localClock };

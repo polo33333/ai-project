@@ -72,7 +72,8 @@ async function prepare(harness, { userMessage = '', messages = [], provider, ena
   // The request clock changes on every request, so it goes last: providers
   // cache the unchanged beginning of the prompt.
   const conversation = [{ role: 'system', content: [...messages.filter(item => item.role === 'system').map(item => item.content), instruction,
-    require('../../tools/join_path').instruction, require('../../../services/request_time').instruction(requestTime)].join('\n\n') },
+    require('../../tools/join_path').instruction, require('../page_context').note(context.pageContext),
+    require('../../../services/request_time').instruction(requestTime)].filter(Boolean).join('\n\n') },
     ...messages.filter(item => item.role !== 'system')];
   if (!conversation.some(item => item.role === 'user')) conversation.push({ role: 'user', content: question });
   if (cachedCatalog) conversation[0].content += `\nAuthorized workflow catalog revalidated for this conversation: ${JSON.stringify(cachedCatalog)}. Discovery is complete; do not call list_workflows again unless pending-run status or additional details are needed.`;

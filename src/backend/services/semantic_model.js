@@ -13,6 +13,14 @@ const schema = { type: 'object', additionalProperties: false, required: ['versio
  summaryFields: { type: 'array', minItems: 1, maxItems: 20, uniqueItems: true, items: field },
  segments: { type: 'array', maxItems: 30, items: { type: 'object', additionalProperties: false, required: ['id','label','column','value'], properties: {
  id: field, label: {type:'string',minLength:1,maxLength:200}, column: field, value: {type:['string','number','boolean'],maxLength:500}
+ } } },
+ // Named business conditions on dates ("sắp hết hạn" = ExpiredDate from today to today + 30 days).
+ // The backend applies one whenever the question uses its words; anyOf columns are OR-ed.
+ namedFilters: { type: 'array', maxItems: 20, items: { type: 'object', additionalProperties: false, required: ['id','label','terms','anyOf'], properties: {
+  id: field, label: {type:'string',minLength:1,maxLength:200},
+  terms: {type:'array',minItems:1,maxItems:10,uniqueItems:true,items:{type:'string',minLength:2,maxLength:100}},
+  anyOf: {type:'array',minItems:1,maxItems:4,items:{type:'object',additionalProperties:false,required:['column','fromDays','toDays'],properties:{
+   column: field, fromDays: {type:'integer',minimum:-3650,maximum:3650}, toDays: {type:'integer',minimum:-3650,maximum:3650}}}}
  } } }
 } };
 const validate = new (require('ajv'))({strict:false}).compile(schema);
@@ -24,7 +32,7 @@ function validateModel(model, table) {
  const references = [
   ['Cột định danh', model.identityFields], ['Cột hiển thị danh sách', model.summaryFields],
   ['Phân nhóm dữ liệu', model.segments.map(s=>s.column)], ['Chỉ tiêu', (model.measures||[]).map(m=>m.column)],
-  ['Cột tiền', model.monetaryFields||[]]
+  ['Cột tiền', model.monetaryFields||[]], ['Điều kiện có tên', (model.namedFilters||[]).flatMap(f=>f.anyOf.map(c=>c.column))]
  ];
  const unavailable = references.flatMap(([label,names])=>names.filter(name=>!columns.has(name)).map(name=>`${label}: ${name}`));
  if (unavailable.length) throw Object.assign(fail('SEMANTIC_COLUMN_UNAVAILABLE'), {
@@ -39,6 +47,12 @@ function validateModel(model, table) {
   if (measure.aggregation === 'COUNT' && measure.nullRule === 'zero') throw fail('SEMANTIC_COUNT_NULL_RULE');
  }
  for (const name of model.monetaryFields || []) if (!quality.numericTypes.has(quality.typeOf(table.columns.find(c=>c.columnName===name)))) throw fail('SEMANTIC_MONEY_NOT_NUMERIC');
+ const named = model.namedFilters || [];
+ if (new Set(named.map(f=>f.id)).size !== named.length) throw fail('SEMANTIC_NAMED_FILTER_DUPLICATE');
+ for (const f of named) for (const c of f.anyOf) {
+  if (c.fromDays > c.toDays) throw fail('SEMANTIC_NAMED_FILTER_RANGE');
+  if (!/^(date|datetime|datetime2|smalldatetime|datetimeoffset)\b/i.test(String(table.columns.find(x=>x.columnName===c.column)?.dataType||''))) throw fail('SEMANTIC_NAMED_FILTER_NOT_DATE');
+ }
  return structuredClone(model);
 }
 // Hiding a column removes presentation-only references. Identity, measures and

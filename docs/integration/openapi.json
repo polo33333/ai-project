@@ -1,0 +1,388 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "KnowledgeHub Integration API",
+    "version": "1.0.0",
+    "summary": "Trợ lý AI nhúng vào hệ thống chủ (host system) theo OAuth 2.0.",
+    "description": "Hệ thống chủ là một OAuth 2.0 client. Sau khi người dùng đăng nhập ở hệ thống chủ, hệ thống chủ ký một thẻ xác nhận người dùng (JWT, RFC 7523); trình duyệt đổi thẻ này lấy thẻ truy cập (RFC 9068) ở token endpoint, rồi gọi API bằng `Authorization: Bearer` (RFC 6750). Lỗi OAuth theo RFC 6749 §5.2, lỗi API theo RFC 9457 (Problem Details). Hướng dẫn đầy đủ: docs/integration/INTEGRATION_GUIDE.md.",
+    "license": { "name": "Proprietary", "identifier": "LicenseRef-Proprietary" }
+  },
+  "servers": [
+    { "url": "https://ai.kdone.ddns.net", "description": "Chính thức" },
+    { "url": "http://localhost:5500", "description": "Máy phát triển (chỉ client kh_environment = development, khi INTEGRATION_DEV_MODE=true)" }
+  ],
+  "tags": [
+    { "name": "oauth", "description": "Máy chủ cấp quyền (issuer `<base>/integrations`)" },
+    { "name": "api", "description": "API cần thẻ truy cập" },
+    { "name": "docs", "description": "Tài liệu công khai" }
+  ],
+  "paths": {
+    "/.well-known/oauth-authorization-server/integrations": {
+      "get": {
+        "tags": ["oauth"], "operationId": "getAuthorizationServerMetadata", "summary": "Thông tin tự khám phá (RFC 8414 §3, issuer có đường dẫn)",
+        "security": [],
+        "responses": {
+          "200": { "description": "Metadata", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ServerMetadata" } } } },
+          "404": { "description": "Máy chủ chưa cấu hình INTEGRATION_ISSUER" }
+        }
+      }
+    },
+    "/integrations/oauth/jwks.json": {
+      "get": {
+        "tags": ["oauth"], "operationId": "getJwks", "summary": "Khóa công khai ký thẻ truy cập (RFC 7517)",
+        "security": [],
+        "responses": { "200": { "description": "JWKS", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Jwks" } } } } }
+      }
+    },
+    "/integrations/oauth/token": {
+      "post": {
+        "tags": ["oauth"], "operationId": "issueToken", "summary": "Đổi thẻ xác nhận người dùng lấy thẻ truy cập (RFC 6749 + RFC 7523)",
+        "description": "Client được xác thực bằng chữ ký của chính thẻ xác nhận (`token_endpoint_auth_method: none`). Thân yêu cầu ≤ 16 KB. Nếu có header `Origin`, nó phải thuộc `kh_allowed_origins` của client.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": { "application/x-www-form-urlencoded": { "schema": { "$ref": "#/components/schemas/TokenRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Thẻ truy cập (RFC 6749 §5.1)",
+            "headers": { "Cache-Control": { "schema": { "const": "no-store" } }, "Pragma": { "schema": { "const": "no-cache" } } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TokenResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/OAuthError" },
+          "401": { "$ref": "#/components/responses/OAuthError" },
+          "403": { "$ref": "#/components/responses/OAuthError" },
+          "413": { "$ref": "#/components/responses/OAuthError" },
+          "415": { "$ref": "#/components/responses/OAuthError" },
+          "429": { "$ref": "#/components/responses/OAuthErrorRetry" }
+        }
+      }
+    },
+    "/api/v1/integrations/chat": {
+      "post": {
+        "tags": ["api"], "operationId": "chat", "summary": "Hỏi trợ lý (scope `chat`; đọc dữ liệu cần thêm `chat:data`)",
+        "description": "Câu trả lời chỉ dùng dữ liệu trong phạm vi của thẻ: nguồn và bảng của vai trò client, bảng theo `kh_entitlement_tables`, cột ẩn `kh_hidden_columns`, và dòng theo `kh_data_scope` (áp bắt buộc trên mọi câu SQL). `stream: true` trả `text/event-stream`.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ChatRequest" } } } },
+        "responses": {
+          "200": {
+            "description": "Câu trả lời. Với `stream: true`: các sự kiện SSE `progress`, `answer_start`, `answer_delta`, `answer_reset`, `answer_complete`, rồi `result` (cùng nội dung ChatResponse) hoặc `error`.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ChatResponse" } },
+              "text/event-stream": { "schema": { "type": "string", "description": "event: <tên>\\ndata: <JSON>\\n\\n" } }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "401": { "$ref": "#/components/responses/BearerError" },
+          "403": { "$ref": "#/components/responses/BearerError" },
+          "413": { "$ref": "#/components/responses/Problem" },
+          "415": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "502": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/integrations/feedback": {
+      "post": {
+        "tags": ["api"], "operationId": "feedback", "summary": "Đánh giá một câu trả lời của chính người dùng (scope `feedback`)",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FeedbackRequest" } } } },
+        "responses": {
+          "200": { "description": "Đã ghi", "content": { "application/json": { "schema": { "type": "object", "properties": { "status": { "const": "success" }, "rating": { "enum": ["like", "dislike"] } }, "required": ["status", "rating"] } } } },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "401": { "$ref": "#/components/responses/BearerError" },
+          "403": { "$ref": "#/components/responses/BearerError" },
+          "404": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/api/v1/integrations/events": {
+      "post": {
+        "tags": ["api"], "operationId": "actionEvent", "summary": "Báo kết quả một thao tác người dùng đã bấm (CloudEvents 1.0, scope `actions`)",
+        "description": "`subject` là `auditId` của câu trả lời đã đề xuất thao tác; `data.action` và `data.params` phải đúng một thao tác trong câu trả lời đó. Chỉ dùng thống kê.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/cloudevents+json": { "schema": { "$ref": "#/components/schemas/ActionEvent" } },
+            "application/json": { "schema": { "$ref": "#/components/schemas/ActionEvent" } }
+          }
+        },
+        "responses": {
+          "202": { "description": "Đã nhận", "content": { "application/json": { "schema": { "type": "object", "properties": { "status": { "const": "accepted" } }, "required": ["status"] } } } },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "401": { "$ref": "#/components/responses/BearerError" },
+          "403": { "$ref": "#/components/responses/BearerError" },
+          "404": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/api/v1/integrations/export": {
+      "post": {
+        "tags": ["api"], "operationId": "exportFile", "summary": "Tải file (Excel/CSV/PDF) mà một câu trả lời của chính người dùng đã tạo (scope `chat`)",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "properties": { "filename": { "type": "string", "maxLength": 200, "pattern": "\\.(xlsx|csv|pdf)$" } }, "required": ["filename"], "additionalProperties": false } } } },
+        "responses": {
+          "200": { "description": "Nội dung file", "content": { "application/octet-stream": { "schema": { "type": "string", "contentMediaType": "application/octet-stream" } } } },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "401": { "$ref": "#/components/responses/BearerError" },
+          "404": { "$ref": "#/components/responses/Problem" },
+          "413": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/integrations/openapi.json": {
+      "get": {
+        "tags": ["docs"], "operationId": "getOpenApi", "summary": "Tài liệu này",
+        "security": [],
+        "responses": { "200": { "description": "OpenAPI 3.1", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    }
+  },
+  "security": [{ "bearer": [] }],
+  "components": {
+    "securitySchemes": {
+      "bearer": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT (RFC 9068, typ at+jwt)", "description": "Thẻ truy cập lấy ở /integrations/oauth/token, sống 15 phút (INTEGRATION_ACCESS_TOKEN_TTL_SECONDS). Không có refresh token: hết hạn thì lấy thẻ xác nhận mới." }
+    },
+    "headers": {
+      "Traceparent": { "description": "W3C Trace Context; trace-id được ghi vào nhật ký hai bên", "schema": { "type": "string", "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$" } }
+    },
+    "responses": {
+      "OAuthError": { "description": "Lỗi OAuth (RFC 6749 §5.2)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OAuthError" } } } },
+      "OAuthErrorRetry": {
+        "description": "Quá nhiều yêu cầu hoặc IP bị chặn tạm",
+        "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OAuthError" } } }
+      },
+      "Problem": { "description": "Lỗi (RFC 9457)", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
+      "BearerError": {
+        "description": "Thiếu/sai thẻ (401) hoặc thiếu scope, sai Origin (403). Header theo RFC 6750 §3.",
+        "headers": { "WWW-Authenticate": { "schema": { "type": "string" }, "example": "Bearer realm=\"knowledgehub\", error=\"insufficient_scope\", error_description=\"...\", scope=\"feedback\"" } },
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      },
+      "RateLimited": {
+        "description": "Vượt hạn mức",
+        "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } },
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      }
+    },
+    "schemas": {
+      "ServerMetadata": {
+        "type": "object",
+        "properties": {
+          "issuer": { "type": "string", "format": "uri", "examples": ["https://ai.kdone.ddns.net/integrations"] },
+          "token_endpoint": { "type": "string", "format": "uri" },
+          "jwks_uri": { "type": "string", "format": "uri" },
+          "scopes_supported": { "type": "array", "items": { "$ref": "#/components/schemas/Scope" } },
+          "response_types_supported": { "type": "array", "maxItems": 0 },
+          "grant_types_supported": { "type": "array", "items": { "const": "urn:ietf:params:oauth:grant-type:jwt-bearer" } },
+          "token_endpoint_auth_methods_supported": { "type": "array", "items": { "const": "none" } },
+          "kh_assertion_signing_alg_values_supported": { "type": "array", "items": { "enum": ["RS256", "ES256"] } },
+          "kh_assertion_max_lifetime": { "type": "integer", "const": 300 },
+          "kh_api_base": { "type": "string", "format": "uri" }
+        },
+        "required": ["issuer", "token_endpoint", "jwks_uri", "grant_types_supported"]
+      },
+      "Jwks": {
+        "type": "object",
+        "properties": { "keys": { "type": "array", "items": { "type": "object", "properties": { "kty": { "type": "string" }, "kid": { "type": "string" }, "use": { "const": "sig" }, "alg": { "type": "string" } }, "required": ["kty", "kid"] } } },
+        "required": ["keys"]
+      },
+      "Scope": { "enum": ["chat", "chat:data", "actions", "feedback", "history:read"] },
+      "TokenRequest": {
+        "type": "object",
+        "properties": {
+          "grant_type": { "const": "urn:ietf:params:oauth:grant-type:jwt-bearer" },
+          "assertion": { "type": "string", "description": "Thẻ xác nhận người dùng — xem UserAssertionClaims" },
+          "scope": { "type": "string", "description": "Danh sách scope cách nhau bằng dấu cách, phải ⊆ scope đã đăng ký. Bỏ trống = toàn bộ scope đã đăng ký." }
+        },
+        "required": ["grant_type", "assertion"]
+      },
+      "UserAssertionClaims": {
+        "description": "Payload của thẻ xác nhận (JWS compact). Header: alg RS256|ES256, kid (khớp JWKS đã đăng ký), typ JWT.",
+        "type": "object",
+        "properties": {
+          "iss": { "type": "string", "description": "client_id" },
+          "sub": { "type": "string", "maxLength": 200, "description": "Mã người dùng ổn định ở hệ thống chủ" },
+          "aud": { "type": "string", "description": "Đúng token_endpoint trong metadata" },
+          "iat": { "type": "integer" }, "nbf": { "type": "integer" },
+          "exp": { "type": "integer", "description": "exp − iat ≤ 300 giây" },
+          "jti": { "type": "string", "minLength": 16, "description": "Ngẫu nhiên ≥ 128 bit; chỉ dùng một lần" },
+          "name": { "type": "string" }, "preferred_username": { "type": "string" },
+          "entitlements": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 1000, "description": "Quyền nghiệp vụ của người dùng ở hệ thống chủ; [\"*\"] = toàn quyền" },
+          "kh_data_scope": { "$ref": "#/components/schemas/DataScope" }
+        },
+        "required": ["iss", "sub", "aud", "iat", "exp", "jti", "kh_data_scope"]
+      },
+      "DataScope": {
+        "type": "object",
+        "description": "{} = không giới hạn dòng (vẫn trong trần của client); {\"<chiều>\": [giá trị]} = chỉ các dòng thuộc giá trị đó, theo kh_data_scope_mapping. Thiếu claim = không cấp thẻ.",
+        "maxProperties": 10,
+        "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+        "additionalProperties": { "type": "array", "minItems": 1, "maxItems": 100, "items": { "type": ["number", "string"], "maxLength": 200 } },
+        "examples": [{}, { "ward": [234] }, { "organization": [2] }]
+      },
+      "TokenResponse": {
+        "type": "object",
+        "properties": {
+          "access_token": { "type": "string" },
+          "token_type": { "const": "Bearer" },
+          "expires_in": { "type": "integer" },
+          "scope": { "type": "string" }
+        },
+        "required": ["access_token", "token_type", "expires_in", "scope"]
+      },
+      "OAuthError": {
+        "type": "object",
+        "properties": {
+          "error": { "enum": ["invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope", "temporarily_unavailable"] },
+          "error_description": { "type": "string" }
+        },
+        "required": ["error"]
+      },
+      "Problem": {
+        "type": "object",
+        "description": "RFC 9457. `message` lặp lại `title` cho widget cũ.",
+        "properties": {
+          "type": { "type": "string", "examples": ["about:blank", "urn:knowledgehub:problem:rate-limited", "urn:knowledgehub:problem:origin", "urn:knowledgehub:problem:ai-unavailable"] },
+          "title": { "type": "string" }, "status": { "type": "integer" }, "detail": { "type": "string" },
+          "message": { "type": "string" }, "traceId": { "type": "string" }
+        },
+        "required": ["title", "status"]
+      },
+      "ChatRequest": {
+        "type": "object",
+        "properties": {
+          "question": { "type": "string", "minLength": 1, "description": "≤ INTEGRATION_MAX_QUESTION_CHARS (mặc định 4.000)" },
+          "sessionId": { "type": "string", "pattern": "^[-a-zA-Z0-9_]{1,100}$", "description": "Mã cuộc trò chuyện do client tạo; hội thoại nhớ theo (client_id, sub, sessionId)" },
+          "history": { "type": "array", "items": { "type": "object", "properties": { "role": { "enum": ["user", "assistant"] }, "content": { "type": "string" } }, "required": ["role", "content"] } },
+          "stream": { "type": "boolean", "default": false },
+          "context": {
+            "type": "object",
+            "description": "Trang người dùng đang mở (getContext của SDK). Chỉ để xếp gợi ý, không bao giờ là quyền.",
+            "properties": {
+              "page": { "type": "object", "properties": { "title": { "type": "string", "maxLength": 100 }, "path": { "type": "string", "maxLength": 200 } } },
+              "actions": { "type": "array", "maxItems": 10, "items": { "type": "string" }, "description": "id thao tác áp dụng ngay trên trang này" }
+            }
+          }
+        },
+        "required": ["question"],
+        "additionalProperties": false
+      },
+      "Action": {
+        "type": "object",
+        "description": "Thao tác đề xuất, lấy từ bản mô tả thao tác (kh_action_manifest) và đã lọc theo entitlements. Hệ thống chủ phải tự kiểm quyền trước khi thực hiện.",
+        "properties": { "id": { "type": "string" }, "params": { "type": "object" }, "label": { "type": "string", "maxLength": 32 } },
+        "required": ["id", "params", "label"]
+      },
+      "ChatResponse": {
+        "type": "object",
+        "properties": {
+          "status": { "const": "success" },
+          "reply": { "type": "string", "description": "Markdown" },
+          "chartSpec": { "type": ["object", "null"] },
+          "table": { "type": "object", "description": "Chỉ có khi bảng trong reply bị cắt ở pageSize dòng đầu (\"Hiển thị 10/47 kết quả.\"): toàn bộ dòng của chính bảng đó, cùng cột (không có cột mã nội bộ) và cùng chữ hiển thị, tối đa max_rows dòng, để widget phân trang.",
+            "properties": { "columns": { "type": "array", "items": { "type": "string" } }, "rows": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } }, "total": { "type": "integer" }, "pageSize": { "type": "integer" } },
+            "required": ["columns", "rows", "total", "pageSize"] },
+          "toolCalls": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "success": { "type": "boolean" }, "rowCount": { "type": ["integer", "null"] }, "durationMs": { "type": ["number", "null"] } } } },
+          "actions": { "type": "array", "maxItems": 5, "items": { "$ref": "#/components/schemas/Action" } },
+          "completionStatus": { "type": "string", "examples": ["SUCCESS", "PARTIAL"] },
+          "citations": { "type": "array", "items": { "type": "object" } },
+          "answerEnvelope": { "type": ["object", "null"] },
+          "sessionId": { "type": ["string", "null"] },
+          "executionTime": { "type": "string" },
+          "tokenUsage": { "type": ["object", "null"] },
+          "traceId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+          "auditId": { "type": "string", "description": "Dùng cho feedback và sự kiện thao tác" }
+        },
+        "required": ["status", "reply", "actions", "auditId", "traceId"]
+      },
+      "FeedbackRequest": {
+        "type": "object",
+        "properties": { "auditId": { "type": "string", "maxLength": 200 }, "rating": { "enum": ["like", "dislike"] } },
+        "required": ["auditId", "rating"]
+      },
+      "ActionEvent": {
+        "type": "object",
+        "properties": {
+          "specversion": { "const": "1.0" },
+          "type": { "const": "kh.action.executed" },
+          "id": { "type": "string", "maxLength": 200 },
+          "source": { "type": "string", "maxLength": 500, "description": "Thường là origin của trang hệ thống chủ" },
+          "subject": { "type": "string", "description": "auditId của câu trả lời" },
+          "datacontenttype": { "const": "application/json" },
+          "data": {
+            "type": "object",
+            "properties": { "action": { "type": "string" }, "params": { "type": "object" }, "status": { "enum": ["ok", "forbidden", "invalid", "failed", "cancelled"] } },
+            "required": ["action", "status"]
+          }
+        },
+        "required": ["specversion", "type", "id", "source", "subject", "data"]
+      },
+      "ClientMetadata": {
+        "type": "object",
+        "description": "Tệp metadata client gửi cho quản trị ai-project (RFC 7591 + trường kh_*). Quản trị nhập trên trang \"Tích hợp hệ thống\".",
+        "properties": {
+          "client_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$" },
+          "client_name": { "type": "string", "maxLength": 200 },
+          "grant_types": { "type": "array", "items": { "const": "urn:ietf:params:oauth:grant-type:jwt-bearer" } },
+          "token_endpoint_auth_method": { "const": "none" },
+          "scope": { "type": "string", "examples": ["chat chat:data actions feedback"] },
+          "jwks": { "$ref": "#/components/schemas/Jwks" },
+          "jwks_uri": { "type": "string", "format": "uri", "description": "HTTPS. Khai một trong hai: jwks hoặc jwks_uri." },
+          "contacts": { "type": "array", "items": { "type": "string" } },
+          "software_id": { "type": "string" }, "software_version": { "type": "string" },
+          "kh_environment": { "enum": ["production", "development"] },
+          "kh_allowed_origins": { "type": "array", "items": { "type": "string", "format": "uri" }, "minItems": 1 },
+          "kh_role": { "type": "string", "description": "Vai trò ai-project làm trần dữ liệu (quản trị ai-project chọn)" },
+          "kh_action_manifest": { "type": "object", "description": "Bản mô tả thao tác (manifest_version 1.0, tham số JSON Schema 2020-12)" },
+          "kh_action_manifest_uri": { "type": "string", "format": "uri" },
+          "kh_persona": { "type": "object", "properties": { "name": { "type": "string", "maxLength": 60 }, "role": { "type": "string", "maxLength": 200 }, "tone": { "enum": ["professional_friendly", "formal", "friendly", "creative"] }, "instructions": { "type": "string", "maxLength": 4000 } }, "required": ["name"], "additionalProperties": false },
+          "kh_data_scope_mapping": { "$ref": "#/components/schemas/DataScopeMapping" },
+          "kh_entitlement_tables": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" }, "minItems": 1 }, "description": "{quyền: [bảng]} — bảng chỉ đọc được khi người dùng có ít nhất một quyền liệt kê nó" },
+          "kh_hidden_columns": { "type": "array", "items": { "type": "string", "pattern": "^([A-Za-z_][A-Za-z0-9_]*\\.){1,2}[A-Za-z_][A-Za-z0-9_]*$" }, "description": "\"Bảng.Cột\" AI không bao giờ đọc" },
+          "kh_skills": { "type": "array", "maxItems": 20, "items": { "$ref": "#/components/schemas/Skill" }, "description": "Hướng dẫn riêng cho trợ lý, nạp theo câu hỏi; không cấp quyền, không đổi phạm vi dữ liệu" },
+          "kh_limits": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 }, "description": "Ghi đè hạn mức (0 = không giới hạn)" }
+        },
+        "required": ["client_id", "client_name", "scope", "kh_allowed_origins"]
+      },
+      "Skill": {
+        "type": "object",
+        "description": "Nạp cho một câu hỏi khi bật, người dùng có ít nhất một requires_actions (nếu khai), và khớp một điều kiện: always, đường dẫn trang bắt đầu bằng một paths, hoặc câu hỏi chứa một keywords (không phân biệt hoa thường, dấu). Tối đa 5 skill mỗi đích cho một câu hỏi.",
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "applies_to": { "type": "array", "items": { "enum": ["answer", "actions"] }, "minItems": 1, "description": "answer = lời nhắc trả lời; actions = bước chọn nút thao tác. Mặc định cả hai." },
+          "when": {
+            "type": "object",
+            "properties": {
+              "always": { "type": "boolean" },
+              "paths": { "type": "array", "maxItems": 20, "items": { "type": "string", "pattern": "^/", "maxLength": 200 } },
+              "keywords": { "type": "array", "maxItems": 50, "items": { "type": "string", "maxLength": 60 } }
+            },
+            "additionalProperties": false
+          },
+          "requires_actions": { "type": "array", "maxItems": 20, "items": { "type": "string" } },
+          "instructions": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "enabled": { "type": "boolean", "default": true }
+        },
+        "required": ["id", "name", "when", "instructions"],
+        "additionalProperties": false
+      },
+      "DataScopeMapping": {
+        "type": "object",
+        "description": "Cách mỗi chiều phạm vi đi tới từng bảng. Một client có ánh xạ chỉ đọc các bảng có tên trong ánh xạ. Bảng không có trong chiều đang giới hạn → không đọc được.",
+        "properties": { "unscoped": { "type": "array", "items": { "type": "string" }, "description": "Bảng danh mục, không bao giờ lọc" } },
+        "additionalProperties": {
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "description": "Cột của chính bảng: Cột IN (giá trị)" },
+              { "const": "*", "description": "Không giới hạn theo chiều này" },
+              { "type": "object", "properties": { "via": { "type": "string" }, "on": { "type": "string" }, "key": { "type": "string" } }, "required": ["via", "on"], "additionalProperties": false, "description": "on IN (SELECT key FROM via <đã lọc theo cùng chiều>); key mặc định = on" }
+            ]
+          }
+        },
+        "examples": [{ "ward": { "T_BTS": "WardID", "T_TelecomLicense": { "via": "T_Organization", "on": "OrganizationID" }, "T_Organization": "WardID", "T_CableRoute": "*" }, "unscoped": ["M_Master"] }]
+      }
+    }
+  }
+}

@@ -49,6 +49,7 @@
     "data:pg:verify": "node scripts/postgres/cli.js verify",
     "data:pg:export": "node scripts/postgres/cli.js export",
     "test:storage": "node scripts/postgres/test.js",
+    "integration:conformance": "node docs/integration/conformance/kh-conformance.mjs",
     "data:pg:rehearse": "node scripts/postgres/rehearse.js",
     "backup:pg": "node scripts/postgres/backup.js backup",
     "restore:pg": "node scripts/postgres/backup.js restore",

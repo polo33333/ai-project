@@ -150,7 +150,10 @@ test('schema discovery is bounded without hiding the SQL execution capability', 
   const definitions = ['search_schema', 'execute_sql_query'].map(name => ({ function: { name } }));
   assert.deepEqual(select(definitions, { completed: ['list_workflows', 'search_schema', 'search_schema'] }).map(tool => tool.function.name), ['execute_sql_query']);
   assert.equal(select(definitions, { completed: ['search_schema'], catalog: true }).length, 2);
-  assert.deepEqual(select(definitions, { completed: ['search_schema'] }).map(tool=>tool.function.name), ['search_schema']);
+  // Workflow discovery gates SQL only for a client that can run list_workflows.
+  assert.deepEqual(select(definitions, { completed: ['search_schema'] }).map(tool=>tool.function.name), ['search_schema', 'execute_sql_query']);
+  const withDiscovery = [...definitions, { function: { name: 'list_workflows' } }];
+  assert.deepEqual(select(withDiscovery, { completed: ['search_schema'] }).map(tool=>tool.function.name), ['search_schema', 'list_workflows']);
 });
 
 test('compacted schema mappings retain source and target columns at tool-result depth', () => {

@@ -41,6 +41,9 @@ test('declared numeric units use Vietnamese formatting without changing source d
   const rows = [{ Amount: 441529638, ID: 12345 }];
   const reply = buildSqlRowsFallbackReply({ result: { rows, units: { Amount: 'VNĐ' } } });
   assert.ok(reply.includes('441.529.638'));
-  assert.ok(reply.includes('12345'));
+  // The record id is hidden by default and, when asked for, shown as is (not as money).
+  assert.ok(!reply.includes('12345'));
+  const asked = buildSqlRowsFallbackReply({ result: { rows, units: { Amount: 'VNĐ' } } }, {}, { showIdentifiers: true });
+  assert.ok(asked.includes('12345') && !asked.includes('12.345'));
   assert.equal(rows[0].Amount, 441529638);
 });

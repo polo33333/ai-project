@@ -19,7 +19,21 @@ function decodeScope(text, tables) {
   return scope;
 }
 
-function matchesScope(sql, filters = []) {
+// A text value quoted from the question is the user's wording, not the stored
+// value ("Tân Sơn Hòa" is stored as "Phường Tân Sơn Hòa", "mobifone" as
+// "MobiFone"). With textMatch, a text filter also holds when the column is
+// compared, ignoring case, to a literal or LIKE pattern containing that wording
+// as whole words. Configured category codes keep exact matching.
+const STRING_LITERALS = ['single_quote_string', 'var_string', 'string'];
+const fold = value => String(value ?? '').normalize('NFC').toLowerCase();
+function containsWording(text, wording) {
+  const needle = fold(wording).trim();
+  if (!needle) return false;
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`, 'u').test(fold(text));
+}
+
+function matchesScope(sql, filters = [], { textMatch = false } = {}) {
   if (!filters.length) return true;
   try {
     const parsed = new (require('node-sql-parser').Parser)().astify(sql, { database: 'TransactSQL' });
@@ -37,10 +51,19 @@ function matchesScope(sql, filters = []) {
       return sources.length === 1 && key(sources[0].table) === key(filter.table)
         && (!filter.schemaName || key(sources[0].db || 'dbo') === key(filter.schemaName));
     };
+    const literalHolds = (literal, filter) => {
+      if (!['number', 'bool', ...STRING_LITERALS].includes(literal?.type)) return false;
+      if (literal.value === filter.value) return true;
+      return textMatch && typeof filter.value === 'string' && STRING_LITERALS.includes(literal.type)
+        && containsWording(literal.value, filter.value);
+    };
+    const likeHolds = (predicate, filter) => textMatch && typeof filter.value === 'string' && predicate?.operator === 'LIKE'
+      && sameColumn(predicate.left, filter) && STRING_LITERALS.includes(predicate.right?.type)
+      && containsWording(String(predicate.right.value).replace(/[%_]/g, ' '), filter.value);
     return filters.every(filter => filter.from && filter.to
       ? rangeMatches(conjuncts(statement.where), filter, column => sameColumn(column, filter))
-      : conjuncts(statement.where).some(predicate => pairs(predicate).some(([column, literal]) => sameColumn(column, filter)
-        && ['number', 'single_quote_string', 'var_string', 'string', 'bool'].includes(literal?.type) && literal.value === filter.value)));
+      : conjuncts(statement.where).some(predicate => likeHolds(predicate, filter)
+        || pairs(predicate).some(([column, literal]) => sameColumn(column, filter) && literalHolds(literal, filter))));
   } catch { return false; }
 }
 

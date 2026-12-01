@@ -42,7 +42,9 @@ defaultToolManager.registerTools([
   new CalculateExpressionTool(),
   new SearchSchemaTool(),
   new GetGlossaryTermTool(),
-  new SearchKnowledgeTool()
+  new SearchKnowledgeTool(),
+  // Integration channel only: proposes a button of the host system's action manifest.
+  new (require('../integrations/host_action_tool'))()
 ]);
 require('../services/mcp_service').bindToolManager(defaultToolManager, BaseTool);
 

@@ -30,6 +30,10 @@ test('workflow catalog reads avoid unrelated application stores and retain fresh
     assert.deepEqual(requestStores({ method: 'GET', url }), ['accounts.json', 'sessions.json', 'account_roles.json', 'account_function_groups.json']);
     assert.equal(requestStores({ method: 'POST', url }), undefined, 'Mutations keep the full scope');
   }
+  // Switching a package on or off writes only the automation repository.
+  for (const url of ['/api/workflow-plugins/contract_lookup/enabled', '/admin/api/workflow-plugins/contract_lookup/enabled'])
+    assert.deepEqual(requestStores({ method: 'POST', url }), ['accounts.json', 'sessions.json', 'account_roles.json', 'account_function_groups.json']);
+  for (const action of ['publish', 'test', 'validate']) assert.equal(requestStores({ method: 'POST', url: `/api/workflow-plugins/contract_lookup/${action}` }), undefined);
   const files = requestStores({ method: 'GET', url: '/api/automation-runs?summary=1' });
   assert.ok(files.includes('dictionary.json'));
   assert.ok(files.includes('table_relationships.json'));

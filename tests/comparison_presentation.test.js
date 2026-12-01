@@ -52,7 +52,8 @@ test('comparison prefers business identity over the leading numeric primary key'
     { EmployeeID: 10, EmployeeCode: 'NV007', EmployeeName: 'Two' }];
   const reply = buildSqlRowsFallbackReply({ result: { rows } }, {}, { forceTable: true, comparison: true });
   assert.equal(reply.split('\n')[0], '| Tiêu chí | NV006 | NV007 |');
-  assert.ok(reply.includes('| EmployeeID | 6 | 10 |'));
+  // The internal record id is not a comparison criterion the reader needs.
+  assert.ok(!reply.includes('EmployeeID'));
 });
 
 test('comparison resolves configured display identities through SQL display aliases', () => {

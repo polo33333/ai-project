@@ -308,7 +308,7 @@ ${strictSelectedKnowledge
           name: priorWorkflow.name, dbSourceId: priorWorkflow.dbSourceId, updatedAt: priorWorkflow.updatedAt,
           datasets: (priorWorkflow.datasets || []).map(item => ({ field: item.field, rowCount: item.rowCount, columns: item.columns })) } });
       const principal = require('../governance/context').principal();
-      if (principal && principal.channel !== 'embed') {
+      if (principal && !['embed', 'integration'].includes(principal.channel)) {
         const preferences = require('../memory/durable_memory').memory.list({ limit: 16, approvedOnly: true }).items;
         let preferenceChars = 0;
         const maxPreferenceChars = Math.min(8000, Math.max(1, Number(process.env.MEMORY_DURABLE_CONTEXT_CHARS) || 2400));
@@ -382,6 +382,7 @@ ${strictSelectedKnowledge
           governedController: true,
           lockProvider: true,
           permissions: options.permissions || [], session: options.session, dbSourceId: selectedDb?.id || null,
+          pageContext: require('../agent/harness/page_context').normalize(options.pageContext),
           selectedTables: contextSelection.selectedTables || [],
           joinPlan: contextSelection.joinPlan || null,
           requestPlan,
@@ -493,7 +494,7 @@ ${strictSelectedKnowledge
 
     const links = require('./link_policy').restrictLinks(cleanReplyText, [question,
       () => contextSelection?.webSearch?.sources, () => contextSelection?.citationEvidence,
-      () => toolCallsLog.map(call => call.result), () => aiPersonaService.getPersona().systemPromptExtra]);
+      () => toolCallsLog.map(call => call.result), () => aiPersonaService.effectivePersona().systemPromptExtra]);
     cleanReplyText = links.text;
     if (links.blocked.length && trace) trace.unverifiedLinks = links.blocked.length;
 

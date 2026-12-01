@@ -49,6 +49,15 @@
     <div id="embed-configs-pagination" class="pagination-wrapper"></div>
   </section>
 
+  <section class="api-embed-admin-section integration-admin-section">
+    <div class="api-section-heading">
+      <div><span class="api-section-icon violet"><i class="fa-solid fa-diagram-project"></i></span><div><h3>Tích hợp hệ thống (OAuth 2.0)</h3><p>Hệ thống khác (RFTPMS, bên thứ 3) đăng nhập người dùng của họ và đổi thẻ ký số lấy thẻ truy cập. Khác với Embed Chat công khai.</p></div></div>
+      <div class="embed-section-actions"><span class="api-key-count"><strong id="integration-client-count">0</strong> client</span><button class="btn-primary" onclick="openIntegrationClientModal()"><i class="fa-solid fa-plus"></i> Thêm client</button></div>
+    </div>
+    <div id="integration-status" class="integration-status"></div>
+    <div id="integration-client-list" class="embed-config-list"><div class="embed-config-empty">Chưa có client tích hợp.</div></div>
+  </section>
+
   <section class="api-integration-section">
     <div class="api-section-heading api-integration-heading">
       <div><span class="api-section-icon violet"><i class="fa-solid fa-plug"></i></span><div><h3>Chọn cách tích hợp</h3><p>Sử dụng REST API cho ứng dụng hoặc Embed Chat cho website.</p></div></div>
@@ -121,6 +130,55 @@
       </div>
       <div class="api-key-modal-actions"><button type="button" class="btn-secondary-sm" onclick="closeEmbedConfigModal()">Hủy</button><button type="submit" class="btn-primary"><i class="fa-solid fa-floppy-disk"></i> Lưu cấu hình</button></div>
     </form>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="integration-client-modal">
+  <div class="copilot-modal-dialog embed-config-modal-dialog integration-client-dialog">
+    <div class="copilot-modal-header">
+      <div class="copilot-modal-title"><span class="modal-title-icon"><i class="fa-solid fa-diagram-project"></i></span><span id="integration-client-modal-title">Thêm client tích hợp</span></div>
+      <button class="modal-close-btn" onclick="closeModal('integration-client-modal')" title="Đóng"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <form id="integration-client-form" onsubmit="saveIntegrationClient(event)">
+      <input type="hidden" id="integration-client-id">
+      <div class="embed-config-modal-body">
+        <label class="form-label">Metadata client (JSON theo RFC 7591)
+          <textarea id="integration-client-json" class="form-control integration-json" rows="18" spellcheck="false" required></textarea>
+          <small>Dán tệp metadata bên tích hợp gửi. Bắt buộc: <code>client_id</code>, <code>client_name</code>, <code>scope</code>, <code>jwks</code> (khóa công khai) hoặc <code>jwks_uri</code>, <code>kh_allowed_origins</code>. Tùy chọn: <code>kh_environment</code> (production/development), <code>kh_role</code> (vai trò đọc dữ liệu), <code>kh_action_manifest</code> (thao tác; mỗi thao tác có thể khai <code>label</code> — nhãn nút cố định tối đa 32 ký tự như "Xem bản đồ", AI không đặt lại tên nút),<code>kh_limits</code> (hạn mức, 0 = không giới hạn), <code>kh_persona</code> (tên, vai trò, giọng điệu và hướng dẫn riêng của trợ lý cho người dùng hệ thống này: <code>{"name","role","tone","instructions"}</code>; không khai thì dùng persona chung), <code>kh_data_scope_mapping</code>, <code>kh_entitlement_tables</code>, <code>kh_hidden_columns</code> (phạm vi dữ liệu, xem docs/integration/INTEGRATION_GUIDE.md). <strong>Skill không nằm ở đây</strong>: sửa và nhập ở nút <i class="fa-solid fa-wand-magic-sparkles"></i>. Khi sửa client, <code>kh_role</code>, <code>kh_limits</code> và skill <strong>giữ nguyên nếu nội dung dán vào không có</strong> — dán lại bản metadata mới của bên tích hợp không làm mất các cài đặt này.</small>
+        </label>
+        <div class="integration-modal-tools"><button type="button" class="btn-secondary-sm" onclick="fillIntegrationTemplate()"><i class="fa-regular fa-file-lines"></i> Điền mẫu</button><label class="btn-secondary-sm integration-file-label"><i class="fa-solid fa-file-import"></i> Mở tệp JSON<input type="file" accept=".json,application/json" hidden onchange="loadIntegrationFile(this)"></label></div>
+      </div>
+      <div class="api-key-modal-actions"><button type="button" class="btn-secondary-sm" onclick="closeModal('integration-client-modal')">Hủy</button><button type="submit" class="btn-primary"><i class="fa-solid fa-floppy-disk"></i> Lưu client</button></div>
+    </form>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="integration-skills-modal">
+  <div class="copilot-modal-dialog embed-config-modal-dialog integration-client-dialog">
+    <div class="copilot-modal-header">
+      <div class="copilot-modal-title"><span class="modal-title-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></span><span id="integration-skills-title">Skill của trợ lý</span></div>
+      <button class="modal-close-btn" onclick="closeModal('integration-skills-modal')" title="Đóng"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <form id="integration-skills-form" onsubmit="saveIntegrationSkills(event)">
+      <input type="hidden" id="integration-skills-client">
+      <div class="embed-config-modal-body">
+        <p class="integration-skills-help">Hướng dẫn ngắn giúp trợ lý hiểu cách nói và thao tác của hệ thống này, sửa không cần đổi code, có hiệu lực ngay. Skill chỉ nạp khi khớp điều kiện (luôn dùng, trang đang mở bắt đầu bằng đường dẫn, hoặc câu hỏi có từ khóa — không phân biệt hoa thường, dấu). <strong>Câu trả lời</strong>: đưa vào lời nhắc trả lời; <strong>Chọn nút</strong>: đưa vào bước chọn nút thao tác. Skill không cấp quyền và không đổi phạm vi dữ liệu.</p>
+        <div id="integration-skills-list" class="integration-skills-list"></div>
+        <datalist id="integration-skill-actions"></datalist>
+        <div class="integration-modal-tools"><button type="button" class="btn-secondary-sm" onclick="addIntegrationSkill()"><i class="fa-solid fa-plus"></i> Thêm skill</button><label class="btn-secondary-sm integration-file-label" title="Danh sách skill hoặc { &quot;kh_skills&quot;: [...] }, ví dụ skill mặc định bên tích hợp xuất ra. Skill trùng mã thay skill đang có."><i class="fa-solid fa-file-import"></i> Nhập từ tệp JSON<input type="file" accept=".json,application/json" hidden onchange="importIntegrationSkills(this)"></label></div>
+      </div>
+      <div class="api-key-modal-actions"><button type="button" class="btn-secondary-sm" onclick="closeModal('integration-skills-modal')">Hủy</button><button type="submit" class="btn-primary"><i class="fa-solid fa-floppy-disk"></i> Lưu skill</button></div>
+    </form>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="integration-events-modal">
+  <div class="copilot-modal-dialog embed-config-modal-dialog integration-client-dialog">
+    <div class="copilot-modal-header">
+      <div class="copilot-modal-title"><span class="modal-title-icon"><i class="fa-solid fa-hand-pointer"></i></span><span id="integration-events-title">Lượt bấm thao tác</span></div>
+      <button class="modal-close-btn" onclick="closeModal('integration-events-modal')" title="Đóng"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div class="embed-config-modal-body"><div id="integration-events-body" class="integration-events"></div></div>
   </div>
 </div>
 

@@ -478,6 +478,11 @@ class SqlConnector {
       catch (error) { return reject(error); }
       try { sqlString = require('../governance/sql_policy').check(sqlString, require('../governance/context').current()?.resources.get(`sql:${liveSource.id}`)?.resource || liveSource); }
       catch (error) { return reject(error); }
+      // Row scope of an integration user (kh_data_scope): the statement only sees that user's rows.
+      try {
+        const governance = require('../governance/context');
+        sqlString = require('../integrations/data_scope').enforce(sqlString, governance.current() ? governance.principal() : null);
+      } catch (error) { return reject(error); }
 
       // Parse connection config from liveSource.host (e.g. "103.226.248.147:1433")
       try {

@@ -1,0 +1,29 @@
+{
+  "source": "RFTPMS (db-src-1785684548078). Oracles from read-only hand SQL on 26/11/2026; cases without \"must\" are reviewed by hand.",
+  "cases": [
+    { "id": "rf-bts-active", "group": "aggregate", "turns": ["Có bao nhiêu trạm BTS đang hoạt động?"], "must": [{ "num": 22520 }] },
+    { "id": "rf-bts-top-org", "group": "aggregate", "turns": ["Doanh nghiệp nào có nhiều trạm BTS nhất?"], "must": ["Viettel", { "num": 9444 }] },
+    { "id": "rf-bts-tech", "group": "aggregate", "turns": ["Số trạm BTS theo từng công nghệ"], "must": [{ "num": 22466 }, { "num": 12639 }, { "num": 4949 }] },
+    { "id": "rf-bts-list", "group": "list", "turns": ["Liệt kê 5 trạm BTS của MobiFone kèm địa chỉ"] },
+    { "id": "rf-ant-type", "group": "aggregate", "turns": ["Thống kê số cột ăng-ten theo loại cột"], "must": [{ "num": 8719 }, { "num": 5953 }, { "num": 2113 }] },
+    { "id": "rf-ant-tall", "group": "aggregate", "turns": ["Có bao nhiêu cột anten cao trên 40 mét?"], "must": [{ "num": 1586 }] },
+    { "id": "rf-ant-top-org", "group": "aggregate", "turns": ["Doanh nghiệp nào sở hữu nhiều cột ăng-ten nhất?"], "must": ["Viettel", { "num": 9444 }] },
+    { "id": "rf-org-attr", "group": "attribute", "turns": ["Mã số thuế và người đại diện của Viettel Thành phố Hồ Chí Minh"] },
+    { "id": "rf-org-groups", "group": "aggregate", "turns": ["Số doanh nghiệp theo từng lĩnh vực"], "must": [{ "num": 1206 }, { "num": 1894 }, { "num": 66 }] },
+    { "id": "rf-cable-count", "group": "aggregate", "turns": ["Có bao nhiêu tuyến hạ tầng ngầm?"], "must": [{ "num": 217 }] },
+    { "id": "rf-cable-share", "group": "list", "turns": ["Những đơn vị nào dùng chung tuyến cáp ngầm và bao nhiêu sợi cáp?"] },
+    { "id": "rf-radio-soon", "group": "list", "turns": ["Giấy phép đài tàu nào sắp hết hạn trong 30 ngày tới?"] },
+    { "id": "rf-radio-detail", "group": "list", "turns": ["Thiết bị và công suất của các đài tàu"] },
+    { "id": "rf-rf-2025", "group": "aggregate", "turns": ["Có bao nhiêu giấy phép mạng nội bộ cấp trong năm 2025?"], "must": [{ "re": "(^|\\D)0(\\D|$)|không có" }] },
+    { "id": "rf-rf-qty", "group": "aggregate", "turns": ["Tổng số thiết bị trong các mạng nội bộ là bao nhiêu?"], "must": [{ "num": 18110 }] },
+    { "id": "rf-ar-list", "group": "list", "turns": ["Danh sách giấy phép vô tuyến điện nghiệp dư và hô hiệu"], "must": ["2430/GP-SKHCN-BCVT", "XV2W"] },
+    { "id": "rf-telecom-valid", "group": "aggregate", "turns": ["Có bao nhiêu giấy phép viễn thông còn hiệu lực?"], "must": [{ "num": 23 }] },
+    { "id": "rf-tl-type", "group": "list", "turns": ["Loại hình cấp phép của từng giấy phép viễn thông"] },
+    { "id": "rf-tc-count", "group": "aggregate", "turns": ["Có bao nhiêu giấy chứng nhận viễn thông?"], "must": [{ "num": 26 }] },
+    { "id": "rf-tn-count", "group": "aggregate", "turns": ["Có bao nhiêu văn bản thông báo cung cấp dịch vụ viễn thông?"], "must": [{ "num": 19 }] },
+    { "id": "rf-postal-package", "group": "aggregate", "turns": ["Có bao nhiêu giấy phép bưu chính có dịch vụ bưu kiện?"], "must": [{ "num": 34 }] },
+    { "id": "rf-office-ward", "group": "aggregate", "turns": ["Phường nào có nhiều điểm giao dịch bưu chính nhất?"], "must": ["Bình Dương", { "num": 14 }] },
+    { "id": "rf-wifi-count", "group": "aggregate", "turns": ["Có bao nhiêu điểm wifi công cộng?"], "must": [{ "num": 427 }] },
+    { "id": "rf-wifi-ward", "group": "aggregate", "turns": ["Phường nào có nhiều điểm wifi công cộng nhất?"], "must": ["Phú Nhuận", { "num": 30 }] }
+  ]
+}

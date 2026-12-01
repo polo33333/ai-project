@@ -621,7 +621,8 @@
     const usageRequest = accountRequest.then(account => account.account?.role === 'admin' ? api('/api/workflow-plugins/usage').catch(() => ({ usage: {} })) : { usage: {} });
     const [account, catalog, runs, packages, usage] = await Promise.all([accountRequest, api('/api/question-templates'), api('/api/automation-runs?summary=1'), packagesRequest, usageRequest]);
     state.admin = account.account?.role === 'admin'; state.templates = catalog.templates; state.runs = runs.runs; state.settings = catalog.settings;
-    state.packages = packages.packages; state.usage = usage.usage || {};
+    // The server lists packages by last update; keep cards in creation order so a card does not jump to the top after it is switched on or off.
+    state.packages = [...packages.packages].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(a.id).localeCompare(String(b.id))); state.usage = usage.usage || {};
     render();
     if(message) message.replaceChildren();
     } catch(failure) { packagesContainer?.replaceChildren(...previousPackageNodes); notify(failure.message,true); throw failure; }

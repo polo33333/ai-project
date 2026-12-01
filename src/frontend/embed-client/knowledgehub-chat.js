@@ -4,14 +4,25 @@
   window.KnowledgeHubEmbedLoaded = true;
 
   const script = document.currentScript;
-  const embedId = script?.dataset.embedId || '';
+  // Integration mode (loaded by the SDK /sdk/v1/knowledgehub.js): the host system signs a user assertion,
+  // the widget exchanges it for an OAuth 2.0 access token and calls /api/v1/integrations/* with it.
+  const integration = script?.dataset.integration === '1' && window.KnowledgeHubIntegration
+    && typeof window.KnowledgeHubIntegration.getAssertion === 'function' ? window.KnowledgeHubIntegration : null;
+  const embedId = integration ? String(integration.clientId || '') : (script?.dataset.embedId || '');
+  const INTEGRATION_ERROR = 'Đã có lỗi xảy ra, vui lòng thử lại.';
+  const UNREACHABLE_ERROR = 'Không kết nối được máy chủ trợ lý. Vui lòng thử lại sau ít phút.';
+  // The assistant server is down or a gateway in front of it answers instead: the fetch fails,
+  // a helper script does not load, or the reply is 502/503/504.
+  const unreachableError = message => Object.assign(new Error(message), { unreachable: true });
+  const httpError = (message, status) => Object.assign(new Error(message), { status, unreachable: status >= 502 && status <= 504 });
+  const isUnreachable = error => error?.unreachable === true || (error instanceof TypeError && /fetch|network|load failed/i.test(error.message));
   const apiBase = (script?.dataset.apiBase || new URL(script.src).origin).replace(/\/$/, '');
   let attachmentsApiPromise;
   const attachmentsApi=()=>{
     if(window.ChatAttachments)return Promise.resolve(window.ChatAttachments);
     if(!attachmentsApiPromise)attachmentsApiPromise=new Promise((resolve,reject)=>{
       const helper=document.createElement('script');helper.src=apiBase+'/embed/chat-attachments.js?v=20261106-sheet-tools';
-      helper.onload=()=>resolve(window.ChatAttachments);helper.onerror=()=>{attachmentsApiPromise=null;reject(new Error('Không tải được chức năng đính kèm.'));};document.head.appendChild(helper);
+      helper.onload=()=>resolve(window.ChatAttachments);helper.onerror=()=>{attachmentsApiPromise=null;reject(unreachableError('Không tải được chức năng đính kèm.'));};document.head.appendChild(helper);
     });
     return attachmentsApiPromise;
   };
@@ -24,8 +35,98 @@
   let streamApiPromise;
   function streamApi(){
     if(window.ChatStream)return Promise.resolve(window.ChatStream);
-    if(!streamApiPromise)streamApiPromise=new Promise((resolve,reject)=>{const helper=document.createElement('script');helper.src=apiBase+'/embed/chat-stream.js?v=20261021-workflow-submit';helper.onload=()=>resolve(window.ChatStream);helper.onerror=()=>{streamApiPromise=null;reject(new Error('Không tải được trình đọc phản hồi.'));};document.head.appendChild(helper);});
+    if(!streamApiPromise)streamApiPromise=new Promise((resolve,reject)=>{const helper=document.createElement('script');helper.src=apiBase+'/embed/chat-stream.js?v=20261021-workflow-submit';helper.onload=()=>resolve(window.ChatStream);helper.onerror=()=>{streamApiPromise=null;reject(unreachableError('Không tải được trình đọc phản hồi.'));};document.head.appendChild(helper);});
     return streamApiPromise;
+  }
+  // ---- Integration transport (RFC 7523 assertion → RFC 6749 token → RFC 6750 Bearer) ----
+  let integrationToken = null, integrationTokenExpiry = 0, integrationTokenEndpoint = null, integrationSubject = null;
+  const hex = bytes => Array.from(crypto.getRandomValues(new Uint8Array(bytes)), value => value.toString(16).padStart(2, '0')).join('');
+  async function discoverTokenEndpoint() {
+    if (!integrationTokenEndpoint) integrationTokenEndpoint = fetch(apiBase + '/.well-known/oauth-authorization-server/integrations')
+      .then(response => response.ok ? response.json() : Promise.reject(httpError('Không đọc được cấu hình máy chủ trợ lý.', response.status)))
+      .then(metadata => metadata.token_endpoint)
+      .catch(error => { integrationTokenEndpoint = null; throw error; });
+    return integrationTokenEndpoint;
+  }
+  async function integrationAccessToken(force = false) {
+    if (!force && integrationToken && Date.now() < integrationTokenExpiry - 60000) return integrationToken;
+    const assertion = await integration.getAssertion();
+    if (!assertion) throw new Error('Không lấy được phiên đăng nhập để dùng trợ lý.');
+    const form = new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion });
+    if (integration.scope) form.set('scope', integration.scope);
+    const response = await fetch(await discoverTokenEndpoint(), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.access_token) throw httpError(data.error_description || 'Không cấp được phiên trợ lý.', response.status);
+    // The subject only detects an account change for the local UI; the server verifies the token.
+    let subject = null;
+    try { subject = JSON.parse(atob(data.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub; } catch (_) {}
+    if (integrationSubject !== null && subject !== integrationSubject) resetConversation();
+    integrationSubject = subject;
+    integrationToken = data.access_token;
+    integrationTokenExpiry = Date.now() + Number(data.expires_in || 0) * 1000;
+    return integrationToken;
+  }
+  async function integrationFetch(path, body, { signal, keepalive = false, contentType = 'application/json' } = {}, retried = false) {
+    const token = await integrationAccessToken();
+    const response = await fetch(`${apiBase}/api/v1/integrations/${path}`, { method: 'POST', signal, keepalive,
+      headers: { 'Content-Type': contentType, Authorization: 'Bearer ' + token, traceparent: `00-${hex(16)}-${hex(8)}-01` }, body: JSON.stringify(body) });
+    if (response.status === 401 && !retried) { integrationToken = null; return integrationFetch(path, body, { signal, keepalive, contentType }, true); }
+    return response;
+  }
+  // The host page the user is on ({ page: { title, path }, actions: [...] }), asked at each question.
+  function integrationContext() {
+    if (typeof integration?.getContext !== 'function') return undefined;
+    const value = integration.getContext();
+    return value && typeof value === 'object' ? value : undefined;
+  }
+  // Buttons proposed by the AI run only when the user presses them; the host checks permissions itself.
+  // Exception: on a fresh answer, the first action the host's autoAction() accepts (for example a
+  // filter on the page already open) runs once by itself. Restored answers never run again.
+  function renderHostActions(node, actions, auditId, { autoRun = false } = {}) {
+    if (!integration || typeof integration.onAction !== 'function' || !Array.isArray(actions) || !actions.length) return;
+    const bar = document.createElement('div');
+    bar.className = 'kh-host-actions';
+    let autoButton = null;
+    const openIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>';
+    const doneIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+    for (const action of actions) {
+      const label = String(action.label || action.id);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'kh-host-action';
+      button.title = label;
+      button.innerHTML = `<span class="kh-host-action-label"></span><span class="kh-host-action-icon">${openIcon}</span>`;
+      button.firstChild.textContent = label;
+      if (autoRun && !autoButton && typeof integration.autoAction === 'function'
+        && integration.autoAction({ id: action.id, params: action.params })) autoButton = button;
+      button.onclick = async () => {
+        button.disabled = true;
+        let status = 'failed';
+        try {
+          const result = await integration.onAction({ id: action.id, params: action.params, auditId });
+          status = ['ok', 'forbidden', 'invalid', 'failed', 'cancelled'].includes(result?.status) ? result.status : 'ok';
+          // Still on this page (the host applied it in place): mark it done; pressing again re-applies.
+          if (status === 'ok' && button.isConnected) {
+            button.classList.add('is-applied');
+            button.lastChild.innerHTML = doneIcon;
+            button.title = `${label} — đã áp dụng, bấm để áp dụng lại`;
+          }
+          if (status === 'forbidden') append('Bạn không có quyền mở mục này.', 'ai', 'kh-embed-error');
+          else if (status === 'invalid' || status === 'failed') append(INTEGRATION_ERROR, 'ai', 'kh-embed-error');
+        } catch (_) {
+          append(INTEGRATION_ERROR, 'ai', 'kh-embed-error');
+        } finally {
+          button.disabled = false;
+          // CloudEvents 1.0; keepalive lets it finish when the host navigates away.
+          integrationFetch('events', { specversion: '1.0', id: hex(16), source: location.origin, type: 'kh.action.executed', subject: auditId,
+            datacontenttype: 'application/json', data: { action: action.id, params: action.params, status } }, { keepalive: true, contentType: 'application/cloudevents+json' }).catch(() => {});
+        }
+      };
+      bar.appendChild(button);
+    }
+    node.appendChild(bar);
+    // After the caller has stored the turn, so a page change by the host keeps the conversation.
+    if (autoButton) setTimeout(() => { if (autoButton.isConnected) autoButton.click(); }, 0);
   }
   let lastIdentityKey;
   async function identityToken() {
@@ -57,7 +158,7 @@
   window.KnowledgeHubEmbedInitialized = true;
   try { const saved=restoreSession ? JSON.parse(sessionStorage.getItem(workflowStorageKey)||'null') : null; if(saved) {sessionId=saved.sessionId;workflowToken=saved.token;workflowRuns=saved.runs||[];} } catch (_) {}
   async function sendPresence() {
-    if (document.visibilityState === 'hidden') return;
+    if (integration || document.visibilityState === 'hidden') return;
     try {
       const token = await identityToken();
       const response = await fetch(apiBase + '/api/embed/chat', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({embedId,sessionId,preview:isPreview,presence:true,identityToken:token})});
@@ -321,7 +422,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
 
   const style = document.createElement('style');
   style.textContent = `
-    .kh-embed-root{--kh-primary:${primary};position:fixed;${position}:22px;bottom:22px;z-index:2147483000;width:58px;height:58px;font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172033;text-align:left}
+    .kh-embed-root{--kh-primary:${primary};position:fixed;${position}:22px;bottom:var(--kh-launcher-bottom,22px);z-index:2147483000;width:58px;height:58px;font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172033;text-align:left}
     .kh-embed-root *{box-sizing:border-box}.kh-embed-root svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
     .kh-embed-toggle{position:relative;display:grid;place-items:center;width:58px;height:58px;padding:0;border:0;border-radius:50%;color:#fff;background:linear-gradient(145deg,var(--kh-primary),#7c3aed);box-shadow:0 12px 30px rgba(79,70,229,.38),inset 0 1px rgba(255,255,255,.22);cursor:pointer;transition:transform .2s ease,box-shadow .2s ease}
     .kh-embed-toggle:hover{transform:translateY(-2px) scale(1.03);box-shadow:0 16px 36px rgba(79,70,229,.44)}.kh-embed-toggle .kh-icon-close{display:none}.kh-embed-root.open .kh-embed-toggle .kh-icon-chat{display:none}.kh-embed-root.open .kh-embed-toggle .kh-icon-close{display:block}
@@ -330,7 +431,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     .kh-embed-root:not(.open) .kh-embed-toggle[data-state="busy"] .kh-toggle-status{display:block;background:#6366f1;border-color:#ddd6fe;border-top-color:#fff;animation:kh-toggle-spin .8s linear infinite}
     @keyframes kh-toggle-spin{to{transform:rotate(360deg)}}
     @media(prefers-reduced-motion:reduce){.kh-toggle-status{animation:none!important}}
-    .kh-embed-panel{position:absolute;${position}:0;bottom:72px;display:flex;flex-direction:column;width:min(450px,calc(100vw - 32px));height:min(715px,calc(100vh - 105px));overflow:hidden;border:1px solid rgba(148,163,184,.5);border-radius:18px;background:#fff;box-shadow:0 22px 56px rgba(15,23,42,.2),0 3px 10px rgba(15,23,42,.06);opacity:0;visibility:hidden;transform:translateY(14px) scale(.97);transform-origin:bottom ${position};pointer-events:none;transition:opacity .2s ease,transform .2s ease,visibility .2s}
+    .kh-embed-panel{position:absolute;${position}:0;bottom:72px;display:flex;flex-direction:column;width:min(450px,calc(100vw - 32px));height:min(715px,calc(100vh - var(--kh-launcher-bottom,22px) - 83px));overflow:hidden;border:1px solid rgba(148,163,184,.5);border-radius:18px;background:#fff;box-shadow:0 22px 56px rgba(15,23,42,.2),0 3px 10px rgba(15,23,42,.06);opacity:0;visibility:hidden;transform:translateY(14px) scale(.97);transform-origin:bottom ${position};pointer-events:none;transition:opacity .2s ease,transform .2s ease,visibility .2s}
     .kh-embed-root.open .kh-embed-panel{opacity:1;visibility:visible;transform:translateY(0) scale(1);pointer-events:auto}
     .kh-embed-root.expanded .kh-embed-panel{position:fixed;left:50vw;right:auto;top:50vh;bottom:auto;width:min(760px,calc(100vw - 32px));height:min(770px,90vh);height:min(770px,90dvh);max-height:calc(100dvh - 32px);transform:translate(-50%,-50%);transform-origin:center}
     .kh-embed-root.expanded .kh-embed-head{cursor:grab;touch-action:none;user-select:none}
@@ -360,6 +461,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     .kh-embed-table-wrap{width:100%;margin-top:9px;overflow-x:auto;border:1px solid #dbe3ef;border-radius:10px;background:#fff}.kh-embed-table-wrap table{width:100%;border-collapse:collapse;font-size:11px;line-height:1.4}.kh-embed-table-wrap th,.kh-embed-table-wrap td{padding:8px 9px;border-right:1px solid #e8edf4;border-bottom:1px solid #e8edf4;white-space:nowrap;text-align:left;vertical-align:top}.kh-embed-table-wrap th{color:#334155;background:#f5f7fb;font-weight:750}.kh-embed-table-wrap tr:last-child td{border-bottom:0}.kh-embed-table-wrap th:last-child,.kh-embed-table-wrap td:last-child{border-right:0}.kh-embed-table-wrap tbody tr:nth-child(even){background:#fafbfe}
     .kh-embed-heading{margin:12px 0 5px;font-weight:750;line-height:1.35}.kh-embed-heading:first-child{margin-top:0}.kh-embed-h1{font-size:1.25em}.kh-embed-h2{font-size:1.15em}.kh-embed-h3{font-size:1.08em}.kh-embed-list{margin:6px 0;padding-left:20px}.kh-embed-list li{margin-bottom:3px}.kh-embed-list li.kh-embed-subitem{margin-left:18px;list-style-type:circle}.kh-embed-quote{margin:8px 0;padding:6px 10px;border-left:3px solid #cbd5e1;color:#475569}.kh-embed-rule{margin:10px 0;border:0;border-top:1px solid #e2e8f0}
     .kh-embed-table-wrap{max-width:100%;min-width:0}.kh-embed-table-wrap table.kh-embed-markdown-table{width:max(100%,var(--chat-table-width,520px));table-layout:fixed}.kh-embed-table-wrap .kh-embed-markdown-table td{white-space:normal;overflow-wrap:anywhere}
+    .kh-embed-pager{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0;font-size:12px;color:#475569}.kh-embed-pager span{flex:1;text-align:center}.kh-embed-pager button{min-width:34px;height:28px;padding:0 10px;border:1px solid #dbe3ef;border-radius:8px;background:#fff;color:#334155;font:inherit;cursor:pointer}.kh-embed-pager button:hover:not(:disabled){border-color:#a5b4fc;color:#4338ca}.kh-embed-pager button:disabled{opacity:.45;cursor:default}.kh-embed-pager button:focus-visible{outline:2px solid #818cf8;outline-offset:1px}.kh-embed-root.dark .kh-embed-pager{color:#c4d0e2}.kh-embed-root.dark .kh-embed-pager button{border-color:#3a4961;background:#172235;color:#e2e8f0}
     .kh-embed-message.kh-embed-thinking{display:flex;align-items:center;gap:12px;color:#64748b;width:320px;max-width:100%;min-width:0;box-sizing:border-box;overflow:hidden}
     .kh-thinking-copy{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0;flex:1;overflow:hidden}.kh-thinking-copy strong{font-size:12px;color:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kh-thinking-copy span{display:block;font-size:11px;line-height:1.5;height:1.5em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kh-thinking-elapsed{flex:0 0 5ch;text-align:right;font-size:10px;white-space:nowrap;font-variant-numeric:tabular-nums}
     .kh-thinking-orb{display:block;width:22px;height:22px;flex:0 0 22px}
@@ -382,7 +484,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     .kh-embed-root.dark .kh-embed-message.user{background:#315b92;border:1px solid #527bb0;color:#fff;box-shadow:none}
     .kh-embed-messages{background:#fff}.kh-embed-message.ai{color:#172b46}
     .kh-embed-root.dark .kh-embed-messages{background:#111827}.kh-embed-root.dark .kh-embed-message.ai{color:#e6edf7}
-    @media(max-width:520px){.kh-embed-root{${position}:12px;bottom:12px}.kh-embed-panel{width:calc(100vw - 24px);height:calc(100vh - 94px);border-radius:15px}.kh-embed-head{padding:13px 14px}.kh-embed-messages{padding:15px 13px}}
+    @media(max-width:520px){.kh-embed-root{${position}:12px;bottom:var(--kh-launcher-bottom,12px)}.kh-embed-panel{width:calc(100vw - 24px);height:calc(100vh - var(--kh-launcher-bottom,12px) - 82px);border-radius:15px}.kh-embed-head{padding:13px 14px}.kh-embed-messages{padding:15px 13px}}
   `;
   style.textContent += `
     .kh-embed-root :is(button,a,input,select,textarea,summary):focus-visible{outline:2px solid var(--kh-primary);outline-offset:3px}
@@ -441,6 +543,32 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
   const filePreview=document.createElement('div');filePreview.className='kh-embed-files';filePreview.setAttribute('aria-live','polite');
   root.querySelector('.kh-embed-form').prepend(attachButton,filePicker);
   root.querySelector('.kh-embed-footer').prepend(filePreview);
+  // Integration mode: no attachments, and no link to the /chat page (it has no host identity).
+  if (integration) { attachButton.remove(); filePicker.remove(); root.querySelector('.kh-embed-newtab')?.remove(); }
+  // The greeting's first line sits level with its 26px avatar.
+  style.textContent+='\n.kh-embed-welcome{align-items:flex-start}.kh-embed-welcome>.kh-embed-message.ai{padding-top:1px;padding-bottom:4px;margin-bottom:0}.kh-embed-root .kh-embed-message.ai.kh-embed-error{padding:9px 12px;border:1px solid;border-radius:10px;line-height:1.6}';
+  // Optional panel size from the page (data-width / data-height, px); phones keep the full-width layout.
+  const panelWidth = Number(script?.dataset.width), panelHeight = Number(script?.dataset.height);
+  if (panelWidth >= 320 && panelWidth <= 720 || panelHeight >= 420 && panelHeight <= 900) {
+    const width = panelWidth >= 320 && panelWidth <= 720 ? `width:min(${panelWidth}px,calc(100vw - 32px));` : '';
+    const height = panelHeight >= 420 && panelHeight <= 900 ? `height:min(${panelHeight}px,calc(100vh - var(--kh-launcher-bottom,22px) - 83px));` : '';
+    style.textContent += `\n@media(min-width:521px){.kh-embed-root:not(.expanded):not(.page-mode) .kh-embed-panel{${width}${height}}}`;
+  }
+  // Host action buttons: compact chips (label + arrow), long labels end with "…" and show in full on hover.
+  style.textContent+='\n.kh-host-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;max-width:100%}'
+    +'.kh-host-action{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:30px;padding:5px 9px 5px 12px;border:1px solid color-mix(in srgb,var(--kh-primary) 28%,transparent);border-radius:999px;background:color-mix(in srgb,var(--kh-primary) 7%,#fff);color:var(--kh-primary);font:600 12px/1.2 Inter,system-ui,sans-serif;cursor:pointer;transition:background .15s,border-color .15s,color .15s}'
+    +'.kh-host-action-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+    +'.kh-host-action-icon{display:inline-flex;flex:0 0 auto;width:18px;height:18px;align-items:center;justify-content:center;border-radius:50%;background:color-mix(in srgb,var(--kh-primary) 14%,transparent)}'
+    +'.kh-host-action-icon svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}'
+    // Hover only deepens the tint: the label and icon keep their colour and stay readable.
+    +'.kh-host-action:hover{background:color-mix(in srgb,var(--kh-primary) 14%,#fff);border-color:var(--kh-primary)}.kh-host-action:hover .kh-host-action-icon{background:color-mix(in srgb,var(--kh-primary) 24%,transparent)}'
+    +'.kh-host-action.is-applied{color:#047857;border-color:#a7f3d0;background:#ecfdf5}.kh-host-action.is-applied .kh-host-action-icon{background:#d1fae5}'
+    +'.kh-host-action.is-applied:hover{border-color:#34d399;background:#d1fae5}.kh-host-action.is-applied:hover .kh-host-action-icon{background:#a7f3d0}'
+    +'.kh-host-action:disabled{opacity:.55;cursor:wait}.kh-host-action:focus-visible{outline:2px solid var(--kh-primary);outline-offset:2px}'
+    +'.kh-embed-root.dark .kh-host-action{color:#d4ccff;border-color:#4b4690;background:#211f3d}.kh-embed-root.dark .kh-host-action-icon{background:#332f63}'
+    +'.kh-embed-root.dark .kh-host-action.is-applied{color:#86efac;border-color:#1f5e44;background:#13291f}.kh-embed-root.dark .kh-host-action.is-applied .kh-host-action-icon{background:#1d3d2d}'
+    +'.kh-embed-root.dark .kh-host-action:hover{border-color:#7c6ff0;background:#2b2850}.kh-embed-root.dark .kh-host-action.is-applied:hover{border-color:#2f8a63;background:#183626}'
+    +'@media(pointer:coarse){.kh-host-action{min-height:40px}}';
   style.textContent+='\n.kh-embed-attach{flex:0 0 30px;width:30px;border:0;background:transparent;color:var(--kh-primary);cursor:pointer;display:grid;place-items:center}.kh-embed-files{display:flex;flex-wrap:wrap;gap:8px;max-height:210px;overflow:auto;padding-bottom:8px}.kh-embed-files:empty{display:none}';
   function renderFilePreview(){if(!window.ChatAttachments){filePreview.replaceChildren();return;}window.ChatAttachments.render(filePreview,pendingAttachments,{onRemove:index=>{if(activeRequest||input.disabled)return;pendingAttachments.splice(index,1);renderFilePreview();}});}
   attachButton.onclick=async()=>{if(activeRequest||input.disabled)return;try{const helper=await attachmentsApi();filePicker.accept=helper.accept;filePicker.click();}catch(error){append(escapeHtml(error.message),'ai','kh-embed-error');}};
@@ -465,7 +593,8 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     toggleButton.setAttribute('aria-label', label);
     toggleButton.title = label;
   }
-  const append = (content, role, extra = '') => { const node = document.createElement('div'); node.className = `kh-embed-message ${role} ${extra}`; node.innerHTML = content; messages.appendChild(node); if(role!=='ai')followMessages=true; messageResizeObserver.observe(node); if(followMessages)messages.scrollTo({top:messages.scrollHeight,behavior:'instant'}); return node; };
+  // before: insert at that place (an answer redone in place) instead of at the end, without scrolling to the bottom.
+  const append = (content, role, extra = '', before = null) => { const node = document.createElement('div'); node.className = `kh-embed-message ${role} ${extra}`; node.innerHTML = content; if(before?.isConnected)messages.insertBefore(node,before);else messages.appendChild(node); if(role!=='ai')followMessages=true; messageResizeObserver.observe(node); if(followMessages&&!before?.isConnected)messages.scrollTo({top:messages.scrollHeight,behavior:'instant'}); return node; };
   let followMessages = true, scrollScheduled = false;
   messages.addEventListener('scroll',()=>updateToggleStatus(),{passive:true});
   messages.addEventListener('scroll',()=>{if(!scrollScheduled)followMessages=messages.scrollHeight-messages.scrollTop-messages.clientHeight<60;},{passive:true});
@@ -719,6 +848,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     unreadResult = false; updateToggleStatus();
     input.value = ''; input.disabled = false; sendButton.disabled = false;
     pendingAttachments=[];renderFilePreview();
+    forgetIntegrationState();
     renderWelcome(); input.focus();
   };
   renderWelcome();
@@ -744,9 +874,9 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     .kh-embed-frame-loading{display:none}.kh-embed-root.page-mode .kh-embed-frame-loading{position:absolute;inset:64px 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:inherit;color:#64748b;font:500 13px/1.4 system-ui,sans-serif;z-index:1}.kh-embed-frame-loading span{width:28px;height:28px;border:3px solid rgba(99,102,241,.2);border-top-color:var(--kh-color,#4f46e5);border-radius:50%;animation:kh-frame-spin .8s linear infinite}@keyframes kh-frame-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.kh-embed-frame-loading span{animation:none}}
     .kh-embed-newtab{display:none;place-items:center;width:32px;height:32px;border-radius:9px;color:#fff;background:rgba(255,255,255,.1)}.kh-embed-newtab:hover{background:rgba(255,255,255,.2)}.kh-embed-newtab svg{width:17px;height:17px}.kh-embed-root.page-mode .kh-embed-newtab{display:grid}
     .kh-embed-root.page-mode :is(.kh-embed-messages,.kh-embed-footer,.kh-embed-reset,.kh-scroll-activity){display:none!important}
-    .kh-embed-root.page-mode .kh-embed-panel{width:min(440px,calc(100vw - 32px));height:min(680px,calc(100vh - 105px));height:min(680px,calc(100dvh - 105px))}
+    .kh-embed-root.page-mode .kh-embed-panel{width:min(440px,calc(100vw - 32px));height:min(680px,calc(100vh - var(--kh-launcher-bottom,22px) - 83px));height:min(680px,calc(100dvh - var(--kh-launcher-bottom,22px) - 83px))}
     .kh-embed-root.page-mode.expanded .kh-embed-panel{width:min(1240px,calc(100vw - 32px));height:min(880px,calc(100dvh - 32px))}
-    @media(max-width:520px){.kh-embed-root.page-mode .kh-embed-panel{width:calc(100vw - 24px);height:calc(100dvh - 94px)}.kh-embed-root.page-mode.expanded .kh-embed-panel{height:calc(100dvh - 24px)}}
+    @media(max-width:520px){.kh-embed-root.page-mode .kh-embed-panel{width:calc(100vw - 24px);height:calc(100dvh - var(--kh-launcher-bottom,12px) - 82px)}.kh-embed-root.page-mode.expanded .kh-embed-panel{height:calc(100dvh - 24px)}}
   `;
   function mountChatFrame() {
     if (root.querySelector('.kh-embed-frame')) return;
@@ -775,7 +905,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     root.classList.toggle('page-mode', pageMode);
     if (pageMode) mountChatFrame();
   }
-  try { if (sessionStorage.getItem(embedModeKey) === 'page') applyEmbedMode('page'); } catch (_) {}
+  try { if (!integration && sessionStorage.getItem(embedModeKey) === 'page') applyEmbedMode('page'); } catch (_) {}
   // Start loading the chat page as soon as the visitor reaches for the button.
   const preloadChatFrame = () => { if (pageMode) mountChatFrame(); };
   for (const type of ['pointerenter', 'focus', 'touchstart']) toggleButton.addEventListener(type, preloadChatFrame, { passive: true });
@@ -786,8 +916,9 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     updateToggleStatus();
     if (isOpen && pageMode) mountChatFrame();
     else if (isOpen) setTimeout(() => input.focus(), 50);
+    writeIntegrationState({ open: isOpen });
   };
-  root.querySelector('.kh-embed-close').onclick = () => { root.classList.remove('open'); updateToggleStatus(); toggleButton.focus(); };
+  root.querySelector('.kh-embed-close').onclick = () => { root.classList.remove('open'); updateToggleStatus(); toggleButton.focus(); writeIntegrationState({ open: false }); };
   root.querySelector('.kh-embed-reset').onclick = resetConversation;
   const expandButton = root.querySelector('.kh-embed-expand');
   const dragHeader = root.querySelector('.kh-embed-head');
@@ -857,12 +988,18 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     const button = event.target.closest('[data-kh-export]'); if (!button) return;
     event.preventDefault(); button.disabled = true;
     try {
-      const response = await fetch(`${apiBase}/api/embed/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identityToken:await identityToken(), embedId, sessionId, workflowToken, workflowAction: 'export_artifact', filename: button.dataset.khExport, preview: isPreview }) });
-      if (!response.ok) { const error = await response.json(); throw new Error(error.message || 'Không tải được file.'); }
+      // Integration mode: the file is fetched with the access token of the signed-in host user.
+      const response = integration
+        ? await integrationFetch('export', { filename: button.dataset.khExport })
+        : await fetch(`${apiBase}/api/embed/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identityToken:await identityToken(), embedId, sessionId, workflowToken, workflowAction: 'export_artifact', filename: button.dataset.khExport, preview: isPreview }) });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(integration && ![404, 413].includes(response.status) ? 'Không tải được file. Vui lòng thử lại.' : error.message || 'Không tải được file.');
+      }
       const url = URL.createObjectURL(await response.blob()), link = document.createElement('a');
       link.href = url; link.download = button.dataset.khExport; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (error) { append(escapeHtml(error.message), 'ai', 'kh-embed-error'); }
+    } catch (error) { append(escapeHtml(isUnreachable(error) ? UNREACHABLE_ERROR : error.message), 'ai', 'kh-embed-error'); }
     finally { button.disabled = false; }
   });
   function animateThinkingOrb(canvas) {
@@ -914,8 +1051,10 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
       if (previous === button) return;
       select(button);
       try {
-        const response = await fetch(apiBase + '/api/embed/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ identityToken: await identityToken(), embedId, sessionId, preview: isPreview, feedback: { auditId, rating: button.dataset.rating } }) });
+        const response = integration
+          ? await integrationFetch('feedback', { auditId, rating: button.dataset.rating })
+          : await fetch(apiBase + '/api/embed/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ identityToken: await identityToken(), embedId, sessionId, preview: isPreview, feedback: { auditId, rating: button.dataset.rating } }) });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
       } catch (_) { select(previous); }
     };
@@ -937,18 +1076,131 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
         setTimeout(() => { if (copy.isConnected) { copy.title = 'Sao chép'; copy.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="12" height="14" rx="2"/><path d="M16 17v3a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V9a1 1 0 0 1 1-1h4"/></svg>'; } }, 1500);
       } catch (_) { copy.title = 'Không thể sao chép. Vui lòng kiểm tra quyền clipboard của trình duyệt.'; }
     };
+    // Redo this answer where it stands (not as a new question at the bottom).
     retry.onclick = async () => {
       if (activeRequest || input.disabled) return;
       retry.disabled = true;
-      try { await submitEmbedQuestion(question, true); } finally { retry.disabled = false; }
+      try { await submitEmbedQuestion(question, true, { node, actions }); } finally { retry.disabled = false; }
     };
     if (auditId) addFeedbackButtons(actions, auditId);
     node.after(actions);
-    if (followMessages) messages.scrollTo({ top: messages.scrollHeight, behavior: 'instant' });
+    if (followMessages && !actions.nextElementSibling) messages.scrollTo({ top: messages.scrollHeight, behavior: 'instant' });
   }
 
-  async function submitEmbedQuestion(question, isRetry = false) {
+  // A reply table cut to its first rows ("Hiển thị 10/47 kết quả.") pages through the full table the server sent
+  // with it (same columns and cell text): the markdown header stays, the body shows one page, and a pager replaces
+  // the notice. Anything that does not match one table with the same column count is left as it is.
+  function enablePagedTable(answerNode, table) {
+    if (!table || !Array.isArray(table.rows) || !Array.isArray(table.columns) || table.rows.length <= (table.pageSize || 10)) return;
+    const tables = answerNode.querySelectorAll('table.kh-embed-markdown-table');
+    if (tables.length !== 1 || tables[0].querySelectorAll('thead th').length !== table.columns.length) return;
+    // The notice is prose (a text node) after the table, possibly between other sentences.
+    const walker = document.createTreeWalker(answerNode, NodeFilter.SHOW_TEXT);
+    let notice = null;
+    while (!notice && walker.nextNode()) {
+      const match = /Hiển thị \d+\/\d+ kết quả\./.exec(walker.currentNode.data);
+      if (match && tables[0].compareDocumentPosition(walker.currentNode) & Node.DOCUMENT_POSITION_FOLLOWING) notice = { node: walker.currentNode, match };
+    }
+    const body = tables[0].tBodies[0];
+    if (!notice || !body) return;
+    const size = table.pageSize || 10, pages = Math.ceil(table.rows.length / size);
+    const pager = document.createElement('div');
+    pager.className = 'kh-embed-pager';
+    pager.innerHTML = '<button type="button" data-step="-1" aria-label="Trang trước">‹</button><span aria-live="polite"></span><button type="button" data-step="1" aria-label="Trang sau">›</button>';
+    const [previous, label, next] = pager.children;
+    let page = 0;
+    const show = () => {
+      body.innerHTML = table.rows.slice(page * size, page * size + size).map(row => `<tr>${row.map(cell => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('');
+      const shownTotal = table.total > table.rows.length ? `${table.rows.length}/${table.total}` : `${table.rows.length}`;
+      label.textContent = `Trang ${page + 1}/${pages} · ${shownTotal} kết quả`;
+      previous.disabled = page === 0; next.disabled = page >= pages - 1;
+    };
+    pager.addEventListener('click', event => {
+      const step = Number(event.target.closest('button')?.dataset.step || 0);
+      if (!step) return;
+      page = Math.min(pages - 1, Math.max(0, page + step));
+      show();
+    });
+    // Cut the notice out of its text node and put the pager in its place (a block: the blank lines around go).
+    const rest = notice.node.splitText(notice.match.index);
+    rest.data = rest.data.slice(notice.match[0].length).replace(/^\s+/, '');
+    notice.node.data = notice.node.data.replace(/\s+$/, '');
+    rest.before(pager);
+    for (const side of ['previousSibling', 'nextSibling']) {
+      let item = pager[side];
+      while (item && (item.nodeName === 'BR' || (item.nodeType === Node.TEXT_NODE && !item.data.trim()))) { const drop = item; item = item[side]; drop.remove(); }
+    }
+    show();
+  }
+
+  // One answer bubble with its buttons; used for a new answer and for a restored conversation.
+  function renderAnswer(question, data, { fresh = false, before = null } = {}) {
+    const replyWithoutDownloadLink = stripInlineDownloadLink(data.reply || '', data.downloadUrl);
+    const hasMarkdownTable = replyWithoutDownloadLink.includes('|') && /\|?\s*:?-+:?\s*\|/.test(replyWithoutDownloadLink);
+    let result = hasMarkdownTable ? renderRichText(replyWithoutDownloadLink) : renderText(replyWithoutDownloadLink);
+    const filename = data.downloadUrl ? decodeURIComponent(String(data.downloadUrl).split('/').at(-1)) : '';
+    // Grouped exports already show one card per file in the reply.
+    if (filename && !result.includes(`data-kh-export="${escapeHtml(filename)}"`)) result += renderExportCard(data.downloadUrl);
+    result += renderEmbedChart(data.chartSpec);
+    // Integration mode: host users see the answer only, not the raw rows behind it.
+    if (!integration && !hasMarkdownTable && data.toolResult?.rows?.length) {
+      const head = data.toolResult.columns.map(column => `<th>${escapeHtml(column)}</th>`).join('');
+      const rows = data.toolResult.rows.slice(0, 20).map(row => `<tr>${row.map((cell, cellIndex) => `<td>${escapeHtml(formatDisplayValue(cell, data.toolResult.columns[cellIndex]))}</td>`).join('')}</tr>`).join('');
+      result += `<details class="kh-embed-data"><summary style="padding:7px 8px;cursor:pointer">Xem dữ liệu (${data.toolResult.rows.length} dòng)</summary><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></details>`;
+    }
+    const answerNode = append(result, 'ai', hasMarkdownTable ? 'kh-embed-has-table' : '', before);
+    if (hasMarkdownTable) enablePagedTable(answerNode, data.table || data.resultTable);
+    renderHostActions(answerNode, data.actions, data.auditId, { autoRun: fresh });
+    addAnswerActions(answerNode, question, replyWithoutDownloadLink, data.auditId);
+    return answerNode;
+  }
+
+  // Integration mode: the conversation of this browser tab survives a page change (for example a
+  // button that opens another host page). Kept in sessionStorage of the host page, per client;
+  // cleared by "new conversation" and when the signed-in host user changes.
+  const integrationStoreKey = () => `knowledgehub-integration:${apiBase}:${embedId}`;
+  const MAX_STORED_TURNS = 30;
+  // A host that passes sessionKey (changes at every sign-in) gets a fresh conversation after signing out and
+  // in again, or after its session expired: a stored conversation of another sign-in is dropped, never shown.
+  function readIntegrationState() {
+    if (!integration) return null;
+    try {
+      const value = JSON.parse(sessionStorage.getItem(integrationStoreKey()) || 'null');
+      if (!value || value.v !== 1) return null;
+      if (integration.sessionKey && value.hostSession !== integration.sessionKey) { sessionStorage.removeItem(integrationStoreKey()); return null; }
+      return value;
+    } catch (_) { return null; }
+  }
+  function writeIntegrationState(change) {
+    if (!integration) return;
+    try {
+      const current = readIntegrationState() || { v: 1, turns: [] };
+      const next = { ...current, ...change, v: 1, sessionId, subject: integrationSubject ?? current.subject ?? null, hostSession: integration.sessionKey || null };
+      next.turns = (next.turns || []).slice(-MAX_STORED_TURNS);
+      sessionStorage.setItem(integrationStoreKey(), JSON.stringify(next));
+    } catch (_) { /* storage full or disabled: the conversation just does not survive a page change */ }
+  }
+  // Each stored turn has an id so an answer redone in place replaces its own turn. Returns the id.
+  function rememberIntegrationTurn(question, data, replaceId = null) {
+    if (!integration) return null;
+    const turn = { id: hex(8), question, data: { reply: data.reply || '', actions: data.actions || [], auditId: data.auditId || null,
+      chartSpec: data.chartSpec || null, completionStatus: data.completionStatus || null, ...(data.table ? { table: data.table } : {}) } };
+    const turns = [...(readIntegrationState()?.turns || [])];
+    const index = replaceId ? turns.findIndex(item => item?.id === replaceId) : -1;
+    if (index >= 0) turns[index] = { ...turn, id: replaceId }; else turns.push(turn);
+    writeIntegrationState({ turns });
+    return index >= 0 ? replaceId : turn.id;
+  }
+  function forgetIntegrationState() {
+    if (!integration) return;
+    try { sessionStorage.removeItem(integrationStoreKey()); } catch (_) {}
+  }
+
+  // replace: { node, actions } of an answer redone in place — no new question bubble, the new answer takes
+  // its place, the context sent is the conversation before it, and its history entry / stored turn is replaced.
+  async function submitEmbedQuestion(question, isRetry = false, replace = null) {
     if (activeRequest || input.disabled) return;
+    if (replace && !replace.node?.isConnected) replace = null;
     const attachedFiles=isRetry?[]:[...pendingAttachments];
     if (!question&&!attachedFiles.length) return;
     if(!question)question='Đã gửi tệp đính kèm';
@@ -962,10 +1214,16 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
       return append(escapeHtml(error.message), 'ai', 'kh-embed-error');
     }
     input.disabled=true; sendButton.disabled=true;
-    const userNode=append(escapeHtml(question), 'user');
+    const userNode=replace?null:append(escapeHtml(question), 'user');
     const sentFileGallery=attachedFiles.length?document.createElement('div'):null;
     if(sentFileGallery){userNode.append(sentFileGallery);(await attachmentsApi()).render(sentFileGallery,attachedFiles);}
-    const thinking = append('<canvas class="kh-thinking-orb" width="22" height="22" aria-hidden="true"></canvas><div class="kh-thinking-copy"><strong>Đang xử lý yêu cầu</strong><span>Đang kết nối trợ lý…</span></div><time class="kh-thinking-elapsed">0s</time>', 'ai', 'kh-embed-thinking');
+    const thinking = append('<canvas class="kh-thinking-orb" width="22" height="22" aria-hidden="true"></canvas><div class="kh-thinking-copy"><strong>Đang xử lý yêu cầu</strong><span>Đang kết nối trợ lý…</span></div><time class="kh-thinking-elapsed">0s</time>', 'ai', 'kh-embed-thinking', replace?.node);
+    // The old answer steps aside while the new one is prepared; it comes back if the new one fails.
+    const oldPair = replace?.node._khPair || null;
+    const restoreOld = () => { if (replace) { replace.node.hidden = false; if (replace.actions) replace.actions.hidden = false; } };
+    if (replace) { replace.node.hidden = true; if (replace.actions) replace.actions.hidden = true; thinking.scrollIntoView({ block: 'nearest' }); }
+    const pairIndex = oldPair ? history.indexOf(oldPair[0]) : -1;
+    const contextHistory = pairIndex >= 0 ? history.slice(0, pairIndex) : history;
     const stopOrb = animateThinkingOrb(thinking.querySelector('canvas'));
     thinking.setAttribute('role', 'status');
     const startedAt = Date.now();
@@ -994,7 +1252,9 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
       const streamUI=await streamApi();
       if(requestVersion!==conversationVersion)return;
       answerPreview=streamUI.createPreview(thinking,{renderMarkdown:renderRichText});
-      const response = await fetch(`${apiBase}/api/embed/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: activeRequest.signal, body: JSON.stringify({ identityToken:requestIdentityToken, embedId, question, sessionId,workflowToken, history: history.slice(-20), preview: isPreview, stream: true }) });
+      const response = integration
+        ? await integrationFetch('chat', { question, sessionId, history: contextHistory.slice(-20), stream: true, context: integrationContext() }, { signal: activeRequest.signal })
+        : await fetch(`${apiBase}/api/embed/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: activeRequest.signal, body: JSON.stringify({ identityToken:requestIdentityToken, embedId, question, sessionId,workflowToken, history: contextHistory.slice(-20), preview: isPreview, stream: true }) });
       const data = await readChatResponse(response, progress => {
         if (requestVersion !== conversationVersion) return;
         const label = thinking.querySelector('.kh-thinking-copy span');
@@ -1002,36 +1262,34 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
         label.title = label.textContent;
       },event=>{if(requestVersion===conversationVersion)return answerPreview.update(event);});
       answerPreview.dispose();
-      if (!response.ok || data.status !== 'success') throw new Error(data.message || `HTTP ${response.status}`);
+      if (!response.ok || data.status !== 'success') throw httpError(data.message || data.title || `HTTP ${response.status}`, response.status);
       if (requestVersion !== conversationVersion) return;
       if(data.workflowToken){workflowToken=data.workflowToken;saveWorkflow();}
-      if(data.execution){thinking.remove();const node=append('','ai');mountWorkflow(node,data.execution);addAnswerActions(node,question,null,data.auditId);return;}
-      const replyWithoutDownloadLink = stripInlineDownloadLink(data.reply || '', data.downloadUrl);
-      const hasMarkdownTable = replyWithoutDownloadLink.includes('|') && /\|?\s*:?-+:?\s*\|/.test(replyWithoutDownloadLink);
-      let result = hasMarkdownTable ? renderRichText(replyWithoutDownloadLink) : renderText(replyWithoutDownloadLink);
-      const filename = data.downloadUrl ? decodeURIComponent(String(data.downloadUrl).split('/').at(-1)) : '';
-      // Grouped exports already show one card per file in the reply.
-      if (filename && !result.includes(`data-kh-export="${escapeHtml(filename)}"`)) result += renderExportCard(data.downloadUrl);
-      result += renderEmbedChart(data.chartSpec);
-      if (!hasMarkdownTable && data.toolResult?.rows?.length) {
-        const head = data.toolResult.columns.map(column => `<th>${escapeHtml(column)}</th>`).join('');
-        const rows = data.toolResult.rows.slice(0, 20).map(row => `<tr>${row.map((cell, cellIndex) => `<td>${escapeHtml(formatDisplayValue(cell, data.toolResult.columns[cellIndex]))}</td>`).join('')}</tr>`).join('');
-        result += `<details class="kh-embed-data"><summary style="padding:7px 8px;cursor:pointer">Xem dữ liệu (${data.toolResult.rows.length} dòng)</summary><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></details>`;
-      }
-      thinking.remove(); const answerNode = append(result, 'ai', hasMarkdownTable ? 'kh-embed-has-table' : '');
-      addAnswerActions(answerNode, question, replyWithoutDownloadLink, data.auditId);
-      if (data.completionStatus === 'SUCCESS') {
-        history.push({ role: 'user', content: question }, { role: 'assistant', content: data.reply || '' });
-      }
+      const dropOld = () => { if (replace) { replace.node.remove(); replace.actions?.remove(); } };
+      if(data.execution){const node=append('','ai','',thinking);thinking.remove();dropOld();mountWorkflow(node,data.execution);addAnswerActions(node,question,null,data.auditId);return;}
+      const answerNode = renderAnswer(question, data, { fresh: true, before: thinking });
+      thinking.remove();
+      dropOld();
+      // History: a redone answer keeps its place in the conversation.
+      const pair = [{ role: 'user', content: question }, { role: 'assistant', content: data.reply || '' }];
+      const at = oldPair ? history.indexOf(oldPair[0]) : -1;
+      if (at >= 0) history.splice(at, 2, ...(data.completionStatus === 'SUCCESS' ? pair : []));
+      else if (data.completionStatus === 'SUCCESS') history.push(...pair);
+      if (data.completionStatus === 'SUCCESS') answerNode._khPair = pair;
+      answerNode._khTurnId = rememberIntegrationTurn(question, data, replace?.node._khTurnId || null);
     } catch (error) {
       if (error.name === 'AbortError' || requestVersion !== conversationVersion) return;
       // The browser hides a blocked or unreachable server behind "Failed to fetch".
-      const message = error instanceof TypeError && /fetch|network|load failed/i.test(error.message)
-        ? 'Không kết nối được máy chủ trợ lý. Hãy kiểm tra máy chủ đang chạy và domain của trang này đã được khai báo trong cấu hình Embed.'
-        : error.message;
-      thinking.remove(); const errorNode = append(escapeHtml(message), 'ai', 'kh-embed-error');
+      // Integration mode: one generic message; the server keeps the detail in its log.
+      const message = isUnreachable(error)
+        ? (integration ? UNREACHABLE_ERROR : 'Không kết nối được máy chủ trợ lý. Hãy kiểm tra máy chủ đang chạy và domain của trang này đã được khai báo trong cấu hình Embed.')
+        : integration ? INTEGRATION_ERROR : error.message;
+      // A failed redo keeps the old answer and shows the error right below it.
+      restoreOld();
+      const errorNode = append(escapeHtml(message), 'ai', 'kh-embed-error', replace ? (replace.actions || replace.node).nextElementSibling : null);
+      thinking.remove();
       addAnswerActions(errorNode, question, message);
-    } finally { answerPreview?.dispose();stopOrb(); clearInterval(elapsedTimer); if (requestVersion === conversationVersion) { activeRequest = null; input.disabled = false; sendButton.disabled = false; updateToggleStatus(true); if (root.classList.contains('open')) input.focus(); } }
+    } finally { if (replace?.node.isConnected && replace.node.hidden) restoreOld(); answerPreview?.dispose();stopOrb(); clearInterval(elapsedTimer); if (requestVersion === conversationVersion) { activeRequest = null; input.disabled = false; sendButton.disabled = false; updateToggleStatus(true); if (root.classList.contains('open')) input.focus(); } }
   }
   root.querySelector('form').onsubmit = event => {
     event.preventDefault();
@@ -1040,4 +1298,28 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
   presenceTimer = setInterval(sendPresence, 30000);
   document.addEventListener('visibilitychange', onPresenceVisibility);
   sendPresence();
+  // Integration mode: rebuild this tab's conversation after a page change, and reopen the panel
+  // if it was open. Buttons work again (their handlers are rebuilt); the server memory continues
+  // through the same sessionId.
+  (() => {
+    const saved = readIntegrationState();
+    if (!saved?.turns?.length && !saved?.open) return;
+    if (saved.sessionId) sessionId = saved.sessionId;
+    if (saved.subject) integrationSubject = saved.subject;
+    // Turns stored before ids existed get one, so "Thử lại" on them replaces the right turn.
+    const turns = (saved.turns || []).map(turn => (turn && typeof turn === 'object' && !turn.id ? { ...turn, id: hex(8) } : turn));
+    if (turns.some((turn, index) => turn !== saved.turns[index])) writeIntegrationState({ turns });
+    for (const turn of turns) {
+      if (typeof turn?.question !== 'string') continue;
+      append(escapeHtml(turn.question), 'user');
+      const node = renderAnswer(turn.question, turn.data || {});
+      node._khTurnId = turn.id;
+      if (turn.data?.completionStatus === 'SUCCESS') {
+        const pair = [{ role: 'user', content: turn.question }, { role: 'assistant', content: turn.data.reply || '' }];
+        history.push(...pair);
+        node._khPair = pair;
+      }
+    }
+    if (saved.open && !root.classList.contains('open')) toggleButton.click();
+  })();
 })();

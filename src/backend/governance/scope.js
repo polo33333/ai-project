@@ -34,15 +34,25 @@ function compute(source, actor, dictionary) {
     for (const pair of relation.columnPairs) { keys.get(relation.sourceTableId).add(key(pair.sourceColumn)); keys.get(relation.targetTableId).add(key(pair.targetColumn)); }
     if (relation.displayColumn) (display.get(relation.targetTableId) || display.set(relation.targetTableId, new Set()).get(relation.targetTableId)).add(key(relation.displayColumn));
   }
-  // Source-level blocked columns apply to everyone; package sensitive columns to everyone but admin.
+  // Source-level blocked columns apply to everyone; package sensitive columns to everyone but admin;
+  // an integration client's hidden columns to that client's users.
   const blocked = new Set(sql.blockedColumns.map(key));
+  const clientHidden = new Set(actor?.dataRestriction?.hiddenColumns || []);
   const sensitive = (table, column) => {
     const names3 = [key(column), key(`${table.tableName}.${column}`), key(`${table.schemaName || 'dbo'}.${table.tableName}.${column}`)];
     if (names3.some(name => blocked.has(name))) return true;
+    if (key(table.schemaName || 'dbo') === 'dbo' && clientHidden.has(names3[1])) return true;
     const item = packageOf.get(table.tableId);
     return !admin && Boolean(item) && item.sensitiveColumns.some(entry => names3.includes(key(entry)));
   };
-  const usable = table => inCeiling(table) && !isHidden(table);
+  // An integration user's own limits (integrations/data_scope): tables outside the row scope mapping
+  // and tables of host entitlements the user lacks are out, whatever the role grants.
+  const restriction = actor?.dataRestriction;
+  const allowSet = restriction?.allow ? new Set(restriction.allow.map(key)) : null, denySet = new Set((restriction?.deny || []).map(key));
+  const restrictedName = name => { const bareName = key(name).replace(/^dbo\./, ''); return (allowSet && (bareName.includes('.') || !allowSet.has(bareName))) || denySet.has(bareName); };
+  const restricted = table => (allowSet && (key(table.schemaName || 'dbo') !== 'dbo' || !allowSet.has(key(table.tableName))))
+    || (key(table.schemaName || 'dbo') === 'dbo' && denySet.has(key(table.tableName)));
+  const usable = table => inCeiling(table) && !isHidden(table) && !restricted(table);
   const levels = new Map();
   const grant = (table, level, via) => { if (!usable(table)) return; const current = levels.get(table.tableId); if (rules.higherLevel(current?.level, level) !== current?.level) levels.set(table.tableId, { level, via }); };
   const open = !sql.packages.length;
@@ -80,13 +90,14 @@ function compute(source, actor, dictionary) {
   return { sourceId: source.id, open, admin, entries, lookup, packageFor, policy,
     inCeiling: name => !sql.allowedTables.length || sql.allowedTables.map(key).some(item => item === key(name) || item === `dbo.${key(name)}`),
     hiddenName: name => sql.hiddenTables.map(key).some(item => item === key(name) || item === `dbo.${key(name)}`),
-    blockedName: name => blocked.has(key(name)) };
+    restrictedName, limited: Boolean(allowSet || denySet.size || clientHidden.size), blockedName: name => blocked.has(key(name)) };
 }
 
 function effectiveScope(source, actor) {
   const dictionary = require('../services/dictionary_service');
   const revision = rules.normalize(source.governedPolicy).revision;
-  const cacheKey = `${source.id}|${revision}|${actor ? `${actor.role}|${actor.accessRevision || ''}|${JSON.stringify(actor.grants?.packages?.[source.id] || {})}` : 'system'}`;
+  const limits = actor?.dataRestriction ? JSON.stringify([actor.dataRestriction.allow, actor.dataRestriction.deny, actor.dataRestriction.hiddenColumns]) : '';
+  const cacheKey = `${source.id}|${revision}|${actor ? `${actor.role}|${actor.accessRevision || ''}|${JSON.stringify(actor.grants?.packages?.[source.id] || {})}|${limits}` : 'system'}`;
   // Table switches, column visibility and relationship edits change objects in place,
   // so the cache also checks a signature of what compute() reads.
   const signature = catalogSignature(source.id, dictionary);
@@ -145,6 +156,7 @@ function maskTables(tables, source, actor) {
 // Plain-language reason a table is out of scope (Q7).
 function denialMessage(scope, tableName) {
   const info = scope.packageFor.get(key(tableName)) || scope.packageFor.get(`dbo.${key(tableName)}`);
+  if (scope.restrictedName?.(tableName)) return `Bảng “${tableName}” không có trong phạm vi dữ liệu hoặc quyền của bạn.`;
   if (info?.hidden || scope.hiddenName(tableName)) return `Bảng “${tableName}” bị ẩn khỏi AI.`;
   if (info?.outside) return `Bảng “${tableName}” nằm ngoài phạm vi được phép của nguồn.`;
   if (info?.packageName) return `Vai trò của bạn chưa có gói “${info.packageName}” nên chưa truy vấn được bảng “${tableName}”.`;

@@ -35,6 +35,6 @@ async function execute(name, args, context = {}) {
 }
 function available() {
   const principal = require('../governance/context').principal();
-  return process.env.MEMORY_DURABLE_ENABLED !== 'false' && (!principal || principal.channel !== 'embed');
+  return process.env.MEMORY_DURABLE_ENABLED !== 'false' && (!principal || !['embed', 'integration'].includes(principal.channel));
 }
 module.exports = { definitions, execute, available };

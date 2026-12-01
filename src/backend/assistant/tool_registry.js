@@ -328,39 +328,14 @@ class ToolRegistry {
 
   _getCurrentDateTime({ timezone = 'Asia/Ho_Chi_Minh' } = {}, now = new Date()) {
     const tz = timezone || 'Asia/Ho_Chi_Minh';
-    const parts = new Intl.DateTimeFormat('vi-VN', {
-      timeZone: tz,
-      weekday: 'long',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false
-    }).formatToParts(now);
-    const get = type => parts.find(p => p.type === type)?.value || '';
-    const weekday = get('weekday');
-    const day = get('day');
-    const month = get('month');
-    const year = get('year');
-    const hour = get('hour');
-    const minute = get('minute');
-    const second = get('second');
+    // Local wall-clock time only: a UTC instant here was read as Vietnam time (7 hours behind).
+    const clock = require('../services/request_time').localClock(now, tz);
 
     return {
       success: true,
       result: {
-        timezone: tz,
-        isoUtc: now.toISOString(),
-        weekday,
-        day,
-        month,
-        year,
-        time: `${hour}:${minute}:${second}`,
-        date: `${year}-${month}-${day}`,
-        display: `${weekday}, ngày ${day}/${month}/${year} ${hour}:${minute}:${second}`,
-        ...require('../services/request_time').calendarAround(`${year}-${month}-${day}`),
+        ...clock,
+        ...require('../services/request_time').calendarAround(clock.date),
         note: 'Use this value as the current date/time. Do not guess. "weekday" is today only: for yesterday, tomorrow or any other day read its weekday from yesterday/tomorrow/days.'
       }
     };

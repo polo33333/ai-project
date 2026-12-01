@@ -24,7 +24,10 @@
       groupsState.matrix = new Map();
       el('dg-groups-message').textContent = '';
       renderGroups();
-      el('dg-matrix-source').innerHTML = groupsState.data.catalog.sql.map(source => `<option value="${esc(source.id)}">${esc(source.name)}</option>`).join('');
+      // Keep the chosen source across reloads (after saving the matrix too); start on the default source.
+      const matrixSelect = el('dg-matrix-source'), previousSource = matrixSelect.value, sqlSources = groupsState.data.catalog.sql;
+      matrixSelect.innerHTML = sqlSources.map(source => `<option value="${esc(source.id)}">${esc(source.name)}</option>`).join('');
+      matrixSelect.value = (sqlSources.find(source => source.id === previousSource) || sqlSources.find(source => source.isDefault) || sqlSources[0])?.id || '';
       if (!el('dg-groups-matrix').hidden) window.renderGovernanceMatrix();
     } catch (error) {
       el('dg-groups-message').textContent = error.message;

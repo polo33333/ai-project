@@ -121,3 +121,12 @@ test('entity identity does not force unrelated contact or tax fields into basic 
   {columnName:'CustomerName',dataType:'nvarchar'},{columnName:'TaxCode',dataType:'varchar'},{columnName:'ContactName',dataType:'nvarchar'}]}]});
  assert.deepEqual(plan.identityColumns,['CustomerID','CustomerCode','CustomerName']);
 });
+
+test('clients without workflow discovery still reach SQL after schema search', () => {
+  const definitions=['search_schema','search_knowledge_base','execute_sql_query','get_join_path'].map(name=>({type:'function',function:{name}}));
+  const names=defs=>defs.map(x=>x.function.name);
+  assert.ok(!names(stages.select(definitions)).includes('execute_sql_query'));
+  assert.ok(names(stages.select(definitions,{completed:['search_schema']})).includes('execute_sql_query'));
+  const withDiscovery=[...definitions,{type:'function',function:{name:'list_workflows'}}];
+  assert.ok(!names(stages.select(withDiscovery,{completed:['search_schema']})).includes('execute_sql_query'));
+});

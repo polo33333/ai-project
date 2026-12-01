@@ -636,3 +636,18 @@
 .chat-history-table { min-width: 960px; }
 .chat-history-table-wrap { overflow-x: auto; }
 #view-chat-history .chat-export-segment { flex-wrap: wrap; max-width: 100%; }
+
+/* Filters above the table: the table shows exactly the rows the export button writes. */
+#view-chat-history .chat-export { margin:16px 20px; }
+#view-chat-history .chat-export-issues .chat-export-toggle { min-height:38px; }
+#view-chat-history .chat-export-search-row { padding:0 16px 16px; }
+#view-chat-history .chat-export-search-row .chat-history-search { min-height:40px; box-sizing:border-box; border:1px solid #e2e8f1; background:#fff; }
+#view-chat-history .chat-export-foot .chat-export-status { order:0; flex:1 1 220px; text-align:left; }
+#view-chat-history .chat-export-submit:disabled:not(.is-busy) { cursor:not-allowed; }
+#view-chat-history .chat-history-table-wrap[aria-busy="true"] { opacity:.6; transition:opacity .15s; }
+:root[data-theme="dark"] #view-chat-history .chat-export-search-row .chat-history-search { border-color:#3a4a63; background:#0f1928; }
+@media(max-width:700px) {
+  #view-chat-history .chat-export { margin:16px; }
+  #view-chat-history .chat-export-foot .chat-export-status { flex-basis:100%; }
+  #view-chat-history .chat-export-foot .chat-export-segment { flex:1; }
+}

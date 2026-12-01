@@ -192,3 +192,17 @@ test('a metric named after an aggregation is that aggregation over its ref', () 
   assert.throws(() => compile({ root: 'T_ElectricityOutput', operation: 'aggregate', measures: [{ metric: 'SUM' }] }, catalog, { question }), /V2_MEASURE_INVALID/);
   assert.throws(() => compile({ root: 'M_Employee', operation: 'aggregate', measures: [{ metric: 'headcount' }], filters }, catalog, female), /V2_METRIC_UNKNOWN/);
 });
+
+test('"có giá trị" on a text column excludes blank strings; on other types it stays IS NOT NULL', () => {
+  const list = compile({ root: 'M_Customer', operation: 'list', fields: ['M_Customer.CustomerName'],
+    filters: [{ ref: 'M_Customer.CustomerCode', operator: 'notNull', evidence: 'có mã' }] }, catalog, { question: 'Khách hàng nào có mã?' });
+  assert.match(list.sql, /\(t0\.\[CustomerCode\] IS NOT NULL AND LTRIM\(RTRIM\(t0\.\[CustomerCode\]\)\) <> N''\)/);
+  assert.deepEqual(list.scope, ['Mã khách hàng có giá trị']);
+  const blank = compile({ root: 'M_Customer', operation: 'list', fields: ['M_Customer.CustomerName'],
+    filters: [{ ref: 'M_Customer.CustomerCode', operator: 'isNull', evidence: 'chưa có mã' }] }, catalog, { question: 'Khách hàng nào chưa có mã?' });
+  assert.match(blank.sql, /\(t0\.\[CustomerCode\] IS NULL OR LTRIM\(RTRIM\(t0\.\[CustomerCode\]\)\) = N''\)/);
+  const number = compile({ root: 'T_ElectricityOutput', operation: 'list', fields: ['T_ElectricityOutput.ElectricityOutputID'],
+    filters: [{ ref: 'T_ElectricityOutput.TotalQty', operator: 'notNull', evidence: 'có sản lượng' }] }, catalog, { question: 'Chứng từ nào có sản lượng?' });
+  assert.match(number.sql, /t0\.\[TotalQty\] IS NOT NULL/);
+  assert.doesNotMatch(number.sql, /LTRIM/);
+});

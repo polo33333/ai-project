@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "app",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["start"],
+      "port": 5500
+    },
+    {
+      "name": "rftpms",
+      "runtimeExecutable": "C:/Program Files/IIS Express/iisexpress.exe",
+      "runtimeArgs": ["/config:D:\\Dev\\RFTPMS\\.vs\\RFTPMS\\config\\applicationhost.config", "/site:RFTPMS"],
+      "port": 52751
+    }
+  ]
+}

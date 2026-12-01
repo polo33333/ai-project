@@ -32,7 +32,8 @@ async function runDirectList(s) {
             result: execution.result || null, error: execution.error || null, durationMs: execution.durationMs });
           trace.toolCalls.push({ toolName: 'execute_sql_query', success: execution.success, durationMs: execution.durationMs, source: 'DETERMINISTIC_LIST_QUERY' });
           trace.steps.push({ type: 'DETERMINISTIC_LIST_QUERY', success: execution.success, toolName: 'execute_sql_query' });
-          if (execution.success) reply = buildSqlRowsFallbackReply({ toolName: 'execute_sql_query', args: { sql: deterministicSql }, success: true, result: execution.result }, plan.columnDisplayNames);
+          if (execution.success) reply = buildSqlRowsFallbackReply({ toolName: 'execute_sql_query', args: { sql: deterministicSql }, success: true, result: execution.result }, plan.columnDisplayNames,
+            { showIdentifiers: require('../grounded_reply').asksForIdentifiers(question) });
           else if (plan.directListQuery) {
             stopReason = 'DIRECT_LIST_QUERY_FAILED';
             reply = 'Không thể lấy danh sách từ cơ sở dữ liệu. Hãy kiểm tra kết nối và cấu hình bảng rồi thử lại.';

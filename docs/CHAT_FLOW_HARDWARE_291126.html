@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Luồng chat và phần cứng</title>
+<style>
+:root{
+  --bg:#faf9f5;--card:#ffffff;--soft:#f1efe8;--text:#2c2c2a;--muted:#5f5e5a;--hint:#888780;
+  --line:#d3d1c7;--line-strong:#b4b2a9;
+  --mac:#534AB7;--mac-bg:#eeedfe;--svc:#0F6E56;--svc-bg:#e1f5ee;--sql:#993C1D;--sql-bg:#faece7;--net:#854F0B;--net-bg:#faeeda;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#1f1f1d;--card:#2a2a28;--soft:#333330;--text:#ecebe4;--muted:#c2c0b6;--hint:#9c9a92;
+    --line:#444441;--line-strong:#5f5e5a;
+    --mac:#AFA9EC;--mac-bg:#26215C;--svc:#5DCAA5;--svc-bg:#04342C;--sql:#F0997B;--sql-bg:#4A1B0C;--net:#EF9F27;--net-bg:#412402;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.65 -apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+main{max-width:980px;margin:0 auto;padding:32px 16px 64px}
+h1{font-size:26px;font-weight:600;margin:0 0 4px;line-height:1.3}
+h2{font-size:19px;font-weight:600;margin:40px 0 12px;padding-top:8px;border-top:1px solid var(--line)}
+h3{font-size:15px;font-weight:600;margin:20px 0 6px}
+p{margin:0 0 10px}
+ul{margin:0 0 10px;padding-left:20px}
+li{margin:3px 0}
+code{font:13px/1.4 ui-monospace,Consolas,Menlo,monospace;background:var(--soft);padding:1px 5px;border-radius:4px}
+.meta{color:var(--muted);font-size:13px;margin-bottom:20px}
+.summary{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.summary li{margin:6px 0}
+.legend{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:12px;color:var(--muted);margin:0 0 12px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:14px;border-radius:4px;border:2px solid}
+.zone{border-radius:14px;padding:14px 16px 16px;margin:0 0 8px;background:var(--card)}
+.zone.client{border:1.5px dashed var(--line-strong)}
+.zone.mac{border:2px solid var(--mac);background:var(--mac-bg)}
+.zone.node{border:1px solid var(--mac);background:var(--card);margin:0}
+.zone.svc{border:1.5px solid var(--svc);background:var(--svc-bg);margin:0 0 12px}
+.zone.svc.dash{border-style:dashed}
+.zone.sql{border:2px solid var(--sql);background:var(--sql-bg);margin:0}
+.zone.net{border:2px solid var(--net);background:var(--net-bg);margin:0}
+.zt{font-size:15px;font-weight:600;margin:0}
+.zs{font-size:12px;color:var(--muted);margin:0 0 10px}
+.step{border:1px solid var(--line-strong);border-radius:8px;padding:8px 11px;background:var(--card)}
+.step.emb{border:2px solid var(--svc)}
+.step.key{border:1.5px solid var(--mac)}
+.sh{font-size:13.5px;font-weight:600}
+.sd{font-size:12.5px;color:var(--muted);line-height:1.55;margin-top:2px}
+.arrow{text-align:center;color:var(--hint);font-size:13px;line-height:1.2;margin:4px 0}
+.tag{display:inline-block;font-size:11px;padding:1px 8px;border-radius:10px;margin:5px 4px 0 0;border:1px solid;color:var(--muted)}
+.t-svc{border-color:var(--svc)}.t-sql{border-color:var(--sql)}.t-net{border-color:var(--net)}
+.t-emb{background:var(--svc);border-color:var(--svc);color:var(--card);font-weight:600}
+.chip{display:inline-block;font-size:11.5px;padding:2px 8px;border-radius:6px;background:var(--soft);color:var(--muted);margin:4px 3px 0 0}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:8px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:12px;align-items:start}
+.outside{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px}
+code{overflow-wrap:anywhere}
+@media (max-width:480px){.zone{padding:12px 10px 12px}}
+table{width:100%;border-collapse:collapse;font-size:13.5px;margin:6px 0 12px;background:var(--card)}
+th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+th{background:var(--soft);font-weight:600}
+.yes{color:var(--svc);font-weight:600}.no{color:var(--hint);font-weight:600}
+.note{border-left:3px solid var(--net);background:var(--card);padding:10px 14px;margin:12px 0;font-size:14px}
+.small{font-size:12.5px;color:var(--muted)}
+.table-wrap{overflow-x:auto}
+@media print{body{background:#fff}main{padding:0}.zone,.step,.summary{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+
+<h1>Luồng xử lý chat và nhu cầu phần cứng máy chủ</h1>
+<div class="meta">Hệ thống KnowledgeHub AI · Nhận định ngày 29/11/2026 · Căn cứ: mã nguồn và cấu hình hiện tại</div>
+
+<div class="summary">
+<p style="margin-bottom:6px"><b>Tóm tắt nhận định</b></p>
+<ul>
+<li>Mọi xử lý của một câu chat (kiểm soát truy cập, điều phối, tìm kiếm, lưu trữ) chạy trên một máy chủ ứng dụng.</li>
+<li>Embedding (mô hình <code>bge-m3</code>) <b>có chạy mỗi khi người dùng hỏi</b>, ở bước tìm bảng dữ liệu và bước xác định câu hỏi có liên quan tài liệu hay không. Mỗi lần chỉ nhúng một câu ngắn nên tải rất nhẹ.</li>
+<li>Phần nặng của embedding là luồng nền: nạp tài liệu, đồng bộ lược đồ, lập lại chỉ mục. Luồng này không chặn chat.</li>
+<li>Theo cấu hình hiện tại, embedding chạy trên chính máy chủ qua Ollama, nên đề xuất trang bị <b>phần cứng phù hợp</b> cho máy chủ. Mô hình chat (Gemini) chạy trên đám mây và không làm embedding.</li>
+<li>Gợi ý máy chủ khoảng 16 GB RAM là đủ cho embedding, PostgreSQL và Qdrant (ví dụ một máy nhỏ gọn như Mac mini). Nếu sau này chạy thêm mô hình chat cục bộ thì nên cân nhắc 24–32 GB.</li>
+</ul>
+</div>
+
+<h2>1. Sơ đồ luồng theo phần cứng</h2>
+<p>Mỗi vùng có viền là một nơi chạy vật lý. Các ô viền xanh đậm và nhãn “nhúng câu hỏi” là chỗ gọi embedding trong lúc người dùng đang chờ câu trả lời.</p>
+
+<div class="legend">
+<span><i class="sw" style="border-color:var(--mac)"></i>Máy chủ ứng dụng</span>
+<span><i class="sw" style="border-color:var(--svc)"></i>Dịch vụ phụ trên máy chủ</span>
+<span><span class="tag t-emb" style="margin:0">nhúng câu hỏi</span>Chỗ gọi bge-m3 khi hỏi</span>
+<span><i class="sw" style="border-color:var(--sql)"></i>SQL Server công ty</span>
+<span><i class="sw" style="border-color:var(--net)"></i>Internet / đám mây</span>
+</div>
+
+<div class="zone client">
+<div class="zt">Máy người dùng</div>
+<div class="zs">Trình duyệt trên PC/điện thoại trong mạng nội bộ, hoặc widget nhúng trên web khách hàng</div>
+<div class="grid2">
+<div class="step"><div class="sh">1. Gửi câu hỏi</div><div class="sd">Trang chat hoặc widget gửi câu hỏi (kèm file đính kèm nếu có) tới máy chủ</div></div>
+<div class="step"><div class="sh">9. Nhận và hiển thị</div><div class="sd">Nhận kết quả trả về dần: tiến trình, chữ trả lời, bảng số liệu, biểu đồ, link tải file, gợi ý hỏi tiếp</div></div>
+</div>
+</div>
+<div class="arrow">↓ HTTP trong mạng nội bộ &nbsp;·&nbsp; ↑ kết quả trả về dần (SSE)</div>
+
+<div class="zone mac">
+<div class="zt">Máy chủ ứng dụng (đề xuất: Mac mini hoặc tương đương)</div>
+<div class="zs">Node.js 24 + Docker Desktop + Ollama. Mọi xử lý, lưu trữ và mô hình cục bộ nằm trong viền này</div>
+<div class="cols">
+
+<div class="zone node">
+<div class="zt">Tiến trình ứng dụng (Node.js)</div>
+<div class="zs">Vai trò: điều phối, kiểm soát, gọi công cụ</div>
+
+<div class="step"><div class="sh">2. Cổng vào</div><div class="sd">Kiểm tra phiên đăng nhập, nguồn gọi (CORS), giới hạn 30 câu/phút, quyền theo nhóm chức năng</div><span class="tag t-svc">PostgreSQL</span></div>
+<div class="arrow">↓</div>
+<div class="step"><div class="sh">3. Chuẩn bị yêu cầu</div><div class="sd">Chuẩn hoá câu hỏi, xử lý “hỏi lại”, nạp trí nhớ hội thoại, mở luồng trả kết quả</div><span class="tag t-svc">PostgreSQL</span></div>
+<div class="arrow">↓</div>
+<div class="step"><div class="sh">4. Lõi kiểm soát</div><div class="sd">Quét chèn lệnh độc hại, kiểm tra hạn mức AI của tài khoản, đặt ngân sách token và số lượt gọi, chọn mô hình</div></div>
+<div class="arrow">↓</div>
+<div class="step"><div class="sh">5. Rẽ nhánh theo loại câu hỏi</div>
+<div class="grid2" style="margin-top:6px">
+<div class="sd"><b style="color:var(--text)">Tìm web</b><br>Tìm và đọc trang rồi đưa cho mô hình. Không dùng embedding<br><span class="tag t-net">DuckDuckGo</span></div>
+<div class="sd"><b style="color:var(--text)">Tài liệu đã chọn</b><br>Tìm lai: vector + từ khoá (BM25)<br><span class="tag t-emb">nhúng câu hỏi</span></div>
+<div class="sd"><b style="color:var(--text)">Dữ liệu / còn lại</b><br>Chuyển sang bước 6</div>
+</div></div>
+<div class="arrow">↓</div>
+<div class="step emb"><div class="sh">6a. Tìm lược đồ và tín hiệu tài liệu</div>
+<div class="sd">Hai việc chạy song song, chưa gọi mô hình chat. Câu chào hỏi xã giao được bỏ qua.</div>
+<div class="sd" style="margin-top:4px">· Tìm bảng, cột liên quan bằng từ khoá và vector<br>· Xác định câu hỏi có nhắm vào kho tài liệu hay không</div>
+<span class="tag t-emb">nhúng câu hỏi</span><span class="tag t-svc">Qdrant</span></div>
+<div class="arrow">↓</div>
+<div class="step key"><div class="sh">6b. Bộ điều phối có kiểm soát (harness)</div>
+<div><span class="chip">hợp đồng truy vấn</span><span class="chip">biên dịch SQL từ metadata đã duyệt</span><span class="chip">vòng lặp agent + công cụ</span><span class="chip">biểu đồ / xuất file</span><span class="chip">hoàn tất câu trả lời</span></div>
+<div class="sd" style="margin-top:6px">Mô hình không tự viết SQL. Mỗi câu hỏi tối đa 12 lượt gọi mô hình, 3 lần chạy SQL, 20 lần gọi công cụ. Nếu mô hình gọi công cụ tìm tài liệu hoặc tìm trí nhớ thì nhúng thêm.</div>
+<span class="tag t-net">Mô hình đám mây</span><span class="tag t-sql">SQL Server (chỉ đọc)</span><span class="tag t-emb">có thể nhúng thêm</span></div>
+<div class="arrow">↓</div>
+<div class="step"><div class="sh">7. Lưu trí nhớ và nhật ký</div><div class="sd">Lưu lượt hỏi đáp, ghi nhật ký kiểm tra: token, công cụ đã dùng, thời gian xử lý</div><span class="tag t-svc">PostgreSQL</span></div>
+<div class="arrow">↓</div>
+<div class="step"><div class="sh">8. Gửi kết quả cuối</div><div class="sd">Đóng gói câu trả lời, SQL, bảng, biểu đồ, trích dẫn rồi đóng luồng</div></div>
+</div>
+
+<div>
+<div class="zone svc">
+<div class="zt">Ollama — embedding bge-m3</div>
+<div class="zs">Khoảng 1,2 GB RAM, nhanh hơn khi có GPU</div>
+<div class="step" style="margin-bottom:8px"><div class="sh">Lúc người dùng hỏi</div><div class="sd">Nhúng một câu hỏi ngắn thành vector 1024 chiều. Thường 1–2 lần mỗi câu, tải nhẹ</div><span class="tag t-emb">bước 5, 6a, 6b</span></div>
+<div class="step" style="margin-bottom:8px"><div class="sh">Lúc nạp dữ liệu (chạy nền)</div><div class="sd">Nhúng hàng loạt đoạn tài liệu (32 đoạn mỗi lô) và bảng, cột, thuật ngữ. Nặng hơn nhưng không chặn chat</div></div>
+<div class="step"><div class="sh">Mô hình chat cục bộ (tuỳ chọn)</div><div class="sd">qwen3.5:9b, hiện chưa dùng thật</div></div>
+</div>
+<div class="zone svc dash">
+<div class="zt">Docker</div>
+<div class="zs">Chỉ mở trong nội bộ máy chủ</div>
+<div class="step" style="margin-bottom:8px"><div class="sh">Qdrant</div><div class="sd">Lưu vector lược đồ và tài liệu, so khớp với vector câu hỏi</div></div>
+<div class="step"><div class="sh">PostgreSQL 18</div><div class="sd">Tài khoản, phiên, lịch sử chat, từ điển dữ liệu, trí nhớ, nhật ký</div></div>
+</div>
+<div class="zone svc dash">
+<div class="zt">Luồng nền (không theo câu hỏi)</div>
+<div class="sd">Tải tài liệu lên → chia đoạn → bge-m3 → Qdrant<br>Đồng bộ lược đồ → bge-m3 → Qdrant<br>Lập lại chỉ mục khi đổi mô hình embedding</div>
+</div>
+<div class="zone svc dash" style="margin:0">
+<div class="zt">Ổ đĩa</div>
+<div class="sd">File tải lên, file Excel/PDF xuất ra, bản sao lưu, khoá mã hoá</div>
+</div>
+</div>
+
+</div>
+</div>
+<div class="arrow">↓ chỉ đọc qua mạng nội bộ &nbsp;·&nbsp; ↓ HTTPS ra Internet</div>
+
+<div class="outside">
+<div class="zone sql">
+<div class="zt">Máy chủ SQL Server công ty</div>
+<div class="zs">Máy riêng trong mạng nội bộ, không thuộc máy chủ ứng dụng</div>
+<div class="step"><div class="sh">IPMS, RFTPMS</div><div class="sd">Nguồn dữ liệu nghiệp vụ. Hệ thống chỉ đọc, không ghi</div></div>
+</div>
+<div class="zone net">
+<div class="zt">Internet / đám mây</div>
+<div class="zs">Ngoài mạng nội bộ, tính phí theo token</div>
+<div class="step" style="margin-bottom:8px"><div class="sh">Nhà cung cấp mô hình chat</div><div class="sd">Gemini (đang dùng), OpenAI, Anthropic. Không làm embedding</div></div>
+<div class="step"><div class="sh">Tìm web và MCP</div><div class="sd">DuckDuckGo, máy chủ MCP bên ngoài</div></div>
+</div>
+</div>
+
+<h2>2. Nhận định: embedding có chạy khi người dùng hỏi không?</h2>
+<p><b>Có.</b> Cấu hình hiện tại bật embedding (<code>EMBEDDING_ENABLED=true</code>). Vì vậy với gần như mọi câu hỏi, hệ thống nhúng câu hỏi bằng <code>bge-m3</code> trước khi tìm kiếm. Chi tiết theo từng nhánh:</p>
+<div class="table-wrap">
+<table>
+<tr><th>Bước / nhánh</th><th>Có nhúng câu hỏi?</th><th>Mục đích</th></tr>
+<tr><td>6a. Câu hỏi về dữ liệu</td><td class="yes">Có, mỗi câu</td><td>Tìm bảng, cột liên quan (kết hợp từ khoá và vector); đồng thời xác định câu hỏi có nhắm vào tài liệu không</td></tr>
+<tr><td>5. Hỏi theo tài liệu đã chọn</td><td class="yes">Có</td><td>Tìm đoạn văn liên quan trong tài liệu</td></tr>
+<tr><td>6b. Mô hình tự gọi công cụ tìm tài liệu / trí nhớ</td><td class="yes">Có, khi được gọi</td><td>Tìm thêm ngữ cảnh trong lúc mô hình xử lý</td></tr>
+<tr><td>Câu chào hỏi xã giao</td><td class="no">Không</td><td>Bỏ qua bước tìm lược đồ</td></tr>
+<tr><td>5. Nhánh tìm web</td><td class="no">Không</td><td>Dùng kết quả tìm web thay cho tìm nội bộ</td></tr>
+</table>
+</div>
+<p>Lúc hỏi, mỗi lần chỉ nhúng một câu ngắn nên tải rất nhẹ. Tải lớn của embedding nằm ở luồng nền: nhúng hàng loạt đoạn tài liệu khi tải lên, đồng bộ lược đồ dữ liệu, lập lại chỉ mục. Luồng nền chạy riêng và không chặn chat.</p>
+
+<h2>3. Đề xuất phần cứng cho phần embedding</h2>
+<p>Với cấu hình hiện tại, embedding chạy ngay trên máy chủ ứng dụng, nên máy chủ cần có phần cứng phù hợp để chạy mô hình này ổn định.</p>
+<ul>
+<li>Embedding chạy trên máy chủ qua Ollama (<code>EMBEDDING_BASE_URL=http://127.0.0.1:11434</code>). Mô hình chat Gemini chạy trên đám mây và không làm embedding, nên không thay được phần này.</li>
+<li><code>bge-m3</code> là mô hình nhỏ, khoảng 1,2 GB RAM, chạy nhanh hơn khi máy có GPU (ví dụ chip Apple hoặc card đồ hoạ rời).</li>
+<li>Nếu Ollama trên máy chủ ngừng chạy, phần tìm theo nghĩa sẽ báo lỗi chứ không tự chuyển sang cách khác (<code>EMBEDDING_FALLBACK_MODE=error</code>).</li>
+<li>Có thể đưa embedding sang máy khác bằng cách đổi <code>EMBEDDING_BASE_URL</code>. Khi đó mỗi câu hỏi sẽ thêm một lượt gọi qua mạng nội bộ.</li>
+</ul>
+
+<h3>Gợi ý cấu hình máy chủ</h3>
+<p>Một máy nhỏ gọn như Mac mini là một lựa chọn phù hợp; máy khác có cấu hình tương đương cũng dùng được.</p>
+<div class="table-wrap">
+<table>
+<tr><th>Phương án</th><th>Thành phần chạy trên máy</th><th>RAM đề xuất</th></tr>
+<tr><td>Dùng mô hình chat đám mây (hiện tại)</td><td>Node.js, PostgreSQL, Qdrant, Ollama + bge-m3</td><td>16 GB</td></tr>
+<tr><td>Thêm mô hình chat cục bộ</td><td>Như trên + qwen3.5:9b</td><td>24–32 GB</td></tr>
+</table>
+</div>
+<p class="small">Docker, Ollama và ứng dụng dùng chung RAM của máy, nên RAM là thông số quan trọng nhất. Con số trên là ước tính, chưa đo thực tế.</p>
+
+<div class="note"><b>Chưa kiểm chứng:</b> chưa đo thời gian nhúng câu hỏi và mức dùng RAM thực tế trên máy chủ. Nên đo thử trên máy dự kiến trước khi chốt cấu hình.</div>
+
+</main>
+</body>
+</html>

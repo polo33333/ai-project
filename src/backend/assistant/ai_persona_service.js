@@ -34,6 +34,22 @@ class AiPersonaService {
     return { ...this.persona };
   }
 
+  /**
+   * Persona của lượt hỏi đang chạy: persona chung, hoặc persona riêng của hệ thống tích hợp
+   * (kh_persona trong bản đăng ký client) khi câu hỏi đến qua kênh tích hợp. Hướng dẫn bổ sung
+   * chung vẫn áp dụng; hướng dẫn của hệ thống tích hợp được thêm sau.
+   */
+  effectivePersona() {
+    const base = this.getPersona();
+    const integration = require('../governance/context').current()?.principal?.integration;
+    const own = integration?.persona;
+    // Skills of the host system that fit this question (kh_skills, "answer"), after its persona instructions.
+    const skills = integration?.skills?.answer ? `Kỹ năng riêng của hệ thống này (áp dụng cho câu hỏi hiện tại):\n${integration.skills.answer}` : '';
+    if (!own && !skills) return base;
+    return { ...base, name: own?.name || base.name, role: own?.role || base.role, tone: own?.tone || base.tone,
+      systemPromptExtra: [base.systemPromptExtra, own?.instructions, skills].filter(Boolean).join('\n\n') };
+  }
+
   /** Cập nhật persona và lưu vào file */
   updatePersona(updates) {
     const allowed = ['name', 'role', 'language', 'tone', 'traits', 'greeting', 'quickPrompts', 'systemPromptExtra'];
@@ -53,7 +69,7 @@ class AiPersonaService {
    * @param {Array}  tools         - Danh sách tools đã đăng ký
    */
   buildSystemPrompt(schemaContext = '', tools = [], { includeToolDescriptions = true } = {}) {
-    const p = this.persona;
+    const p = this.effectivePersona();
     const toneDesc = TONE_SYSTEM_PROMPTS[p.tone] || TONE_SYSTEM_PROMPTS.professional_friendly;
     const traitsStr = (p.traits || []).join(', ');
 

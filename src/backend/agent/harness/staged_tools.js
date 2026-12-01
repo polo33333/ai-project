@@ -14,7 +14,10 @@ function select(definitions, { completed = [], catalog = false, workflowReferenc
   if (done.has('list_workflows') || workflowReference) {
     for (const name of ['get_workflow_status', 'resume_workflow', 'cancel_workflow']) allowed.add(name);
   }
-  if (done.has('search_schema') && (catalog || done.has('list_workflows'))) allowed.add('execute_sql_query');
+  // Workflow discovery comes first only when this client can run it; without
+  // list_workflows, SQL would otherwise never become available to the model.
+  const canDiscoverWorkflows = definitions.some(tool => (tool.function?.name || tool.name) === 'list_workflows');
+  if (done.has('search_schema') && (catalog || done.has('list_workflows') || !canDiscoverWorkflows)) allowed.add('execute_sql_query');
   if (completed.filter(name => name === 'search_schema').length >= (schemaRepairNeeded ? 4 : 2)) allowed.delete('search_schema');
   if (done.has('search_schema')) allowed.add('get_join_path');
   if (done.has('list_sql_metrics')) allowed.add('query_sql_metric');

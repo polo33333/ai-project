@@ -45,12 +45,12 @@
   <!-- Chat History Table -->
   <section class="audit-data-panel" aria-label="Lịch sử yêu cầu AI">
   <div class="module-section-heading"><div><h3>Lịch sử yêu cầu AI</h3><p>Đối chiếu nội dung, model xử lý và kết quả của từng yêu cầu.</p></div></div>
-  <form class="chat-export" id="chat-export-form" onsubmit="exportChatHistory(event)" aria-labelledby="chat-export-title">
+  <form class="chat-export" id="chat-export-form" onsubmit="exportChatHistory(event)" onchange="onChatHistoryFilterChange(event)" aria-labelledby="chat-export-title">
     <div class="chat-export-head">
-      <span class="chat-export-icon" aria-hidden="true"><i class="fa-solid fa-file-export"></i></span>
+      <span class="chat-export-icon" aria-hidden="true"><i class="fa-solid fa-filter"></i></span>
       <div>
-        <strong id="chat-export-title">Xuất dữ liệu để dò lỗi</strong>
-        <p>Tải các lượt chat kèm SQL, công cụ đã gọi và chẩn đoán để phân tích.</p>
+        <strong id="chat-export-title">Lọc và xuất lượt chat</strong>
+        <p>Bảng bên dưới hiện đúng các lượt sẽ được xuất, kèm SQL, công cụ đã gọi và chẩn đoán để dò lỗi.</p>
       </div>
     </div>
     <div class="chat-export-fields">
@@ -60,13 +60,6 @@
           <label><input type="radio" name="channel" value="all" checked><span>Tất cả</span></label>
           <label><input type="radio" name="channel" value="embed"><span>Embed Chat</span></label>
           <label><input type="radio" name="channel" value="page"><span>Page Chat</span></label>
-        </div>
-      </fieldset>
-      <fieldset class="chat-export-field">
-        <legend>Định dạng</legend>
-        <div class="chat-export-segment">
-          <label title="Đầy đủ chi tiết, hợp để phân tích bằng AI hoặc script"><input type="radio" name="format" value="json" checked><span><i class="fa-solid fa-code" aria-hidden="true"></i> JSON</span></label>
-          <label title="Bảng tóm tắt, mở bằng Excel"><input type="radio" name="format" value="csv"><span><i class="fa-solid fa-table" aria-hidden="true"></i> CSV</span></label>
         </div>
       </fieldset>
       <fieldset class="chat-export-field chat-export-period">
@@ -92,21 +85,30 @@
           <option value="">Tất cả</option>
         </select>
       </label>
+      <fieldset class="chat-export-field chat-export-issues">
+        <legend>Lọc thêm</legend>
+        <label class="chat-export-toggle">
+          <input type="checkbox" name="issues" value="1">
+          <span class="chat-export-switch" aria-hidden="true"></span>
+          <span>Chỉ lượt lỗi hoặc bị chê</span>
+        </label>
+      </fieldset>
+    </div>
+    <div class="chat-export-search-row">
+      <label class="chat-history-search" for="chat-history-search">
+        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        <input type="search" id="chat-history-search" name="q" maxlength="200" placeholder="Tìm câu hỏi, người dùng, model, nguồn chat, trạng thái…" aria-label="Tìm kiếm lịch sử trò chuyện" oninput="searchChatHistory()" onkeydown="if(event.key==='Enter'){event.preventDefault();searchChatHistory(true);}">
+      </label>
     </div>
     <div class="chat-export-foot">
-      <label class="chat-export-toggle">
-        <input type="checkbox" name="issues" value="1">
-        <span class="chat-export-switch" aria-hidden="true"></span>
-        <span>Chỉ lượt lỗi hoặc bị chê</span>
-      </label>
-      <span class="chat-export-status" role="status" aria-live="polite"></span>
-      <button type="submit" class="btn-primary chat-export-submit"><i class="fa-solid fa-download" aria-hidden="true"></i> Xuất tệp</button>
+      <span class="chat-export-status" role="status" aria-live="polite">Đang tải…</span>
+      <div class="chat-export-segment" role="radiogroup" aria-label="Định dạng tệp xuất">
+        <label title="Đầy đủ chi tiết, hợp để phân tích bằng AI hoặc script"><input type="radio" name="format" value="json" checked><span><i class="fa-solid fa-code" aria-hidden="true"></i> JSON</span></label>
+        <label title="Bảng tóm tắt, mở bằng Excel"><input type="radio" name="format" value="csv"><span><i class="fa-solid fa-table" aria-hidden="true"></i> CSV</span></label>
+      </div>
+      <button type="submit" class="btn-primary chat-export-submit" disabled><i class="fa-solid fa-download" aria-hidden="true"></i> <span class="chat-export-count">Xuất tệp</span></button>
     </div>
   </form>
-  <label class="chat-history-search" for="chat-history-search">
-    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-    <input type="search" id="chat-history-search" placeholder="Tìm câu hỏi, người dùng, model, nguồn chat, trạng thái…" aria-label="Tìm kiếm lịch sử trò chuyện" oninput="searchChatHistory()">
-  </label>
   <div class="system-tools-card data-table-container chat-history-table-wrap">
     <table class="custom-table chat-history-table">
       <thead>

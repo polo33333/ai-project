@@ -23,3 +23,22 @@ test('fenced model JSON and numeric strings retain the configured category type'
   const text = '```json\n' + JSON.stringify({ filters: [{ ...filter, value: '42' }] }) + '\n```';
   assert.equal(decodeScope(text, typedTables).filters[0].value, 42);
 });
+
+test('request text filters accept the stored name or a LIKE that keeps the user wording', () => {
+  const ward = { table: 'M_Master', column: 'Name', value: 'Tân Sơn Hòa' };
+  const org = { table: 'T_Organization', column: 'OrganizationName', value: 'mobifone' };
+  const base = "SELECT b.BTSCode FROM T_BTS b JOIN T_Organization o ON b.OrganizationID = o.OrganizationID JOIN M_Master w ON b.WardID = w.MasterID WHERE ";
+  const ok = where => matchesScope(base + where, [ward, org], { textMatch: true });
+  assert.equal(ok("w.Name LIKE N'%Tân Sơn Hòa%' AND o.OrganizationName LIKE N'%MobiFone%'"), true);
+  assert.equal(ok("w.Name = N'Phường Tân Sơn Hòa' AND o.OrganizationName = N'MobiFone'"), true);
+  for (const where of [
+    "w.Name LIKE N'%Tân%' AND o.OrganizationName LIKE N'%MobiFone%'",
+    "w.Name NOT LIKE N'%Tân Sơn Hòa%' AND o.OrganizationName LIKE N'%MobiFone%'",
+    "w.Name LIKE N'%Tân Sơn Hòa%' OR o.OrganizationName LIKE N'%MobiFone%'",
+    "w.Name LIKE N'%Tân Sơn Hòang%' AND o.OrganizationName LIKE N'%MobiFone%'",
+    "w.Name LIKE N'%Tân Sơn Hòa%'"
+  ]) assert.equal(ok(where), false, where);
+  // Without textMatch (configured category codes) only the exact value holds.
+  assert.equal(matchesScope(base + "o.OrganizationName LIKE N'%mobifone%'", [org]), false);
+  assert.equal(matchesScope(base + "o.OrganizationName = N'mobifone'", [org]), true);
+});

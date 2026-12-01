@@ -58,6 +58,7 @@ const schema = Object.entries(defaults).map(([key, value]) => ({
         : /^(AI_SCHEMA|SQL_)/.test(key) ? 'Ngữ cảnh và quan hệ CSDL'
           : /^(APP_STORAGE|APP_PG)/.test(key) ? 'Lưu trữ PostgreSQL'
             : /^(MCP_)/.test(key) ? 'MCP và công cụ'
+            : /^(INTEGRATION_)/.test(key) ? 'Tích hợp hệ thống'
               : safeServerKeys.includes(key) || /^(PORT|NODE_ENV|TRUST_PROXY|API_BODY|CHAT_RATE|KNOWLEDGEHUB_)/.test(key) ? 'Máy chủ' : 'Kho tri thức và embedding',
   type: choices[key] ? 'select' : /^(true|false)$/.test(value) ? 'boolean'
     : /^\d+(\.\d+)?$/.test(value) ? 'number' : urlKeys.has(key) ? 'url' : 'text',

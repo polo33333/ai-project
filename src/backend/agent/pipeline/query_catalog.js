@@ -55,7 +55,10 @@ function build(selection, { include = [], policy = null, dictionary = require('.
       label: model.entity || String(table.tableDescription || '').split(/[.\n]/)[0].slice(0, 80), columns, defaults,
       grain: model.grain || '', money: (model.monetaryFields || []).filter(field => columns.has(key(field))),
       defaultMeasure: columns.has(key(table.defaultMetric)) ? table.defaultMetric : '',
-      dateColumn: columns.has(key(table.defaultTimeColumn)) ? table.defaultTimeColumn : '' });
+      dateColumn: columns.has(key(table.defaultTimeColumn)) ? table.defaultTimeColumn : '',
+      // Named date conditions whose columns are all visible here (a hidden or blocked column drops the rule).
+      rules: (model.namedFilters || []).filter(rule => rule.anyOf.every(item => columns.has(key(item.column))))
+        .map(rule => ({ ...structuredClone(rule), anyOf: rule.anyOf.map(item => ({ ...item, column: columns.get(key(item.column)).name })) })) });
   }
   const relations = verified.filter(relation => tables.has(key(relation.sourceTable)) && tables.has(key(relation.targetTable))
     && relation.columnPairs.every(pair => tables.get(key(relation.sourceTable)).columns.has(key(pair.sourceColumn))
@@ -102,6 +105,10 @@ function describe(catalog) {
       const fk = foreignKey(catalog, entry.tableName, item.name);
       lines.push(`  ${item.name} ${item.type}${item.pk ? ' PK' : ''}${item.label ? ` "${item.label}"` : ''}`
         + (fk ? ` -> ${fk.toTable}${fk.role ? ` [${fk.role}]` : ''}${fk.display ? ` shows ${fk.display}` : ''}` : ''));
+    }
+    for (const rule of entry.rules || []) {
+      const days = item => `${item.column} from TODAY${item.fromDays ? `${item.fromDays > 0 ? '+' : ''}${item.fromDays}` : ''} to TODAY${item.toDays >= 0 ? '+' : ''}${item.toDays} days`;
+      lines.push(`  RULE ${rule.id} "${rule.label}" = ${rule.anyOf.map(days).join(' OR ')} (words: ${rule.terms.join(', ')}; applied by the backend)`);
     }
   }
   if (catalog.metrics?.length) {

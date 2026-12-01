@@ -51,7 +51,7 @@ function resolve(scope, name) {
     return entry;
   }
   // Without packages, a table unknown to the dictionary is judged by name only.
-  if (scope.open && scope.inCeiling(name) && !scope.hiddenName(name) && !scope.packageFor.has(key(name)) && !scope.packageFor.has(`dbo.${key(name)}`))
+  if (scope.open && scope.inCeiling(name) && !scope.hiddenName(name) && !scope.restrictedName?.(name) && !scope.packageFor.has(key(name)) && !scope.packageFor.has(`dbo.${key(name)}`))
     return { level: 'full', columns: null, keys: new Set(), known: null, table: { tableName: name }, blocked: scope.blockedName, hasBlocked: scope.policy.sql.blockedColumns.length > 0 };
   throw deny('SQL_TABLE_DENIED', scopes.denialMessage(scope, name));
 }
@@ -107,7 +107,7 @@ function check(sql, source) {
   const validation = guard.validateSqlQuery(sql);
   if (!validation.safe) throw Object.assign(new Error(validation.error), { code: 'SQL_READ_ONLY_DENIED', statusCode: 403 });
   const scope = scopes.forCurrent(source), sqlPolicy = scope.policy.sql;
-  const restricted = sqlPolicy.allowedTables.length || sqlPolicy.blockedColumns.length || sqlPolicy.hiddenTables.length || !scope.open;
+  const restricted = sqlPolicy.allowedTables.length || sqlPolicy.blockedColumns.length || sqlPolicy.hiddenTables.length || !scope.open || scope.limited;
   const parser = new Parser();
   const neutral = sql => sql.replace(/@[a-zA-Z][a-zA-Z0-9_]*/g, 'NULL');
   if (!restricted) {

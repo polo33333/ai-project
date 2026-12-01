@@ -43,7 +43,7 @@ function view({ type, resource }) {
     inherited: type === 'document' && Boolean(folderId) && (!own || Boolean(own.inheritFrom)), folderId,
     functionGroups: groups.list().filter(group => (group.sources?.[kind] || []).includes(resource.id)).map(group => group.id),
     legacy: Boolean(policy.legacyRoles?.length || policy.legacyEmbeds?.length),
-    ...(type === 'sql' ? { tableCount: dictionary.tablesStore.filter(table => table.dbSourceId === resource.id && table.isActive !== false).length, ...orphanTables(resource, policy) } : {}),
+    ...(type === 'sql' ? { isDefault: resource.isDefault === true, tableCount: dictionary.tablesStore.filter(table => table.dbSourceId === resource.id && table.isActive !== false).length, ...orphanTables(resource, policy) } : {}),
     ...(type === 'document' ? { sourcePath: Boolean(resource.sourcePath) } : {}) };
 }
 // Accounts are listed when the account store is configured (it always is outside tests).
@@ -328,7 +328,7 @@ async function handle(req, res, pathname, account, readBody) {
       if (req.method === 'GET') {
         const { roles, folders, library } = services();
         send(200, { groups: groups.list().map(group => ({ ...group, impact: groups.impact(group.id) })), roles: roles.list(), capabilities: roles.capabilities,
-          catalog: { sql: sql.dbSources.map(source => ({ id: source.id, name: nameOf(source), mode: rules.normalize(source.governedPolicy).access.mode, packages: rules.normalize(source.governedPolicy).sql.packages.map(item => ({ id: item.id, name: item.name, tables: item.tables.length, base: item.base })) })),
+          catalog: { sql: sql.dbSources.map(source => ({ id: source.id, name: nameOf(source), isDefault: source.isDefault === true, mode: rules.normalize(source.governedPolicy).access.mode, packages: rules.normalize(source.governedPolicy).sql.packages.map(item => ({ id: item.id, name: item.name, tables: item.tables.length, base: item.base })) })),
             documents: library.documents.map(document => ({ id: document.id, name: nameOf(document), mode: require('./context').policyFor(document, 'document').policy.access.mode })),
             watchfolders: (folders.folders || []).map(folder => ({ id: folder.id, name: folder.path, mode: rules.normalize(folder.governedPolicy).access.mode })),
             workflows: await workflowPackages() } });

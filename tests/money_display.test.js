@@ -19,7 +19,8 @@ test('grounded answers format currency consistently in prose, tables and compari
   for(const options of [{},{forceTable:true},{forceTable:true,comparison:true}]) {
     const reply=buildSqlRowsFallbackReply(call,{},options);
     assert.match(reply,/6\.652\.704 ₫/);
-    assert.match(reply,/1234/);
+    assert.doesNotMatch(reply,/1234|EmployeeID/);
+    assert.match(buildSqlRowsFallbackReply(call,{},{...options,showIdentifiers:true}),/1234/);
   }
   assert.equal(result.rows[0].FinalTotalAmount,6652704);
 });

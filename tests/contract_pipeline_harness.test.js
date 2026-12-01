@@ -58,10 +58,13 @@ test('v2 starts an exactly matching workflow with question-grounded inputs only'
 
 test('a failed workflow falls back to a data contract with a chart built from the same rows', async t => {
   const rows = [{ 'Tháng': new Date('2025-01-01T00:00:00Z'), 'Tổng Sản lượng': 10 }, { 'Tháng': new Date('2025-02-01T00:00:00Z'), 'Tổng Sản lượng': 12 }];
+  // "7 tháng" is a window counted from today: the data contract must limit the date to it.
+  const since = require('../src/backend/services/request_time').create('vẽ biểu đồ sản lượng 7 tháng').monthWindow.start;
   const { result, seen } = await run(t, { workflowStatus: 'FAILED', rows, contracts: [
     { kind: 'workflow', workflow: { templateId: 'test/report', inputs: { months: '7' }, evidence: { months: '7 tháng' } } },
     { kind: 'data', root: 'TestRows', operation: 'aggregate', measures: [{ ref: 'Qty', aggregation: 'SUM' }],
-      groupBy: [{ ref: 'TestRows.DocDate', grain: 'month' }], output: { chart: 'line' } }] });
+      groupBy: [{ ref: 'TestRows.DocDate', grain: 'month' }], filters: [{ ref: 'TestRows.DocDate', operator: 'gte', value: since, evidence: '7 tháng' }],
+      output: { chart: 'line' } }] });
   assert.equal(seen.runs.length, 1);
   assert.equal(seen.sql.length, 1);
   assert.deepEqual(seen.charts[0].labels, ['2025-01', '2025-02']);
@@ -161,7 +164,7 @@ test('a list "theo X" without a file selects X and shows the records group by gr
   assert.match(sql, /\[Dept\]/, 'the group column is selected even when fields omit it');
   assert.equal(seen.exports.length, 0);
   assert.match(result.replyText, /Chia theo \*\*Phòng\*\* thành \*\*2\*\* nhóm\./);
-  assert.match(result.replyText, /\*\*CSKH \(2\)\*\*\n\n\|[^\n]+\n\| --- [^\n]+\n\| 1 \| CSKH \|\n\| 3 \| CSKH \|/);
+  assert.match(result.replyText, /\*\*CSKH \(2\)\*\*\n\n\|[^\n]+\n\| --- [^\n]+\n\| CSKH \|\n\| CSKH \|/);
   assert.match(result.replyText, /\*\*Kỹ thuật \(1\)\*\*/);
 });
 
@@ -174,8 +177,8 @@ test('one file per group is exported from the verified rows of each group', asyn
   assert.match(result.replyText, /\[CSKH\]\(\/api\/exports\/Bao_cao_CSKH\.xlsx\) — 2 bản ghi/);
   // The listed rows are split the same way as the files.
   assert.match(result.replyText, /thành \*\*2\*\* nhóm\./);
-  assert.match(result.replyText, /\*\*CSKH \(2\)\*\*\n\n\|[^\n]+\n\| --- [^\n]+\n\| 1 \| CSKH \|\n\| 3 \| CSKH \|/);
-  assert.match(result.replyText, /\*\*Kỹ thuật \(1\)\*\*\n\n\|[^\n]+\n\| --- [^\n]+\n\| 2 \| Kỹ thuật \|/);
+  assert.match(result.replyText, /\*\*CSKH \(2\)\*\*\n\n\|[^\n]+\n\| --- [^\n]+\n\| CSKH \|\n\| CSKH \|/);
+  assert.match(result.replyText, /\*\*Kỹ thuật \(1\)\*\*\n\n\|[^\n]+\n\| --- [^\n]+\n\| Kỹ thuật \|/);
   assert.equal((result.replyText.match(/Đã tra cứu được/g) || []).length, 1, 'one introduction for all groups');
 });
 

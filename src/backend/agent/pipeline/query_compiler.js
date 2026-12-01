@@ -12,6 +12,8 @@ const fail = (code, detail) => Object.assign(new Error(detail ? `${code}: ${deta
 const key = catalogApi.key;
 const fold = value => String(value ?? '').normalize('NFC').toLocaleLowerCase('vi').replace(/\s+/g, ' ').trim();
 const DATE_TYPES = new Set(['date', 'datetime', 'datetime2', 'smalldatetime', 'datetimeoffset']);
+const TEXT_TYPES = new Set(['char', 'varchar', 'nchar', 'nvarchar', 'text', 'ntext']);
+const LONG_TEXT_TYPES = new Set(['text', 'ntext']);
 const NUMERIC_TYPES = new Set(['tinyint', 'smallint', 'int', 'bigint', 'decimal', 'numeric', 'float', 'real', 'money', 'smallmoney']);
 const AGGREGATE_LABELS = { SUM: 'Tổng', AVG: 'Trung bình', COUNT: 'Số lượng', MIN: 'Nhỏ nhất', MAX: 'Lớn nhất' };
 const quote = name => `[${String(name).replaceAll(']', ']]')}]`;
@@ -51,7 +53,7 @@ function rawAggregationMeasure(measure, catalog) {
   return { ...raw, aggregation: named, ref: raw.ref || (named === 'COUNT' ? '*' : raw.ref) };
 }
 
-function compile(contract, catalog, { question = '', previousQuestion = '', resultValues = new Set() } = {}) {
+function compile(contract, catalog, { question = '', previousQuestion = '', resultValues = new Set(), today = null } = {}) {
   if (contract.measures?.length) contract = { ...contract, measures: contract.measures.map(measure => rawAggregationMeasure(measure, catalog)) };
   const root =catalogApi.table(catalog, contract.root || metricRoot(contract, catalog));
   if (!root) throw fail('V2_ROOT_UNKNOWN', contract.root);
@@ -121,6 +123,7 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
 
   // Filters: grounded in the question (or the previous one for carried scope).
   const where = [], requestFilters = [], scope = [], textFilters = [], exclusions = [];
+  let dateFiltered = false; // a range or bound on a date column (or a named date rule) limits the rows
   for (const [filterIndex, filter] of (contract.filters || []).entries()) {
     const ref = resolve(filter.ref);
     const operator = filter.operator || 'eq';
@@ -135,6 +138,7 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
       const ranges = (filter.values?.length ? filter.values : [value]).map(item => ({ item, range: dateRange(item) }));
       if (ranges.some(entry => !entry.range)) throw fail('V2_PERIOD_INVALID', ranges.find(entry => !entry.range).item);
       where.push(`(${ranges.map(({ range }) => `(${ref.expr} >= '${range.from}' AND ${ref.expr} < '${range.to}')`).join(' OR ')})`);
+      dateFiltered = true;
       scope.push(`${name}: ${ranges.map(({ range }) => `${dmy(range.from)} – trước ${dmy(range.to)}`).join('; ')}`);
       continue;
     }
@@ -142,6 +146,7 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
       const range = dateRange(value ?? filter.values?.[0]);
       if (!range) throw fail('V2_PERIOD_INVALID', String(value));
       where.push(`${ref.expr} >= '${range.from}' AND ${ref.expr} < '${range.to}'`);
+      dateFiltered = true;
       requestFilters.push({ ...identity, value, ...range, dateOnly: type === 'date' });
       scope.push(`${name}: ${dmy(range.from)} – trước ${dmy(range.to)}`);
       continue;
@@ -151,6 +156,7 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
       if (DATE_TYPES.has(type)) {
         if (!isoDate(value)) throw fail('V2_DATE_INVALID', String(value));
         where.push(`${ref.expr} ${sign} '${value}'`); scope.push(`${name} ${sign} ${dmy(value)}`);
+        dateFiltered = true;
       } else {
         if (!NUMERIC_TYPES.has(type) || !Number.isFinite(Number(value))) throw fail('V2_FILTER_TYPE', ref.column.name);
         where.push(`${ref.expr} ${sign} ${Number(value)}`); scope.push(`${name} ${sign} ${value}`);
@@ -158,7 +164,13 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
       continue;
     }
     if (operator === 'isNull' || operator === 'notNull') {
-      where.push(`${ref.expr} IS ${operator === 'isNull' ? '' : 'NOT '}NULL`); scope.push(`${name} ${operator === 'isNull' ? 'trống' : 'có giá trị'}`);
+      // A text column often stores "no value" as '' or spaces instead of NULL: for text, "có giá trị"
+      // means not NULL and not blank, "trống" means NULL or blank.
+      if (TEXT_TYPES.has(type)) {
+        const text = LONG_TEXT_TYPES.has(type) ? `CAST(${ref.expr} AS nvarchar(max))` : ref.expr;
+        where.push(operator === 'isNull' ? `(${ref.expr} IS NULL OR LTRIM(RTRIM(${text})) = N'')` : `(${ref.expr} IS NOT NULL AND LTRIM(RTRIM(${text})) <> N'')`);
+      } else where.push(`${ref.expr} IS ${operator === 'isNull' ? '' : 'NOT '}NULL`);
+      scope.push(`${name} ${operator === 'isNull' ? 'trống' : 'có giá trị'}`);
       continue;
     }
     // A flag ("hiện hữu", "đang hoạt động") only has two values; its grounding
@@ -197,6 +209,20 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
       where.push(`${ref.expr} = ${sqlValues[0]}`); scope.push(`${name} = ${value}`);
       requestFilters.push({ ...identity, value: NUMERIC_TYPES.has(type) ? Number(value) : value });
     } else throw fail('V2_OPERATOR_UNSUPPORTED', operator);
+  }
+
+  // Named conditions of the root ("sắp hết hạn"): applied whenever the question uses their words,
+  // whatever the contract says, counted from the request day; inclusive bounds, columns OR-ed.
+  const namedRules = [];
+  const asked = fold(question);
+  for (const rule of root.rules || []) {
+    if (!isoDate(today) || !rule.terms.some(term => mentions(asked, term))) continue;
+    const day = offset => new Date(Date.parse(`${today}T00:00:00Z`) + offset * 86400000).toISOString().slice(0, 10);
+    const parts = rule.anyOf.map(item => `(t0.${quote(item.column)} >= '${day(item.fromDays)}' AND t0.${quote(item.column)} <= '${day(item.toDays)}')`);
+    where.push(parts.length > 1 ? `(${parts.join(' OR ')})` : parts[0]);
+    scope.push(`${rule.label}: ${dmy(day(rule.anyOf[0].fromDays))} – ${dmy(day(rule.anyOf[0].toDays))}`);
+    namedRules.push(rule.id);
+    dateFiltered = true;
   }
 
   const select = [], groupBy = [], outputs = [];
@@ -325,7 +351,7 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
   const singleUse = requestFilters.filter(item => joinPlan.tableRefs.filter(ref => key(ref.tableName) === key(item.table)).length === 1);
   if (!require('../harness/schema_scope').matchesScope(sql, singleUse)) throw fail('V2_SELF_CHECK_SCOPE');
   const metrics = outputs.filter(item => item.metric).map(item => ({ id: item.metric, version: item.metricVersion }));
-  return { sql, joinPlan, requestFilters, textFilters, exclusions, outputs, scope, operation, root: root.tableName, analysis: contract.analysis || 'none', metrics };
+  return { sql, joinPlan, requestFilters, textFilters, exclusions, outputs, scope, operation, root: root.tableName, analysis: contract.analysis || 'none', metrics, namedRules, dateFiltered };
 }
 
 module.exports = { compile, metricRoot };

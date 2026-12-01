@@ -146,12 +146,15 @@ function checkSql(s, call, args) {
     } catch { rejection = 'INVALID_SQL'; detail = 'SQL could not be parsed. Use a valid SELECT with explicit requested columns.'; }
   }
   const sqlEvaluation = trainingService.evaluateSql(args.sql, plan);
-  if (!rejection && !require('../../schema_scope').matchesScope(args.sql, plan.requestFilters)) {
+  if (!rejection && !require('../../schema_scope').matchesScope(args.sql, plan.requestFilters, { textMatch: true })) {
     rejection = 'REQUEST_FILTER_REQUIRED';
     // Spell each predicate as SQL: a period is a half-open range, not `= '2024-02'`.
+    // Text is the user's wording, so a LIKE containing it also satisfies the filter.
     const required = plan.requestFilters.map(filter => filter.from
       ? `${filter.table}.${filter.column} >= '${filter.from}' AND ${filter.table}.${filter.column} < '${filter.to}'`
-      : `${filter.table}.${filter.column} = ${JSON.stringify(filter.value)}`).join('; ');
+      : typeof filter.value === 'string'
+        ? `${filter.table}.${filter.column} = ${JSON.stringify(filter.value)} (or LIKE ${JSON.stringify(`%${filter.value}%`)})`
+        : `${filter.table}.${filter.column} = ${JSON.stringify(filter.value)}`).join('; ');
     detail = `SQL must retain every explicitly requested predicate, including related-table filters (JOIN the verified relationship when the column is on another table): ${required}. Correct the WHERE clause, do not return a broader preview.`;
   }
   const scopeFailures = require('../../../../memory/result_scope').assess({ args, result: { sql: args.sql } },

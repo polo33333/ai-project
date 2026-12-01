@@ -33,12 +33,13 @@ async function finalizeAnswer(s) {
         .flatMap(call => call.result?.documents || [])].map(item => item.citationIndex));
       const retainedMarkers = [...new Set(citedMarkers.filter(marker => knownMarkers.has(marker)))];
       reply = buildSqlRowsFallbackReply({ ...sql, result: { ...sql.result, rows: security.sanitizeTabularRows(sql.result.rows) } }, plan.columnDisplayNames,
-        { forceTable: plan.presentation === 'table' || plan.requestContract?.presentation === 'table', comparison: plan.conversationState?.operation === 'compare', displayIdentityColumns: plan.displayIdentityColumns, resultGroupBy: plan.resultGroupBy });
+        { forceTable: plan.presentation === 'table' || plan.requestContract?.presentation === 'table', comparison: plan.conversationState?.operation === 'compare', displayIdentityColumns: plan.displayIdentityColumns, resultGroupBy: plan.resultGroupBy,
+          showIdentifiers: require('../grounded_reply').asksForIdentifiers(question) });
       if (retainedMarkers.length) reply += `\n\nTài liệu đối chiếu: ${retainedMarkers.map(marker => `[${marker}]`).join(' ')}.`;
       finishReason = undefined;
       trace.steps.push({ type: 'GROUNDED_RESULT_RENDER' });
     }
-    if(plan.semanticGroups)reply=require('../semantic_groups').render(plan.semanticGroups,toolCalls,(call,names)=>buildSqlRowsFallbackReply({...call,result:{...call.result,rows:security.sanitizeTabularRows(call.result.rows)}},names),plan.columnDisplayNames,call=>require('../completion_policy').assessSqlEvidence(call,plan)?.accepted);
+    if(plan.semanticGroups)reply=require('../semantic_groups').render(plan.semanticGroups,toolCalls,(call,names)=>buildSqlRowsFallbackReply({...call,result:{...call.result,rows:security.sanitizeTabularRows(call.result.rows)}},names,{showIdentifiers:require('../grounded_reply').asksForIdentifiers(question)}),plan.columnDisplayNames,call=>require('../completion_policy').assessSqlEvidence(call,plan)?.accepted);
     const exported = toolCalls.find(call => call.toolName === 'export_data' && call.success && call.result?.downloadUrl);
     const chart = toolCalls.find(call => call.toolName === 'render_chart' && call.success && call.result?.chartSpec);
     if (plan.outputs?.chart && !chart && sql) reply += '\n\nĐã lấy được số liệu, nhưng chưa tạo được biểu đồ. Vui lòng thử lại.';

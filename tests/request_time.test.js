@@ -89,9 +89,11 @@ test('both date tools use the same frozen request clock', async () => {
   const range = await new ResolveDateRangeTool().run({ unit: 'day' }, context);
   const date = await new GetDateTimeTool().run({}, context);
   assert.equal(range.start, '2026-10-23');
-  assert.equal(date.isoUtc, now.toISOString());
-  const registered = await registry.executeTool('resolve_date_range', { unit: 'day' }, context);
-  assert.equal(registered.result.start, range.start);
+  assert.equal(date.date, '2026-10-23');assert.equal(date.time, '01:10:00');
+  const registered = await registry.executeTool('get_current_datetime', {}, context);
+  assert.equal(registered.result.time, date.time);
+  const registeredRange = await registry.executeTool('resolve_date_range', { unit: 'day' }, context);
+  assert.equal(registeredRange.result.start, range.start);
 });
 
 test('harness blocks a stale current-date SQL before database execution and repairs using the request clock', async t => {
@@ -181,4 +183,24 @@ test('weekdays of the grounded dates come from the backend calendar', () => {
   assert.deepEqual(around.yesterday, { date: '2026-11-11', weekday: 'Thứ Tư' });
   assert.deepEqual(around.tomorrow, { date: '2026-11-13', weekday: 'Thứ Sáu' });
   assert.equal(around.days['2026-11-15'], 'Chủ Nhật');
+});
+
+// 18:10 UTC is 01:10 the next day in Vietnam: an answer of "18:10" (or 07:01 for 14:01) means
+// the model was handed a UTC instant and read it as local time.
+test('the model is shown local Vietnam time, never a UTC instant', async () => {
+  const time = clock.create('bây giờ là mấy giờ', now);
+  assert.equal(time.localTime, '01:10:00');assert.equal(time.utcOffset, '+07:00');
+  assert.equal(time.resolvedAt, now.toISOString());
+  const prompt = clock.instruction(time);
+  assert.match(prompt, /Current local time: 2026-10-23 01:10:00 \(Asia\/Ho_Chi_Minh, UTC\+07:00\)/);
+  assert.doesNotMatch(prompt, /resolvedAt|2026-10-22T|18:10/);
+  const registry = require('../src/backend/assistant/tool_registry');
+  const { GetDateTimeTool } = require('../src/backend/agent/tools/builtins');
+  for (const result of [await new GetDateTimeTool().run({}, { requestTime: time }), (await registry.executeTool('get_current_datetime', {}, { requestTime: time })).result]) {
+    assert.deepEqual(Object.keys(result).slice(0, 2), ['time', 'display']);
+    assert.equal(result.display, 'Thứ Sáu, ngày 23/10/2026 01:10:00');
+    assert.equal(result.utcOffset, '+07:00');
+    assert.doesNotMatch(JSON.stringify(result), /isoUtc|T18:10|18:10/);
+  }
+  assert.equal(clock.localClock(now, 'UTC').time, '18:10:00');assert.equal(clock.localClock(now, 'UTC').utcOffset, '+00:00');
 });

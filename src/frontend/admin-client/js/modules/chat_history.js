@@ -3,16 +3,89 @@
  */
 
 window.chatHistoryData = [];
+// What the table shows: the filters it was loaded with, how many runs matched before the limit,
+// and the newest run at load time (the export skips runs logged after it, so the file matches the table).
+window.chatHistoryView = { params: '', matched: 0, anchor: '', seq: 0, error: '' };
+
+// The filters the table and the export share (the export adds only the file format).
+function chatHistoryFilterParams(form) {
+  const params = new URLSearchParams();
+  if (!form) return params;
+  const data = new FormData(form);
+  params.set('channel', data.get('channel') || 'all');
+  for (const key of ['limit', 'from', 'to']) if (data.get(key)) params.set(key, data.get(key));
+  if (data.get('issues')) params.set('issues', '1');
+  const query = String(data.get('q') || '').trim();
+  if (query) params.set('q', query);
+  return params;
+}
 
 async function fetchChatHistory() {
+  const view = window.chatHistoryView;
+  const form = document.getElementById('chat-export-form');
+  const params = chatHistoryFilterParams(form);
+  if (params.has('from') && params.has('to') && params.get('from') > params.get('to')) {
+    view.error = '"Từ ngày" phải trước hoặc bằng "Đến ngày".';
+    updateChatExportSummary();
+    return;
+  }
+  const seq = ++view.seq;
+  document.querySelector('.chat-history-table-wrap')?.setAttribute('aria-busy', 'true');
   try {
-    const res = await fetch('/api/chat-history?list=1');
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    window.chatHistoryData = await res.json();
+    const res = await fetch('/api/chat-history?list=1&' + params, { cache: 'no-store' });
+    const body = await res.json().catch(() => null);
+    if (seq !== view.seq) return;
+    if (!res.ok) throw new Error(body?.message || `HTTP ${res.status}`);
+    window.chatHistoryData = Array.isArray(body) ? body : [];
+    Object.assign(view, {
+      params: params.toString(),
+      matched: Number(res.headers.get('X-Matched-Count')) || window.chatHistoryData.length,
+      anchor: decodeURIComponent(res.headers.get('X-Chat-Anchor') || ''),
+      error: ''
+    });
     renderChatHistoryTable();
   } catch (err) {
+    if (seq !== view.seq) return;
     console.error("Lỗi nạp Lịch sử Chat:", err);
+    view.error = 'Không tải được lịch sử chat: ' + err.message;
+  } finally {
+    if (seq === view.seq) {
+      document.querySelector('.chat-history-table-wrap')?.removeAttribute('aria-busy');
+      updateChatExportSummary();
+    }
   }
+}
+
+// Status line and export button: "Xuất 37 lượt" names exactly the rows in the table.
+function updateChatExportSummary(message = '', isError = false) {
+  const form = document.getElementById('chat-export-form');
+  if (!form) return;
+  const view = window.chatHistoryView;
+  const shown = (window.chatHistoryData || []).length;
+  const count = value => Number(value).toLocaleString('vi-VN');
+  const status = form.querySelector('.chat-export-status');
+  const label = form.querySelector('.chat-export-count');
+  const button = form.querySelector('button[type="submit"]');
+  const error = isError ? message : view.error;
+  status.classList.toggle('is-error', Boolean(error));
+  status.textContent = error || message || (view.matched > shown
+    ? `Đang hiện ${count(shown)} lượt mới nhất trong ${count(view.matched)} lượt khớp bộ lọc.`
+    : `${count(shown)} lượt khớp bộ lọc.`);
+  if (label) label.textContent = shown ? `Xuất ${count(shown)} lượt` : 'Không có lượt để xuất';
+  if (button && !button.classList.contains('is-busy')) button.disabled = !shown || Boolean(view.error);
+}
+
+function resetChatHistoryPage() {
+  if (window.paginationState?.chat_history) window.paginationState.chat_history.currentPage = 1;
+}
+
+// Any filter change reloads the table at once; the format choice only affects the file, and the
+// search box has its own short delay while typing.
+function onChatHistoryFilterChange(event) {
+  const name = event?.target?.name;
+  if (name === 'format' || name === 'q') return;
+  resetChatHistoryPage();
+  fetchChatHistory();
 }
 
 function escapeHtml(value) {
@@ -115,19 +188,20 @@ function renderChatHistoryStats(history) {
 }
 
 
-function searchChatHistory() {
-  if (window.paginationState?.chat_history) window.paginationState.chat_history.currentPage = 1;
-  renderChatHistoryTable();
+// Search runs on the server with the other filters, so the export finds the same rows.
+let chatHistorySearchTimer = null;
+function searchChatHistory(now = false) {
+  clearTimeout(chatHistorySearchTimer);
+  chatHistorySearchTimer = setTimeout(() => {
+    resetChatHistoryPage();
+    fetchChatHistory();
+  }, now ? 0 : 300);
 }
 
-function filterChatHistory(history, query) {
-  const normalize = value => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
-  const terms = normalize(query).trim().split(/\s+/).filter(Boolean);
-  return terms.length ? history.filter(item => {
-    const source = getChatSource(item), user = getChatUser(item);
-    const text = normalize(JSON.stringify(item) + ' ' + source.label + ' ' + source.detail + ' ' + user.name + ' ' + user.detail);
-    return terms.every(term => text.includes(term));
-  }) : history;
+// True when the form narrows the history beyond its defaults (any channel, any time, no search).
+function chatHistoryFiltered() {
+  const params = new URLSearchParams(window.chatHistoryView.params);
+  return params.get('channel') !== 'all' || ['from', 'to', 'issues', 'q'].some(key => params.has(key));
 }
 
 function renderChatHistoryTable() {
@@ -135,17 +209,16 @@ function renderChatHistoryTable() {
   if (!tbody) return;
   tbody.innerHTML = '';
 
-  const query = document.getElementById('chat-history-search')?.value || '';
-  const allHistory = window.chatHistoryData || [];
-  const history = filterChatHistory(allHistory, query);
-  renderChatHistoryStats(allHistory);
+  // The server already applied every filter; the table shows its rows as they are.
+  const history = window.chatHistoryData || [];
+  renderChatHistoryStats(history);
 
   if (history.length === 0) {
     tbody.innerHTML = `
       <tr>
         <td colspan="9" class="chat-history-empty">
           <i class="fa-solid fa-clock-rotate-left"></i>
-          <strong>${query.trim() ? 'Không tìm thấy trò chuyện phù hợp.' : 'Chưa có lịch sử trò chuyện nào.'}</strong>
+          <strong>${chatHistoryFiltered() ? 'Không có lượt chat nào khớp bộ lọc.' : 'Chưa có lịch sử trò chuyện nào.'}</strong>
         </td>
       </tr>
     `;
@@ -277,28 +350,29 @@ async function copyAuditJson(button, json) {
   }
 }
 
+// Exports exactly the rows in the table: the same filters, plus the newest run the table was loaded with.
 async function exportChatHistory(event) {
   event.preventDefault();
   const form = event.currentTarget;
   const button = form.querySelector('button[type="submit"]');
-  const status = form.querySelector('.chat-export-status');
-  const data = new FormData(form);
-  const params = new URLSearchParams({ channel: data.get('channel') || 'all', format: data.get('format') || 'json' });
-  for (const key of ['limit', 'from', 'to']) if (data.get(key)) params.set(key, data.get(key));
-  if (data.get('issues')) params.set('issues', '1');
-  status.classList.remove('is-error');
-  if (params.has('from') && params.has('to') && params.get('from') > params.get('to')) {
-    status.classList.add('is-error');
-    status.textContent = '"Từ ngày" phải trước hoặc bằng "Đến ngày".';
-    return;
-  }
+  const view = window.chatHistoryView;
   const idle = window.busyButton?.(button, 'Đang xuất…');
   if (idle === null) return;
-  status.textContent = 'Đang chuẩn bị tệp…';
   try {
+    // A search typed a moment ago may not have reloaded the table yet: reload first, so the file matches what is shown.
+    clearTimeout(chatHistorySearchTimer);
+    if (chatHistoryFilterParams(form).toString() !== view.params) await fetchChatHistory();
+    if (view.error) throw new Error(view.error);
+    const shown = (window.chatHistoryData || []).length;
+    if (!shown) throw new Error('Không có lượt nào khớp bộ lọc để xuất.');
+    const params = new URLSearchParams(view.params);
+    if (view.anchor) params.set('anchor', view.anchor);
+    params.set('format', new FormData(form).get('format') || 'json');
+    updateChatExportSummary('Đang chuẩn bị tệp…');
     const response = await fetch('/api/chat-history/export?' + params, { cache: 'no-store' });
     if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || 'Không xuất được lịch sử chat.');
     const name = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') || '')?.[1] || `chat-export.${params.get('format')}`;
+    const exported = Number(response.headers.get('X-Export-Count') ?? shown);
     const url = URL.createObjectURL(await response.blob());
     const link = document.createElement('a');
     link.href = url;
@@ -307,12 +381,15 @@ async function exportChatHistory(event) {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    status.textContent = `Đã xuất ${name}`;
+    const count = value => value.toLocaleString('vi-VN');
+    updateChatExportSummary(exported === shown
+      ? `Đã xuất ${count(exported)} lượt vào ${name}.`
+      : `Đã xuất ${count(exported)} lượt vào ${name} (bảng có ${count(shown)}; có lượt vừa bị xóa).`);
   } catch (error) {
-    status.classList.add('is-error');
-    status.textContent = error.message;
+    updateChatExportSummary(error.message, true);
   } finally {
     idle?.();
+    if (button) button.disabled = !(window.chatHistoryData || []).length || Boolean(view.error);
   }
 }
 
@@ -334,6 +411,8 @@ function setChatExportRange(button) {
   form.elements.from.value = days ? chatExportDay(days - 1) : '';
   form.elements.to.value = days ? chatExportDay() : '';
   syncChatExportDates(form, button);
+  resetChatHistoryPage();
+  fetchChatHistory();
 }
 
 function syncChatExportDates(form, activePreset = null) {
@@ -353,6 +432,8 @@ function syncChatExportDates(form, activePreset = null) {
 }
 
 window.exportChatHistory = exportChatHistory;
+window.searchChatHistory = searchChatHistory;
+window.onChatHistoryFilterChange = onChatHistoryFilterChange;
 window.setChatExportRange = setChatExportRange;
 window.syncChatExportDates = syncChatExportDates;
 window.loadChatAuditDetails = loadChatAuditDetails;

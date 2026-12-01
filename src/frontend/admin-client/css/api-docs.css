@@ -114,3 +114,15 @@
 @media(max-width:1000px){.embed-config-item{grid-template-columns:minmax(150px,1fr) minmax(170px,1.3fr) auto auto}}
 @media(max-width:760px){.embed-config-item{grid-template-columns:1fr auto}.embed-config-domains,.embed-config-meta{grid-column:1/-1}.embed-config-actions{grid-column:2;grid-row:1}}
 @media(max-width:640px){.api-hero{grid-template-columns:1fr;padding:18px}.api-hero-icon{width:48px;height:48px}.api-create-key-btn{grid-column:auto;margin-left:0}.api-hero-badges{display:none}.api-keys-section,.api-integration-section,.api-embed-admin-section{padding:14px}.api-section-heading{align-items:flex-start}.api-option-grid{grid-template-columns:1fr}.api-integration-card{padding:13px}}
+/* Integration clients (OAuth 2.0) */
+.integration-status{display:flex;flex-wrap:wrap;gap:8px 16px;margin:0 0 12px;font-size:12px;color:#52627a}.integration-status code{font-size:11px;word-break:break-all}.integration-status a{color:var(--primary,#4f46e5)}.integration-warning{color:#b45309;font-weight:600}
+.integration-admin-section .embed-config-meta{white-space:normal}.integration-admin-section .embed-config-meta code{font-size:10.5px}
+.integration-client-dialog{width:min(860px,calc(100vw - 32px))}.integration-json{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;line-height:1.5;white-space:pre}.integration-modal-tools{display:flex;gap:8px;flex-wrap:wrap}.integration-file-label{cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.integration-skills-help{margin:0 0 12px;font-size:12.5px;line-height:1.55;color:#52627a}.integration-skills-list{display:flex;flex-direction:column;gap:12px;max-height:60vh;overflow:auto;margin-bottom:12px}
+.integration-skill-card{border:1px solid rgba(15,23,42,.12);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px}.integration-skill-card .form-label{margin:0;font-size:12px}
+.integration-skill-head{display:grid;grid-template-columns:minmax(120px,180px) 1fr auto auto;gap:8px;align-items:end}.integration-skill-row{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:12.5px}
+.integration-skill-check{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;white-space:nowrap}.integration-skill-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media (max-width:720px){.integration-skill-head{grid-template-columns:1fr 1fr}.integration-skill-grid{grid-template-columns:1fr}}
+[data-theme="dark"] .integration-skill-card{border-color:rgba(226,232,240,.16)}[data-theme="dark"] .integration-skills-help{color:#a9b6cc}
+.integration-events{max-height:60vh;overflow:auto}.integration-events code{font-size:11px;word-break:break-all}
+[data-theme="dark"] .integration-status{color:#a9b6cc}[data-theme="dark"] .integration-warning{color:#f3ca7e}

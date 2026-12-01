@@ -321,7 +321,7 @@ window.switchMainTab = async function switchMainTab(tabKey) {
       mcp_sources: [window.fetchMcpServers],
       training_core: [window.fetchTrainingReport],
       system_tools: [window.fetchSystemTools],
-      api_docs: [window.fetchApiKeys, window.fetchEmbedConfigs],
+      api_docs: [window.fetchApiKeys, window.fetchEmbedConfigs, window.fetchIntegrationClients],
       library: [window.fetchLibraryDocuments],
       watchfolder: [window.fetchWatchFolderData],
       workflows: [window.initWorkflowsView],

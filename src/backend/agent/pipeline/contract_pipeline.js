@@ -42,8 +42,27 @@ const contractSchema = { type: 'object', additionalProperties: false, required: 
   sort: { type: 'object', additionalProperties: false, required: ['by'], properties: { by: { type: 'string', maxLength: 200 }, direction: { enum: ['ASC', 'DESC'] } } },
   limit: { type: 'integer', minimum: 1, maximum: 1000 },
   ignoredTerms: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 100 } },
+  // Asked-for measures, attributes or ranking bases that no catalog column holds ("số km" of a route).
+  unavailable: { type: 'array', maxItems: 5, items: { type: 'object', additionalProperties: false, required: ['term', 'evidence'], properties: {
+    term: { type: 'string', maxLength: 80 }, evidence: { type: 'string', maxLength: 200 } } } },
   analysis: { enum: ['none', 'anomaly', 'forecast'] }
 } };
+// Unavailable terms the question really contains (the quote must be in it).
+function unavailableTerms(contract, question) {
+  const fold = value => String(value ?? '').normalize('NFC').toLocaleLowerCase('vi').replace(/\s+/g, ' ').trim();
+  const asked = fold(question);
+  return [...new Set((contract.unavailable || []).filter(item => item?.term && item.evidence && asked.includes(fold(item.evidence)))
+    .map(item => String(item.term).replace(/[*_`<>]/g, '').trim()).filter(Boolean))];
+}
+function unavailableReply(terms, root, catalog) {
+  const table = [...(catalog?.tables?.values() || [])].find(item => String(item.tableName).toLowerCase() === String(root || '').toLowerCase());
+  const subject = table?.label ? ` của **${table.label}**` : '';
+  const fields = table ? [...table.columns.values()].filter(column => column.label && !column.pk && !/^(id|mã) /i.test(column.label)
+    && !/(người|ngày) (tạo|cập nhật)|đã xóa|sở hữu dữ liệu/i.test(column.label)).map(column => column.label).slice(0, 8) : [];
+  return `Dữ liệu hiện có không ghi ${terms.map(term => `**${term}**`).join(', ')}${subject}, nên chưa thể trả lời chính xác yêu cầu này.`
+    + (fields.length ? `\n\nThông tin đang có: ${fields.join(', ')}.` : '');
+}
+
 // A second business flow of another table in the same question ("mua vào và
 // bán ra"): its own root and measures; grouping and date filters default to
 // the main contract's, moved onto its own business date.
@@ -100,6 +119,8 @@ const RULES = `You translate the user's business question into a query contract 
 - Measures use root columns only; COUNT of records uses ref "*". Rankings ("cao nhất", "top 5") use sort {by:"measure:0"} and limit.
 - Exclusions ("trừ", "ngoại trừ", "không phải", "không bao gồm") use operator ne (one value) or notIn (values).
 - If a word of the question looks like a code or a stored value but is not a criterion (e.g. part of a name), list it in ignoredTerms.
+- A RULE line under a table is a named business condition ("sắp hết hạn"). When the question uses its words, choose that table as root and do not write your own filter for that condition: the backend applies the rule exactly.
+- If the question asks for a measure, attribute or ranking basis (e.g. "số km", "dài nhất", "diện tích", "công suất") that no column of CATALOG or OTHER TABLES represents, list it in unavailable (term = the user's words, evidence = exact quote) with kind=data and the root it is about. Never substitute a different column, and never drop a superlative or measure to return a plain list instead.
 - Every code, date, period or year written in the question must appear in a filter; never drop one. Named values (a department, status, group, type or period name such as "phòng Kỹ thuật", "đang xử lý") are filters too.
 - If the right table is only in OTHER TABLES, use it anyway (as root or in refs); its columns are supplied on the next turn.
 - Prefer columns with a business label (in quotes) over unlabeled columns of similar meaning, and the table whose entity matches the subject of the question.
@@ -296,7 +317,9 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
   if (!pendingInput && require('../../assistant/schema_context_service').isSocialMessage(question)) return answerWithoutCatalog({ question,
     conversation, dispatch, plan, context, toolContext, toolManager, toolCalls, trace, gate: 'social', signal: null });
   // 1. Schema retrieval is deterministic tool code, not a model round.
-  const searchArgs = { query: question, request: { operation: 'list', attributes: [], presentation: 'unspecified' } };
+  const pageContext = require('../harness/page_context');
+  const hostGuidance = require('../harness/host_guidance').note();
+  const searchArgs = { query: pageContext.searchQuery(question, context.pageContext), request: { operation: 'list', attributes: [], presentation: 'unspecified' } };
   // Authorized workflows are offered in the same contract call (tool code, no
   // model). The listing does not depend on the schema, so both run together.
   const listing = ['list_workflows', 'run_workflow'].every(name => toolContext.allowedToolNames?.includes(name))
@@ -358,6 +381,8 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
         .map(([key, slot]) => ({ key, label: slot.label || key, ask: slot.ask, type: slot.schema?.type || 'string' })) })}\n` : '')
       + (previousTurns.length ? `PREVIOUS (oldest first): ${JSON.stringify(previousTurns)}\n` : previous ? `PREVIOUS: ${JSON.stringify([previous])}\n` : '')
       + (recent.length ? `RECENT: ${JSON.stringify(recent)}\n` : '')
+      + (context.pageContext ? `${pageContext.note(context.pageContext)}\n` : '')
+      + (hostGuidance ? `${hostGuidance}\n` : '')
       + `QUESTION: ${question}` }];
   // Lookup values for the coverage check run through the governed SQL tool.
   const lookupRows = async query => {
@@ -427,6 +452,12 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
       }
       if (contract.kind === 'clarify') return { contract, reply: contract.clarification || 'Bạn có thể nói rõ hơn phạm vi dữ liệu cần tra cứu không?', status: 'CLARIFY',
         suggestions: clarifyChoices(contract.clarifyOptions) };
+      // What the data does not hold is said plainly, never answered with a broader list.
+      const missingTerms = unavailableTerms(contract, question);
+      if (contract.kind === 'data' && missingTerms.length) {
+        step('V2_UNAVAILABLE', { terms: missingTerms, root: contract.root || null });
+        return { contract, reply: unavailableReply(missingTerms, contract.root, catalog), status: 'NO_DATA' };
+      }
       if (contract.kind === 'previous') {
         const turn = turns[contract.previous?.turn - 1];
         if (turn?.workflow && (exportFormat(contract, plan) || ['bar', 'line', 'pie'].includes(contract.output?.chart)))
@@ -478,11 +509,17 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
       if (kept) step('V2_MEASURES_KEPT', kept);
       const carried = carryFilters(contract, previous, question);
       if (carried.length) step('V2_FILTERS_CARRIED', { refs: carried.map(item => item.ref) });
-      const main = compile(contract.exportLimit ? { ...contract, limit: 1000 } : contract, catalog, { question, previousQuestion: previousQuestions, resultValues });
+      const main = compile(contract.exportLimit ? { ...contract, limit: 1000 } : contract, catalog, { question, previousQuestion: previousQuestions, resultValues, today: requestTime?.today });
       if (contract.also?.length && main.operation !== 'aggregate') throw Object.assign(new Error('V2_ALSO_LIST: also[] is only for operation=aggregate'), { code: 'V2_ALSO_LIST' });
-      parts = (contract.also || []).map(part => compile(alsoContract(part, contract, catalog), catalog, { question, previousQuestion: previousQuestions, resultValues }));
+      parts = (contract.also || []).map(part => compile(alsoContract(part, contract, catalog), catalog, { question, previousQuestion: previousQuestions, resultValues, today: requestTime?.today }));
       if (contract.breakdowns?.length && main.operation !== 'aggregate') throw Object.assign(new Error('V2_BREAKDOWN_LIST: breakdowns[] is only for operation=aggregate'), { code: 'V2_BREAKDOWN_LIST' });
-      views = (contract.breakdowns || []).map(view => compile(breakdownContract(view, contract), catalog, { question, previousQuestion: previousQuestions, resultValues }));
+      views = (contract.breakdowns || []).map(view => compile(breakdownContract(view, contract), catalog, { question, previousQuestion: previousQuestions, resultValues, today: requestTime?.today }));
+      // "tháng này", "tuần trước", "hôm nay"...: a period relative to today must limit a date column; a plain
+      // list of every record ("tháng này có giấy phép nào mới") would answer a different question.
+      if (requestTime?.periodScoped && !forecasting && !main.dateFiltered && !parts.some(part => part.dateFiltered)) {
+        throw Object.assign(new Error(`V2_CRITERION_DROPPED: the question states a period relative to TODAY (${requestTime.today}) but no filter on a date column uses it. `
+          + 'Add a filter on the business date column (operator=period with "YYYY-MM" / "YYYY", or gte/lt with ISO dates computed from TODAY), with the relative words as evidence'), { code: 'V2_CRITERION_DROPPED' });
+      }
       compiled = main;
     } catch (error) {
       lastError = error;
@@ -524,7 +561,7 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
   // looks applied ("trừ Demo3" on the code column). Move it to the column of
   // the same table that holds the value, or say that nothing was excluded.
   const excluded = await checkExclusions(compiled.exclusions || [], contract, catalog, toolManager, toolContext, step);
-  if (excluded.moved) compiled = compile(contract.exportLimit ? { ...contract, limit: 1000 } : contract, catalog, { question, previousQuestion: previousQuestions, resultValues });
+  if (excluded.moved) compiled = compile(contract.exportLimit ? { ...contract, limit: 1000 } : contract, catalog, { question, previousQuestion: previousQuestions, resultValues, today: requestTime?.today });
 
   // 3. Execute through the governed SQL tool (permissions, security guard, completeness).
   const execute = async query => {
@@ -548,7 +585,7 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
     if (resolved.clarify) return { contract, reply: resolved.clarify, status: 'CLARIFY', suggestions: clarifyChoices(resolved.choices, question) };
     if (resolved.changes.length) {
       step('V2_VALUE_RESOLVED', { changes: resolved.changes });
-      compiled = compile(contract.exportLimit ? { ...contract, limit: 1000 } : contract, catalog, { question, previousQuestion: previousQuestions, resultValues });
+      compiled = compile(contract.exportLimit ? { ...contract, limit: 1000 } : contract, catalog, { question, previousQuestion: previousQuestions, resultValues, today: requestTime?.today });
       call = await execute(compiled);
       if (!call.success) return { fallback: call.code || 'V2_EXECUTION_FAILED', contract };
     }
@@ -1040,7 +1077,8 @@ function render(compiled, call, question, groupBy, { today = null, brief = false
     rows: months.length ? rows.map(row => ({ ...row, ...Object.fromEntries(months.map(alias => [alias, monthText(row[alias])])) })) : rows,
     units: { ...Object.fromEntries(measures.filter(item => item.unit).map(item => [item.alias, item.unit])), ...call.result.units } } };
   const numberColumns = [...measures, ...compiled.outputs.filter(item => item.kind === 'derived')].map(item => item.alias);
-  const table = () => require('../harness/grounded_reply').buildSqlRowsFallbackReply(shown, {}, { forceTable: rows.length > 1, numberColumns });
+  const showIdentifiers = require('../harness/grounded_reply').asksForIdentifiers(question);
+  const table = () => require('../harness/grounded_reply').buildSqlRowsFallbackReply(shown, {}, { forceTable: rows.length > 1, numberColumns, showIdentifiers });
   if (compiled.analysis === 'forecast') body = require('./forecast').reply({ call, compiled, question, today, actual: table() });
   if (!body) {
     if (rows.length === 1 && measures.length === compiled.outputs.length) {
@@ -1048,7 +1086,7 @@ function render(compiled, call, question, groupBy, { today = null, brief = false
       body = measures.map(item => `**${item.alias}:** ${format(rows[0][item.alias])}`).join('\n');
     } else {
       const grouped = groupBy?.length && rows.length > 1 && require('../harness/result_grouping').partition(shown, groupBy);
-      body = require('../harness/grounded_reply').buildSqlRowsFallbackReply(shown, {}, grouped ? { resultGroupBy: groupBy, numberColumns } : { forceTable: rows.length > 1, numberColumns });
+      body = require('../harness/grounded_reply').buildSqlRowsFallbackReply(shown, {}, grouped ? { resultGroupBy: groupBy, numberColumns, showIdentifiers } : { forceTable: rows.length > 1, numberColumns, showIdentifiers });
     }
   }
   const more = call.result.hasMore ? `\n\nĐang hiển thị ${rows.length} dòng đầu; dữ liệu có thể còn thêm.` : '';
@@ -1065,5 +1103,5 @@ function render(compiled, call, question, groupBy, { today = null, brief = false
   return `${scope ? `${scope}\n` : ''}${scope && !method ? '\n' : ''}${method}${body}${more}${note}`;
 }
 
-module.exports = { run, answerWithoutCatalog, calculation, clockSource, contractCache, clarifyChoices,conversationHistory, breakdownContract, libraryPrompt, render, alsoContract, listGroupRefs, groupOutput, decode, applyRoles, carryFilters, keepMeasures, completeFollowup, uncovered, chartArgs, describeWorkflows, previousRows, datasetChart, contractSchema,
+module.exports = { run, answerWithoutCatalog, unavailableTerms, unavailableReply, calculation, clockSource, contractCache, clarifyChoices,conversationHistory, breakdownContract, libraryPrompt, render, alsoContract, listGroupRefs, groupOutput, decode, applyRoles, carryFilters, keepMeasures, completeFollowup, uncovered, chartArgs, describeWorkflows, previousRows, datasetChart, contractSchema,
   validateContract: validate };

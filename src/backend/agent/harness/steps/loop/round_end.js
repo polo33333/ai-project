@@ -62,7 +62,8 @@ async function completeRound(s, roundFailures) {
   }
   if (context.governedController && (!plan.semanticGroups||require('../../semantic_groups').results(plan.semanticGroups,toolCalls,call=>require('../../completion_policy').assessSqlEvidence(call,plan)?.accepted).every(g=>g.complete)) && require('../../completion_policy').canFinalizeVerifiedRead(plan, verified, context)) {
     trace.steps.push({ type: 'VERIFIED_READ_COMPLETE', iteration: trace.iterations });
-    return { reply: buildSqlRowsFallbackReply(verified, plan.columnDisplayNames, { forceTable: plan.presentation === 'table', comparison: plan.conversationState?.operation === 'compare', displayIdentityColumns: plan.displayIdentityColumns, resultGroupBy: plan.resultGroupBy }) };
+    return { reply: buildSqlRowsFallbackReply(verified, plan.columnDisplayNames, { forceTable: plan.presentation === 'table', comparison: plan.conversationState?.operation === 'compare', displayIdentityColumns: plan.displayIdentityColumns, resultGroupBy: plan.resultGroupBy,
+      showIdentifiers: require('../../grounded_reply').asksForIdentifiers(question) }) };
   }
   return null;
 }

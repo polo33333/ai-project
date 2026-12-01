@@ -18,7 +18,7 @@ test('the API payload carries the verified-partial disposition to the retry butt
  const router=fs.readFileSync('src/backend/routes/router.js','utf8');
  const frontend=fs.readFileSync('src/frontend/shared/js/modules/page_chat.js','utf8');
  const sandbox=vm.createContext({selectUserFacingSqlExecutions:executions=>executions||[],buildChatDiagnostics:()=>null,
-  require:name=>name.endsWith('chat_retry_policy')?{disposition}:{createAnswerEnvelope:()=>({})}});
+  require:name=>name.endsWith('chat_retry_policy')?{disposition}:{createAnswerEnvelope:()=>({}),pagedTable:()=>null}});
  vm.runInContext(router.slice(router.indexOf('function buildChatClientPayload('),router.indexOf('function parseCookies(')),sandbox);
  vm.runInContext(frontend.slice(frontend.indexOf('function isPageChatRetryResultUsable('),frontend.indexOf('async function retryPageChatAnswer(')),sandbox);
  const result={success:true,replyText:'Chưa đủ lịch sử để kết luận; đã đối chiếu các tháng có dữ liệu.',trace:{completionStatus:'PARTIAL',steps:[{type:'ANALYSIS_INSUFFICIENT_HISTORY'}]},toolCalls:[{toolName:'execute_sql_query',success:true,result:{rows:[{Qty:1}]}}]};

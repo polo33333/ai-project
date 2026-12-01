@@ -128,9 +128,9 @@ function renderDbSourcesTable() {
       <td style="vertical-align: middle; padding: 14px; text-align: right;">
         <div style="display: flex; gap: 6px; justify-content: flex-end; white-space: nowrap;">
           <button class="btn-primary" style="padding: 5px 12px; font-size: 12px; white-space: nowrap;" onclick="switchMainTab('dictionary')"><i class="fa-solid fa-book-atlas"></i> Lược đồ</button>
-          ${isDefault ? '' : `<button class="icon-action-btn" onclick="setDefaultDbSource('${sourceId}')" title="Đặt làm nguồn mặc định cho AI" aria-label="Đặt ${escapeDbSourceHtml(src.dbName)} làm nguồn mặc định"><i class="fa-solid fa-star"></i></button>`}
-          <button class="icon-action-btn" onclick="testDbConnection('${sourceId}')" title="Kiểm tra kết nối" aria-label="Kiểm tra kết nối ${escapeDbSourceHtml(src.dbName)}"><i class="fa-solid fa-bolt"></i></button>
-          <button class="icon-action-btn" onclick="reloadDbSourceSchema('${sourceId}')" title="Nạp lại lược đồ" aria-label="Nạp lại lược đồ ${escapeDbSourceHtml(src.dbName)}"><i class="fa-solid fa-rotate"></i></button>
+          ${isDefault ? '' : `<button class="icon-action-btn" onclick="setDefaultDbSource('${sourceId}', this)" title="Đặt làm nguồn mặc định cho AI" aria-label="Đặt ${escapeDbSourceHtml(src.dbName)} làm nguồn mặc định"><i class="fa-solid fa-star"></i></button>`}
+          <button class="icon-action-btn" onclick="testDbConnection('${sourceId}', this)" title="Kiểm tra kết nối" aria-label="Kiểm tra kết nối ${escapeDbSourceHtml(src.dbName)}"><i class="fa-solid fa-bolt"></i></button>
+          <button class="icon-action-btn" onclick="reloadDbSourceSchema('${sourceId}', this)" title="Nạp lại lược đồ" aria-label="Nạp lại lược đồ ${escapeDbSourceHtml(src.dbName)}"><i class="fa-solid fa-rotate"></i></button>
           <button class="icon-action-btn" onclick="editDbSource('${sourceId}')" title="Chỉnh sửa kết nối" aria-label="Chỉnh sửa kết nối ${escapeDbSourceHtml(src.dbName)}"><i class="fa-solid fa-pen"></i></button>
           <button class="icon-action-btn danger-soft" onclick="deleteDbSource('${sourceId}')" title="Xóa nguồn CSDL" aria-label="Xóa nguồn ${escapeDbSourceHtml(src.dbName)}">
             <i class="fa-solid fa-trash-can"></i>
@@ -142,7 +142,14 @@ function renderDbSourcesTable() {
   });
 }
 
-async function setDefaultDbSource(id) {
+// Icon buttons show a spinner while their request runs (a second click is ignored).
+function busyDbSourceButton(button) {
+  return button && typeof window.busyButton === 'function' ? window.busyButton(button) : () => {};
+}
+
+async function setDefaultDbSource(id, button) {
+  const idle = busyDbSourceButton(button);
+  if (idle === null) return;
   try {
     const res = await fetch('/api/sql/set-default-source', {
       method: 'POST',
@@ -157,6 +164,8 @@ async function setDefaultDbSource(id) {
     if (typeof showToast === 'function') showToast('Đã đặt nguồn CSDL mặc định.', 'success');
   } catch (err) {
     if (typeof showToast === 'function') showToast(`Không thể đặt nguồn mặc định: ${err.message}`, 'error');
+  } finally {
+    idle();
   }
 }
 
@@ -194,12 +203,14 @@ function cancelEditDbSource() {
   if (cancel) cancel.style.display = 'none';
 }
 
-async function testDbConnection(id) {
+async function testDbConnection(id, button) {
   const source = (window.dbSourcesData || []).find(item => item.id === id);
   if (!source) {
     showToast('Không tìm thấy nguồn dữ liệu cần kiểm tra.', 'error');
     return;
   }
+  const idle = busyDbSourceButton(button);
+  if (idle === null) return;
   try {
     const res = await fetch('/api/sql/test-source', {
       method: 'POST',
@@ -211,14 +222,18 @@ async function testDbConnection(id) {
     showToast(`Kết nối ${source.dbName} thành công (${Number(data.latencyMs || 0)} ms).`, 'success');
   } catch (err) {
     showToast(`Không thể kết nối ${source.dbName}: ${err.message}`, 'error');
+  } finally {
+    idle();
   }
 }
 
-async function reloadDbSourceSchema(id) {
+async function reloadDbSourceSchema(id, button) {
   const source = (window.dbSourcesData || []).find(item => item.id === id);
-  if (!source) return;
+  if (!source || button?.classList.contains('is-busy')) return;
   const message = `Đọc lại toàn bộ bảng, cột và khóa của "${source.dbName}" từ SQL Server? Quan hệ đã xác minh vẫn giữ nguyên, trừ quan hệ có cột hoặc khóa thực sự thay đổi; bảng không còn trong CSDL sẽ bị tắt.`;
   if (!await showUiConfirm(message, { title: 'Nạp lại lược đồ', confirmText: 'Nạp lại' })) return;
+  const idle = busyDbSourceButton(button);
+  if (idle === null) return;
   try {
     if (typeof showToast === 'function') showToast(`Đang nạp lại lược đồ ${source.dbName}.`, 'info');
     const res = await fetch('/api/sql/refresh-source', {
@@ -234,6 +249,8 @@ async function reloadDbSourceSchema(id) {
     if (typeof showToast === 'function') showToast(`Đã nạp lại ${data.tablesCount || 0} bảng từ ${source.dbName}.`, 'success');
   } catch (err) {
     if (typeof showToast === 'function') showToast(`Không thể nạp lại lược đồ: ${err.message}`, 'error');
+  } finally {
+    idle();
   }
 }
 

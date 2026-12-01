@@ -6,7 +6,7 @@
 // persistence). SQL sources are only read. Each case uses its own "eval-"
 // chat session, so cases never share memory.
 //
-//   node scripts/eval/live_harness_eval.js --label v1 [--only id1,id2 | --set local] [--repeat 1] [--provider <providerId> | --provider local]
+//   node scripts/eval/live_harness_eval.js --label v1 [--cases file.json] [--only id1,id2 | --set local] [--repeat 1] [--provider <providerId> | --provider local]
 //
 // --set names a case list in the fixture's "sets"; --provider local picks the
 // active local (Ollama) provider, else the first configured one.
@@ -20,7 +20,8 @@ const root = path.resolve(__dirname, '../..');
 const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, value, index, list) =>
   value.startsWith('--') ? [...pairs, [value.slice(2), list[index + 1]?.startsWith('--') ? true : list[index + 1] ?? true]] : pairs, []));
 const label = String(args.label || process.env.HARNESS_PIPELINE || 'v1');
-const fixture = JSON.parse(fs.readFileSync(path.join(root, 'tests/fixtures/live_eval_cases.json'), 'utf8'));
+// --cases <file> runs another case file (same shape), e.g. questions for a newly added SQL source.
+const fixture = JSON.parse(fs.readFileSync(args.cases ? path.resolve(String(args.cases)) : path.join(root, 'tests/fixtures/live_eval_cases.json'), 'utf8'));
 if (args.set && !fixture.sets?.[args.set]) throw new Error(`Unknown case set: ${args.set}`);
 const only = args.only ? new Set(String(args.only).split(',')) : args.set ? new Set(fixture.sets[args.set]) : null;
 const cases = fixture.cases.filter(item => !only || only.has(item.id));

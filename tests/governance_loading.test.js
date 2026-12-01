@@ -118,3 +118,24 @@ test('workflow tab shows one switch per published package, off unless the group 
  await context.window.saveFunctionGroup({preventDefault(){}});
  assert.deepEqual([...saved.workflows].sort(),['contract_lookup','retired_draft']);
 });
+
+test('SQL source pickers start on the default source and keep the chosen one across reloads',async()=>{
+ const elements=new Map();let resources;
+ const element=()=>({children:[],value:'',textContent:'',innerHTML:'',hidden:true,replaceChildren(...nodes){this.children=nodes;},append(...nodes){this.children.push(...nodes);},setAttribute(){},classList:{toggle(){}}});
+ const context=vm.createContext({window:{},document:{addEventListener(){},querySelectorAll:()=>[],getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id);},createElement:element},fetch:async()=>({ok:true,json:async()=>({resources:resources.slice(),providers:[]})})});
+ vm.runInContext(fs.readFileSync('src/frontend/admin-client/js/modules/governance.js','utf8'),context);
+ Object.assign(context.window,{loadAgentOperations:async()=>{},loadGovernedMetrics:async()=>{},renderGovernanceSources(){}});
+ const metric=context.document.getElementById('metric-source');
+ resources=[{type:'sql',id:'a',name:'A'},{type:'sql',id:'b',name:'B',isDefault:true}];
+ await context.window.loadGovernanceResources();assert.equal(metric.value,'b');
+ metric.value='a';await context.window.loadGovernanceResources();assert.equal(metric.value,'a');
+ resources=[{type:'sql',id:'b',name:'B',isDefault:true}];
+ await context.window.loadGovernanceResources();assert.equal(metric.value,'b');
+
+ let catalog;context.window.DG.api=async()=>({groups:[],roles:[],catalog});
+ vm.runInContext(fs.readFileSync('src/frontend/admin-client/js/modules/governance_groups.js','utf8'),context);
+ const matrix=context.document.getElementById('dg-matrix-source');
+ catalog={sql:[{id:'a',name:'A',packages:[]},{id:'b',name:'B',isDefault:true,packages:[]}]};
+ await context.window.loadFunctionGroups();assert.equal(matrix.value,'b');
+ matrix.value='a';await context.window.loadFunctionGroups();assert.equal(matrix.value,'a');
+});
