@@ -57,13 +57,33 @@ function summarize(proposals, offered) {
   return [...new Set(sentences)].join('\n') || 'Thao tác bạn cần đã sẵn sàng.';
 }
 
+// The last turns of the conversation, so a short follow-up ("phường Bình Đông thì sao", "còn 4G?") is read as
+// the previous request with one condition changed. Content is clipped; at most 2 turns (4 messages).
+const HISTORY_MESSAGES = 4;
+const HISTORY_CHARS = 400;
+function recentTurns(history = []) {
+  return (Array.isArray(history) ? history : []).filter(item => item && ['user', 'assistant'].includes(item.role) && typeof item.content === 'string')
+    .slice(-HISTORY_MESSAGES).map(item => ({ role: item.role, content: item.content.slice(0, HISTORY_CHARS) }));
+}
+const FOLLOWUP_RULE = ' Nếu DỮ LIỆU có previousTurns và câu hỏi là câu nối tiếp ngắn của lượt trước (ví dụ "phường X thì sao", "còn Viettel?", "thế 4G?"), '
+  + 'hiểu câu hỏi đầy đủ theo lượt trước: dùng lại đúng thao tác lượt trước đã mở, giữ các điều kiện cũ và chỉ thay phần người dùng vừa nêu.';
+
+// The previous answer was a button of this host (its reply starts with the action title, see summarize):
+// a follow-up then goes to the planner too, even without a navigation word or a page with in-place actions.
+function followsAction(history = [], offered = []) {
+  const last = [...(Array.isArray(history) ? history : [])].reverse().find(item => item?.role === 'assistant' && typeof item.content === 'string');
+  const text = String(last?.content || '').replace(/[*_`]/g, '').trim();
+  return Boolean(text) && offered.some(action => action?.title && text.startsWith(action.title));
+}
+
 // The page the user is on (title, in-place actions) steers which buttons fit best.
 const CONTEXT_RULE = ' Nếu DỮ LIỆU có currentPage: người dùng đang ở trang đó. Khi có currentPage.inPlaceActions, ưu tiên các thao tác này '
   + '(chúng áp dụng ngay trên trang đang mở): một câu về đối tượng hiển thị trên trang (ví dụ một nhóm đối tượng theo một điều kiện khi đang ở bản đồ) '
   + 'được trả bằng thao tác đó dù không nhắc tên trang; không mở trang khác cho cùng việc. Khi không có inPlaceActions, ưu tiên thao tác liên quan tới trang đang mở.';
 
-async function plan({ question, offered, mode, reply = '', columns = [], rows = [], sourceTable = null, context = null, guidance = '', signal, provider }) {
+async function plan({ question, offered, mode, reply = '', columns = [], rows = [], sourceTable = null, context = null, guidance = '', history = [], signal, provider }) {
   if (!offered?.length) return { proposals: [], text: '' };
+  const turns = mode === 'navigation' ? recentTurns(history) : [];
   const instruction = (mode === 'navigation'
     ? 'Người dùng đang dùng một hệ thống nghiệp vụ. Nếu yêu cầu chỉ là MỞ một trang hoặc bản đồ mà KHÔNG cần tra dữ liệu trước '
       + '(ví dụ mở bản đồ, tìm một địa danh trên bản đồ, mở một danh sách, mở danh sách sắp hết hạn), hãy gọi host_action (tối đa 3 lần). '
@@ -82,10 +102,11 @@ async function plan({ question, offered, mode, reply = '', columns = [], rows = 
       + 'khớp điều kiện của câu hỏi, đề xuất thao tác đó TRƯỚC (giá trị lọc lấy đúng chữ người dùng nói, nhãn ví dụ "Xem trên bản đồ"); '
       + 'nút xem từng điểm chỉ dành cho một vài bản ghi cụ thể. Không có nút phù hợp thì không gọi công cụ. Không cần viết văn bản. '
       + 'Mã bản ghi là khóa chính của bảng DỮ LIỆU.sourceTable: khi một tham số khai "x-kh-source-tables", chọn giá trị có bảng đó.') + (context ? CONTEXT_RULE : '')
+    + (mode === 'navigation' && turns.length ? FOLLOWUP_RULE : '')
     // Skills of the host (kh_skills, "actions"): which action fits which request on that system.
     + (guidance ? `\n\nHướng dẫn riêng của hệ thống này (quản trị viết; khi khác ví dụ chung ở trên thì theo hướng dẫn này; vẫn không đoán mã hay tọa độ):\n${guidance}` : '');
   const currentPage = context ? { title: context.title, path: context.path, inPlaceActions: context.actions } : undefined;
-  const payload = mode === 'navigation' ? { question, currentPage }
+  const payload = mode === 'navigation' ? { question, currentPage, previousTurns: turns.length ? turns : undefined }
     : { question, currentPage, answer: String(reply).slice(0, 1500), sourceTable: sourceTable || undefined, data: { columns, rows: rows.slice(0, MAX_ROWS) } };
   const messages = [
     { role: 'system', content: instruction },
@@ -123,4 +144,4 @@ async function plan({ question, offered, mode, reply = '', columns = [], rows = 
   }
 }
 
-module.exports = { plan, isNavigation, summarize };
+module.exports = { plan, isNavigation, summarize, followsAction, recentTurns };

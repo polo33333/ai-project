@@ -229,9 +229,11 @@ async function chat(req, res, { client, claims }, body, deps) {
     // A navigation request that needs no data ("mở bản đồ", "mở danh sách sắp hết hạn") is answered
     // with buttons directly; the answer pipeline is not involved. On a page with in-place actions
     // (a map), every question first gets the chance to be answered by an action on that page.
-    if (offered.length && (planner.isNavigation(question) || context?.actions.length)) {
+    // A follow-up of an answer that was a button ("phường Bình Đông thì sao" after a map filter) goes there too,
+    // with the last turns, so it is read as the previous request with one condition changed.
+    if (offered.length && (planner.isNavigation(question) || context?.actions.length || planner.followsAction(history, offered))) {
       if (streaming) send('progress', { type: 'actions_started', label: 'Đang chuẩn bị thao tác', status: 'running' });
-      const direct = await planner.plan({ question, offered, mode: 'navigation', context, guidance, signal: abort.signal });
+      const direct = await planner.plan({ question, offered, mode: 'navigation', context, guidance, history, signal: abort.signal });
       if (abort.signal.aborted) return;
       if (direct.error) loggerService.addLog('WARN', 'Integration actions', direct.error, { clientId: client.client_id, traceId: trace, mode: 'navigation' });
       if (direct.proposals.length) {

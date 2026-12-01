@@ -395,3 +395,30 @@ test('a reply table cut to its first rows comes with the rest of that table for 
   assert.ok(!JSON.stringify(data.table).includes('BTSStationID') && !data.table.rows.some(row => row.includes(1) || row.includes('1')));
   assert.equal(data.toolResult, undefined); assert.equal(data.sqlExecutions, undefined);
 });
+
+test('a short follow-up of a button answer goes to the action planner with the last turns', async t => {
+  const adapters = require('../src/backend/assistant/adapters');
+  const dispatch = t.mock.method(adapters, 'dispatchToProvider', async () => ({ content: '', usage: null,
+    tool_calls: [{ type: 'function', function: { name: 'host_action', arguments: JSON.stringify({ action: 'map.open', params: {} }) } }] }));
+  t.mock.method(require('../src/backend/services/ai_provider_manager'), 'getActiveProvider', () => ({ id: 'test-provider', name: 'Test', model: 'test' }));
+  const history = [{ role: 'user', content: 'mở bản đồ tra cứu giúp tôi' }, { role: 'assistant', content: 'Mở bản đồ.' }];
+  const response = await call('chat', await token(), { question: 'phường Bình Đông thì sao', history });
+  const data = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(data));
+  assert.deepEqual(data.actions.map(action => action.id), ['map.open']);
+  assert.equal(chatCalls.length, 0, 'answered by the planner, not the data pipeline');
+  const [system, user] = dispatch.mock.calls[0].arguments[1];
+  assert.match(system.content, /câu nối tiếp ngắn của lượt trước/);
+  assert.deepEqual(JSON.parse(user.content.replace(/^[^{]*/, '')).previousTurns, history);
+});
+
+test('follow-ups reach the planner only after a button answer; history is clipped to the last turns', () => {
+  const { followsAction, recentTurns } = require('../src/backend/integrations/action_planner');
+  const offered = actions.forUser(actions.normalizeManifest(MANIFEST), ['*']);
+  assert.equal(followsAction([{ role: 'assistant', content: '**Mở bản đồ**.' }], offered), true);
+  assert.equal(followsAction([{ role: 'assistant', content: 'Có 12 trạm.' }], offered), false);
+  assert.equal(followsAction([], offered), false);
+  const long = Array.from({ length: 6 }, (_, index) => ({ role: index % 2 ? 'assistant' : 'user', content: `${index} ${'x'.repeat(500)}` }));
+  const turns = recentTurns([...long, { role: 'system', content: 'bỏ' }]);
+  assert.equal(turns.length, 4); assert.ok(turns[0].content.startsWith('2 ')); assert.equal(turns[0].content.length, 400);
+});
