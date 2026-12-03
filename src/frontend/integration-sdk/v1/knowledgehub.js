@@ -34,7 +34,7 @@
   if (window.KnowledgeHub && window.KnowledgeHub.version) return;
   const script = document.currentScript;
   const apiBase = new URL(script ? script.src : location.href).origin;
-  const WIDGET_VERSION = '20261201-integration-12';
+  const WIDGET_VERSION = '20261203-skin-1';
   const listeners = { ready: [], error: [] };
   let loaded = false;
 

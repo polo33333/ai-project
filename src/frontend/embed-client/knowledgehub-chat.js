@@ -28,7 +28,7 @@
   };
   const title = script?.dataset.title || 'Trợ lý AI';
   const greeting = script?.dataset.greeting || 'Xin chào! Tôi có thể giúp gì cho bạn?';
-  const primary = script?.dataset.color || '#4f46e5';
+  const primary = script?.dataset.color || '#3557e0';
   const position = script?.dataset.position === 'left' ? 'left' : 'right';
   const isPreview = script?.dataset.preview === 'true';
   const requestedTheme = ['light', 'dark'].includes(script?.dataset.theme) ? script.dataset.theme : 'auto';
@@ -408,12 +408,12 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     const note = verified.length ? '' : '<p>Model chưa gắn marker; đây là evidence thực tế trong ngữ cảnh.</p>';
     return `<details class="kh-embed-citations"><summary>${label} (${displayed.length})</summary>${note}${items}</details>`;
   };
-  const chatIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.5 3.8 21l.8-4.1A8 8 0 1 1 7 18.5Z"/><path d="M8 10h8M8 14h5"/></svg>';
+  const chatIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6c4.8 0 8.5 3.4 8.5 7.6s-3.7 7.6-8.5 7.6c-1.2 0-2.3-.2-3.3-.6L4.4 20l1.3-3.7c-1.4-1.4-2.2-3.1-2.2-5.1 0-4.2 3.7-7.6 8.5-7.6Z"/><path d="M8.6 10h6.8M8.6 13.4h4.2"/></svg>';
   // Header avatar: the app logo, served by the KnowledgeHub host.
   const appIcon = `<img class="kh-embed-logo" src="${escapeHtml(apiBase + '/favicon.svg')}" alt="" width="26" height="26" decoding="async">`;
   const botIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M9 3h6"/><rect x="4" y="7" width="16" height="12" rx="4"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/><path d="M9 16h6"/></svg>';
   const closeIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>';
-  const sendIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 4 17 8-17 8 3-8-3-8Z"/><path d="M7 12h14"/></svg>';
+  const sendIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5.5M6 11l6-6 6 6"/></svg>';
   const resetIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.6"/><path d="M4 4v4.6h4.6"/></svg>';
   const newTabIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>';
   const expandIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M8 21H3v-5"/></svg>';
@@ -544,7 +544,9 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
   root.querySelector('.kh-embed-form').prepend(attachButton,filePicker);
   root.querySelector('.kh-embed-footer').prepend(filePreview);
   // Integration mode: no attachments, and no link to the /chat page (it has no host identity).
-  if (integration) { attachButton.remove(); filePicker.remove(); root.querySelector('.kh-embed-newtab')?.remove(); }
+  // The attach button is hidden in every mode (user request 03/12/2026).
+  attachButton.remove(); filePicker.remove();
+  if (integration) root.querySelector('.kh-embed-newtab')?.remove();
   // The greeting's first line sits level with its 26px avatar.
   style.textContent+='\n.kh-embed-welcome{align-items:flex-start}.kh-embed-welcome>.kh-embed-message.ai{padding-top:1px;padding-bottom:4px;margin-bottom:0}.kh-embed-root .kh-embed-message.ai.kh-embed-error{padding:9px 12px;border:1px solid;border-radius:10px;line-height:1.6}';
   // Optional panel size from the page (data-width / data-height, px); phones keep the full-width layout.
@@ -877,6 +879,61 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     .kh-embed-root.page-mode .kh-embed-panel{width:min(440px,calc(100vw - 32px));height:min(680px,calc(100vh - var(--kh-launcher-bottom,22px) - 83px));height:min(680px,calc(100dvh - var(--kh-launcher-bottom,22px) - 83px))}
     .kh-embed-root.page-mode.expanded .kh-embed-panel{width:min(1240px,calc(100vw - 32px));height:min(880px,calc(100dvh - 32px))}
     @media(max-width:520px){.kh-embed-root.page-mode .kh-embed-panel{width:calc(100vw - 24px);height:calc(100dvh - var(--kh-launcher-bottom,12px) - 82px)}.kh-embed-root.page-mode.expanded .kh-embed-panel{height:calc(100dvh - 24px)}}
+  `;
+  // Skin: solid header with the logo on a white tile, chat bubbles with a small avatar beside each
+  // answer, a rounded input with a round send button, and a launcher in the same colour.
+  // Added last so it wins over the earlier rules of the same weight.
+  style.textContent += `
+    .kh-embed-root{--kh-logo:url(${JSON.stringify(apiBase + '/favicon.svg')});--kh-ink:#1f2937;--kh-soft:#f1f3f7;--kh-tint:color-mix(in srgb,var(--kh-primary) 10%,#fff)}
+    .kh-embed-root.dark{--kh-ink:#e5e7eb;--kh-soft:#1f2937;--kh-tint:color-mix(in srgb,var(--kh-primary) 22%,#111827)}
+    .kh-embed-root .kh-embed-toggle{background:radial-gradient(120% 120% at 30% 18%,color-mix(in srgb,var(--kh-primary) 70%,#fff),var(--kh-primary) 55%,color-mix(in srgb,var(--kh-primary) 84%,#000));box-shadow:0 0 0 7px color-mix(in srgb,var(--kh-primary) 13%,transparent),0 12px 28px color-mix(in srgb,var(--kh-primary) 40%,transparent),inset 0 1px rgba(255,255,255,.28)}
+    .kh-embed-root .kh-embed-toggle:hover{transform:translateY(-2px);box-shadow:0 0 0 9px color-mix(in srgb,var(--kh-primary) 16%,transparent),0 16px 34px color-mix(in srgb,var(--kh-primary) 46%,transparent),inset 0 1px rgba(255,255,255,.28)}
+    .kh-embed-root .kh-embed-toggle svg{width:24px;height:24px;stroke-width:1.9}
+    .kh-embed-root.open .kh-embed-toggle .kh-icon-close svg{animation:kh-toggle-turn .22s ease}
+    @keyframes kh-toggle-turn{from{transform:rotate(-90deg) scale(.6);opacity:0}}
+    .kh-embed-root .kh-embed-panel{border:1px solid rgba(15,23,42,.08);border-radius:22px;box-shadow:0 24px 60px rgba(15,23,42,.18),0 4px 14px rgba(15,23,42,.06)}
+    .kh-embed-root .kh-embed-head{gap:12px;padding:14px 14px 14px 16px;background:linear-gradient(135deg,color-mix(in srgb,var(--kh-primary) 88%,#fff),var(--kh-primary) 55%,color-mix(in srgb,var(--kh-primary) 86%,#1e1b4b))}
+    .kh-embed-root .kh-embed-head::after{display:none}
+    .kh-embed-root .kh-embed-avatar,.kh-embed-root .kh-embed-avatar:has(.kh-embed-logo){position:relative;width:33px;height:33px;padding:0;border:0;border-radius:10px;background:#fff;box-shadow:0 2px 8px rgba(15,23,42,.16)}
+    .kh-embed-root .kh-embed-logo{width:29px;height:29px;border-radius:8px}
+    .kh-embed-root .kh-embed-avatar::after{content:"";position:absolute;right:-4px;bottom:-4px;width:11px;height:11px;border:2px solid var(--kh-primary);border-radius:50%;background:#22c55e}
+    .kh-embed-root .kh-embed-identity strong{font-size:15px;font-weight:700;letter-spacing:-.01em}
+    .kh-embed-root .kh-embed-status{margin-top:2px;color:rgba(255,255,255,.82);font-size:11.5px}.kh-embed-root .kh-embed-status::before{display:none}
+    .kh-embed-root .kh-embed-head-actions{gap:6px}
+    .kh-embed-root :is(.kh-embed-expand,.kh-embed-reset,.kh-embed-close,.kh-embed-newtab){width:34px;height:34px;border:1px solid rgba(255,255,255,.32);border-radius:10px;background:rgba(255,255,255,.08);transition:background .15s,border-color .15s}
+    .kh-embed-root :is(.kh-embed-expand,.kh-embed-reset,.kh-embed-close,.kh-embed-newtab):hover{border-color:rgba(255,255,255,.55);background:rgba(255,255,255,.2)}
+    .kh-embed-root :is(.kh-embed-expand,.kh-embed-reset,.kh-embed-close,.kh-embed-newtab) svg{width:17px;height:17px}
+    .kh-embed-root .kh-embed-messages{padding:18px 16px 8px;background:#fff}
+    .kh-embed-root .kh-embed-message.user{max-width:82%;margin-bottom:14px;padding:10px 14px;border:0;border-radius:18px 18px 6px 18px;background:var(--kh-primary);color:#fff;font-size:13.5px;line-height:1.5;box-shadow:0 4px 12px color-mix(in srgb,var(--kh-primary) 22%,transparent)}
+    .kh-embed-root.dark .kh-embed-message.user{border:0;background:var(--kh-primary);color:#fff;box-shadow:none}
+    .kh-embed-root .kh-embed-message.ai:not(.kh-workflow){position:relative;width:fit-content;max-width:calc(100% - 36px);margin:0 0 12px 36px;padding:11px 14px;border:0;border-radius:6px 18px 18px 18px;background:var(--kh-soft);color:var(--kh-ink);font-size:13.5px;line-height:1.6;box-shadow:none}
+    .kh-embed-root .kh-embed-message.ai:not(.kh-workflow)::before{content:"";position:absolute;left:-36px;top:0;width:26px;height:26px;border-radius:8px;background:var(--kh-tint) var(--kh-logo) center/17px no-repeat}
+    .kh-embed-root .kh-embed-message.ai.kh-embed-has-table{width:calc(100% - 36px)}
+    .kh-embed-root .kh-embed-message.ai.kh-embed-thinking{width:300px}.kh-embed-root .kh-embed-message.ai.kh-embed-thinking.has-answer-preview{width:fit-content}
+    .kh-embed-root .kh-embed-message.ai.kh-embed-error{border:1px solid}
+    .kh-embed-root .kh-embed-message.ai code{background:#fff}.kh-embed-root.dark .kh-embed-message.ai code{background:#111827}
+    .kh-embed-root .kh-embed-message.kh-workflow{margin-left:36px}
+    .kh-embed-root .kh-embed-welcome{display:block;margin-bottom:12px}.kh-embed-root .kh-embed-welcome .kh-embed-mini-avatar{display:none}
+    .kh-embed-root .kh-embed-answer-actions{margin:-6px 0 12px 36px}
+    .kh-embed-root .kh-host-actions{gap:6px;margin-top:10px}
+    .kh-embed-root .kh-host-action{min-height:32px;padding:6px 10px 6px 14px;font-size:12.5px}
+    .kh-embed-root .kh-host-action:not(.is-applied){border-color:color-mix(in srgb,var(--kh-primary) 20%,transparent);background:#fff}
+    .kh-embed-root .kh-host-action:not(.is-applied):hover{border-color:var(--kh-primary);background:var(--kh-tint)}
+    .kh-embed-root .kh-embed-footer{padding:8px 14px 10px;border-top:0;background:#fff}
+    .kh-embed-root .kh-embed-form{gap:6px;padding:5px 5px 5px 16px;border:1px solid #e5e7eb;border-radius:999px;background:var(--kh-soft)}
+    .kh-embed-root .kh-embed-form:has(.kh-embed-attach){padding-left:8px}
+    .kh-embed-root .kh-embed-form:focus-within{border-color:color-mix(in srgb,var(--kh-primary) 45%,transparent);background:#fff;box-shadow:0 0 0 3px color-mix(in srgb,var(--kh-primary) 12%,transparent)}
+    .kh-embed-root .kh-embed-input{height:34px;color:var(--kh-ink);font-size:13.5px}
+    .kh-embed-root .kh-embed-send{flex:0 0 34px;width:34px;height:34px;border-radius:50%;box-shadow:0 3px 8px color-mix(in srgb,var(--kh-primary) 32%,transparent);transition:transform .15s,filter .15s}
+    .kh-embed-root .kh-embed-send:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.06)}
+    .kh-embed-root .kh-embed-send svg{width:17px;height:17px;stroke-width:2.2}
+    .kh-embed-root .kh-embed-brand{padding-top:6px;font-size:10px}
+    .kh-embed-root.dark .kh-embed-panel{border-color:#273244;background:#111827}
+    .kh-embed-root.dark .kh-embed-head{background:linear-gradient(135deg,color-mix(in srgb,var(--kh-primary) 82%,#111827),color-mix(in srgb,var(--kh-primary) 62%,#0b1020))}
+    .kh-embed-root.dark .kh-embed-footer{background:#111827}
+    .kh-embed-root.dark .kh-embed-form{border-color:#374151;background:var(--kh-soft)}.kh-embed-root.dark .kh-embed-form:focus-within{background:#1f2937}
+    .kh-embed-root.dark .kh-host-action:not(.is-applied){background:#1f2937}
+    @media(max-width:700px){.kh-embed-root .kh-embed-send{flex-basis:40px;width:40px;height:40px}.kh-embed-root .kh-embed-input{font-size:16px}}
   `;
   function mountChatFrame() {
     if (root.querySelector('.kh-embed-frame')) return;
