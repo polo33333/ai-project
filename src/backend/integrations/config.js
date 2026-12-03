@@ -46,13 +46,25 @@ function apiAudience() {
 // X-Forwarded-For is read only behind a proxy the operator trusts (TRUST_PROXY,
 // the existing server setting). The proxy appends the address it saw last, so
 // the last entry is the one a client cannot forge.
+// Without TRUST_PROXY, a server behind a proxy on the same machine records 127.0.0.1 for everyone.
 function clientIp(req) {
   if (process.env.TRUST_PROXY === 'true') {
     const forwarded = String(req.headers['x-forwarded-for'] || '').split(',').map(value => value.trim()).filter(Boolean);
-    if (forwarded.length) return forwarded[forwarded.length - 1];
+    if (forwarded.length) return normalizeIp(forwarded[forwarded.length - 1]);
   }
-  return String(req.socket?.remoteAddress || 'unknown');
+  return normalizeIp(req.socket?.remoteAddress) || 'unknown';
+}
+
+// One spelling per address, for logs and per-IP limits: IIS ARR adds the client port by default
+// ("203.0.113.5:51234", "[2001:db8::1]:51234") and Node reports IPv4 clients as "::ffff:203.0.113.5".
+function normalizeIp(value) {
+  let ip = String(value || '').trim();
+  const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(ip);
+  if (bracketed) ip = bracketed[1];
+  else if (/^\d{1,3}(\.\d{1,3}){3}:\d+$/.test(ip)) ip = ip.slice(0, ip.lastIndexOf(':'));
+  if (/^::ffff:\d{1,3}(\.\d{1,3}){3}$/i.test(ip)) ip = ip.slice(7);
+  return ip;
 }
 
 module.exports = { JWT_BEARER, SCOPES, ASSERTION_ALGS, MAX_ASSERTION_LIFETIME, CLOCK_SKEW, METADATA_PATH, TOKEN_PATH, JWKS_PATH,
-  devMode, publicBase, issuer, tokenEndpoint, apiAudience, clientIp };
+  devMode, publicBase, issuer, tokenEndpoint, apiAudience, clientIp, normalizeIp };
