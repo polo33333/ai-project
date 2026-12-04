@@ -189,9 +189,52 @@ function alignSourceTables(actions, proposals, table) {
   return result;
 }
 
+// For multi-table answers, ensures each active table (count > 0) has a list button when the host
+// offers a list action with x-kh-source-tables for that table.
+function listButtons(actions, activeTables = [], existing = [], labelForTable = null) {
+  if (!Array.isArray(activeTables) || activeTables.length <= 1) return existing;
+  const listAction = actions.find(action => {
+    const props = action?.params?.properties || {};
+    const req = action?.params?.required || [];
+    return !req.includes('id') && Object.values(props).some(schema => schema[SOURCE_TABLES]);
+  });
+  if (!listAction) return existing;
+  const [paramName, schema] = Object.entries(listAction.params.properties).find(([, prop]) => prop[SOURCE_TABLES]) || [];
+  if (!paramName || !schema) return existing;
+  const map = schema[SOURCE_TABLES];
+  const shortLabel = (table, fallback) => {
+    const raw = String((typeof labelForTable === 'function' ? labelForTable(table) : '') || fallback || '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim();
+    if (!raw) return listAction.title.slice(0, MAX_LABEL);
+    return raw.length > MAX_LABEL ? `${raw.slice(0, MAX_LABEL - 1).trimEnd()}…` : raw;
+  };
+  const activeByKey = new Map(activeTables.map(entry => [tableKey(entry?.table ?? entry), entry?.table ?? entry]));
+  const merged = existing.map(item => {
+    if (item.id !== listAction.id || item.hint || !listAction.label) return item;
+    const rawTbl = (map[String(item.params?.[paramName])] || [])[0] || '';
+    const tbl = activeByKey.get(tableKey(rawTbl)) || rawTbl;
+    const hint = tbl ? shortLabel(tbl, item.params?.[paramName]) : '';
+    return hint && hint !== item.label ? { ...item, hint } : item;
+  });
+  const covered = new Set(merged.filter(item => item.id === listAction.id).map(item => String(item.params?.[paramName] ?? '')));
+  for (const entry of activeTables) {
+    const key = tableKey(entry?.table ?? entry);
+    if (!key) continue;
+    const candidates = schema.enum.filter(value => (map[String(value)] || []).some(item => tableKey(item) === key));
+    if (candidates.length !== 1) continue;
+    const value = candidates[0];
+    if (covered.has(String(value))) continue;
+    const result = propose(actions, { action: listAction.id, params: { [paramName]: value }, label: shortLabel(entry?.table ?? entry, value) });
+    if (result.ok) {
+      covered.add(String(value));
+      merged.push(result.proposal);
+    }
+  }
+  return merged;
+}
+
 // Compact description of the actions for the model.
 function describe(actions) {
   return actions.map(action => `- ${action.id}: ${action.description} Tham số (JSON Schema): ${JSON.stringify({ properties: action.params.properties, required: action.params.required || [] })}`).join('\n');
 }
 
-module.exports = { normalizeManifest, forUser, propose, finalLabels, alignSourceTables, describe, MAX_LABEL, SOURCE_TABLES };
+module.exports = { normalizeManifest, forUser, propose, finalLabels, alignSourceTables, listButtons, describe, MAX_LABEL, SOURCE_TABLES };

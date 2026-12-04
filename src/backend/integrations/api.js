@@ -272,7 +272,8 @@ async function chat(req, res, { client, claims }, body, deps) {
     // Rows were shown: offer buttons for the records or points in them (ids/coordinates from the rows).
     const rows = payload.toolResult?.rows || [];
     const hasPlannerData = (rows.length > 0 && rows.length <= 50) || activeTables.length > 0;
-    if (!proposed.length && offered.length && hasPlannerData && !abort.signal.aborted) {
+    const needsMoreButtons = !proposed.length || (activeTables.length > 1 && proposed.length < activeTables.length);
+    if (needsMoreButtons && offered.length && hasPlannerData && !abort.signal.aborted) {
       if (streaming) send('progress', { type: 'actions_started', label: 'Đang chuẩn bị thao tác', status: 'running' });
       // The shown rows rarely carry record ids or coordinates; fetch them for the planner only.
       const withIds = await recordIds.enrich({ sqlExecutions: result.sqlExecutions, signal: abort.signal });
@@ -286,9 +287,20 @@ async function chat(req, res, { client, claims }, body, deps) {
       if (abort.signal.aborted) return;
       if (planned.error) loggerService.addLog('WARN', 'Integration actions', planned.error, { clientId: client.client_id, traceId: trace, mode: 'data' });
       if (planned.rejected?.length) loggerService.addLog('WARN', 'Integration actions', 'Đề xuất nút bị loại.', { clientId: client.client_id, traceId: trace, mode: 'data', rejected: planned.rejected, columns: plannerColumns });
-      proposed = planned.proposals;
+      const seenKeys = new Set(proposed.map(item => JSON.stringify([item.id, item.params])));
+      for (const item of planned.proposals) {
+        const key = JSON.stringify([item.id, item.params]);
+        if (!seenKeys.has(key)) { seenKeys.add(key); proposed.push(item); }
+      }
       proposed = [...proposed, ...mapButtons(question, withIds, offered, proposed, context?.actions.includes('map.focus'))];
     }
+    if (activeTables.length > 1) proposed = actions.listButtons(offered, activeTables, proposed, table => {
+      try {
+        const key = String(table || '').replace(/[[\]]/g, '').split('.').pop().toLowerCase();
+        const found = (require('../services/dictionary_service').getGroupedTables() || []).find(item => item.isActive !== false && String(item.tableName || '').toLowerCase() === key);
+        return found?.displayName || found?.tableDescription || found?.description || found?.tableName || '';
+      } catch { return ''; }
+    });
     proposed = actions.finalLabels(preferPage(actions.alignSourceTables(offered, proposed, alignTarget), context).slice(0, MAX_ACTIONS_PER_ANSWER));
     const status = result.trace?.completionStatus || 'PARTIAL';
     if (memorySessionId) {

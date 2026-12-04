@@ -95,3 +95,32 @@ test('multi-table alignSourceTables keeps buttons for active tables and drops bu
     [rfList, radioList]
   );
 });
+
+test('listButtons adds missing list buttons for every active table with distinct labels', () => {
+  const manifest = actions.normalizeManifest({
+    manifest_version: '1.0',
+    actions: [{
+      id: 'page.list',
+      title: 'Mở danh sách',
+      label: 'Xem danh sách',
+      description: 'Danh sách.',
+      confirm: true,
+      params: schema({
+        page: page(['frequencyLicense', 'radioLicense', 'arLicense'], {
+          frequencyLicense: ['T_RFLicense'],
+          radioLicense: ['T_RadioLicense'],
+          arLicense: ['T_ARLicense']
+        })
+      }, ['page'])
+    }]
+  });
+  const list = actions.forUser(manifest, ['*']);
+  const first = actions.propose(list, { action: 'page.list', params: { page: 'frequencyLicense' }, label: 'Xem danh sách' }).proposal;
+  const active = [{ table: 'dbo.T_RFLicense', count: 17 }, { table: 'dbo.T_RadioLicense', count: 4 }];
+  const names = { 'dbo.T_RFLicense': 'Mạng nội bộ', 'dbo.T_RadioLicense': 'Giấy phép đài tàu' };
+  const buttons = actions.finalLabels(actions.listButtons(list, active, [first], table => names[table] || table));
+  assert.deepEqual(buttons, [
+    { id: 'page.list', params: { page: 'frequencyLicense' }, label: 'Mạng nội bộ' },
+    { id: 'page.list', params: { page: 'radioLicense' }, label: 'Giấy phép đài tàu' }
+  ]);
+});
