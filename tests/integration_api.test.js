@@ -100,6 +100,20 @@ test('chat returns the answer, the proposed buttons and an audit id; principal a
   assert.ok(!seen.toolNames.some(name => ['list_workflows', 'run_workflow', 'get_workflow_status', 'resume_workflow', 'cancel_workflow'].includes(name)));
 });
 
+test('a question back to the user reaches the widget marked as clarify, so it stays in the conversation', async t => {
+  t.mock.method(core, 'chat', async () => ({ success: true, replyText: 'Bạn muốn xem loại giấy phép nào?', toolCalls: [],
+    disposition: 'clarify', trace: { completionStatus: 'PARTIAL' } }));
+  const response = await call('chat', await token(), { question: 'giấy phép cấp ngày hôm qua', sessionId: 'session-1' }, { Origin: ORIGIN });
+  const data = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(data));
+  assert.equal(data.completionStatus, 'PARTIAL');
+  assert.equal(data.answerEnvelope.disposition, 'clarify');
+  // The widget keeps a clarify turn in the history it sends with the next question.
+  const widget = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/frontend/embed-client/knowledgehub-chat.js'), 'utf8');
+  assert.match(widget, /function keepsTurn\(data\) \{ return data\?\.completionStatus === 'SUCCESS' \|\| isClarify\(data\); \}/);
+  assert.doesNotMatch(widget, /history\.push\(\.\.\.pair\)[^\n]*completionStatus === 'SUCCESS'|completionStatus === 'SUCCESS'\) history\.push/);
+});
+
 test('a navigation request gets buttons from the action planner without running the answer pipeline', async t => {
   const adapters = require('../src/backend/assistant/adapters');
   const dispatch = t.mock.method(adapters, 'dispatchToProvider', async (provider, messages, tools) => ({

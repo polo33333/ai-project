@@ -1238,10 +1238,15 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     } catch (_) { /* storage full or disabled: the conversation just does not survive a page change */ }
   }
   // Each stored turn has an id so an answer redone in place replaces its own turn. Returns the id.
+  // The AI asked back (which kind of licence, which period...). Its question stays in the history
+  // even though the turn is not complete, so a short reply such as "tất cả" is read against it.
+  function isClarify(data) { return data?.disposition === 'clarify' || data?.answerEnvelope?.disposition === 'clarify'; }
+  function keepsTurn(data) { return data?.completionStatus === 'SUCCESS' || isClarify(data); }
   function rememberIntegrationTurn(question, data, replaceId = null) {
     if (!integration) return null;
     const turn = { id: hex(8), question, data: { reply: data.reply || '', actions: data.actions || [], auditId: data.auditId || null,
-      chartSpec: data.chartSpec || null, completionStatus: data.completionStatus || null, ...(data.table ? { table: data.table } : {}) } };
+      chartSpec: data.chartSpec || null, completionStatus: data.completionStatus || null, ...(data.table ? { table: data.table } : {}),
+      ...(isClarify(data) ? { disposition: 'clarify' } : {}) } };
     const turns = [...(readIntegrationState()?.turns || [])];
     const index = replaceId ? turns.findIndex(item => item?.id === replaceId) : -1;
     if (index >= 0) turns[index] = { ...turn, id: replaceId }; else turns.push(turn);
@@ -1330,9 +1335,9 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
       // History: a redone answer keeps its place in the conversation.
       const pair = [{ role: 'user', content: question }, { role: 'assistant', content: data.reply || '' }];
       const at = oldPair ? history.indexOf(oldPair[0]) : -1;
-      if (at >= 0) history.splice(at, 2, ...(data.completionStatus === 'SUCCESS' ? pair : []));
-      else if (data.completionStatus === 'SUCCESS') history.push(...pair);
-      if (data.completionStatus === 'SUCCESS') answerNode._khPair = pair;
+      if (at >= 0) history.splice(at, 2, ...(keepsTurn(data) ? pair : []));
+      else if (keepsTurn(data)) history.push(...pair);
+      if (keepsTurn(data)) answerNode._khPair = pair;
       answerNode._khTurnId = rememberIntegrationTurn(question, data, replace?.node._khTurnId || null);
     } catch (error) {
       if (error.name === 'AbortError' || requestVersion !== conversationVersion) return;
@@ -1371,7 +1376,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
       append(escapeHtml(turn.question), 'user');
       const node = renderAnswer(turn.question, turn.data || {});
       node._khTurnId = turn.id;
-      if (turn.data?.completionStatus === 'SUCCESS') {
+      if (keepsTurn(turn.data)) {
         const pair = [{ role: 'user', content: turn.question }, { role: 'assistant', content: turn.data.reply || '' }];
         history.push(...pair);
         node._khPair = pair;

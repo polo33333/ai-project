@@ -441,7 +441,7 @@ ${strictSelectedKnowledge
         allFallbacks,
         contextSelection,
         trace
-      ), followupSuggestions: harnessResult.suggestions || [] });
+      ), followupSuggestions: harnessResult.suggestions || [], ...(harnessResult.disposition ? { disposition: harnessResult.disposition } : {}) });
     } catch (agentErr) {
       if (options.signal?.aborted) throw agentErr;
       console.error(`[IntelligentCore] AgentHarness lỗi: ${agentErr.message}`);

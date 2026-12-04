@@ -60,6 +60,8 @@ function buildChatDiagnostics(trace) {
     steps: (trace.steps || []).slice(-50).map(step => ({ type: step.type, iteration: step.iteration, toolName: step.toolName, success: step.success,
       ...(step.type === 'PROVIDER_ERROR' ? { status: step.status, error: step.error } : {}),
       ...(step.type === 'CHART_OUTPUT_FAILED' ? { code: step.code } : {}),
+      // Why a v2 contract was refused or the pipeline fell back: the code and a short reason.
+      ...(['V2_CONTRACT_REJECTED', 'V2_FALLBACK'].includes(step.type) ? { code: step.code, detail: step.detail, ...(step.details ? { details: step.details } : {}) } : {}),
       ...(['WORKFLOW_PREFERENCE_REVIEWED','WORKFLOW_PREFERENCE_UNAVAILABLE'].includes(step.type)
         ? { selectedTemplateId: step.selectedTemplateId, code: step.code } : {}),
       ...(step.type === 'CONTEXT_COMPACTED' ? { stage: step.stage, beforeTokensEstimated: step.beforeTokensEstimated,

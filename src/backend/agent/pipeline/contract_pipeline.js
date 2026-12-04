@@ -65,8 +65,9 @@ function unavailableReply(terms, root, catalog) {
 
 // A second business flow of another table in the same question ("mua vào và
 // bán ra"): its own root and measures; grouping and date filters default to
-// the main contract's, moved onto its own business date.
-contractSchema.properties.also = { type: 'array', maxItems: 2, items: { type: 'object', additionalProperties: false, properties: {
+// the main contract's, moved onto its own business date. Up to six, so one
+// count can cover a word the catalog keeps in several tables (each kind of licence).
+contractSchema.properties.also = { type: 'array', maxItems: 6, items: { type: 'object', additionalProperties: false, properties: {
   root: { type: 'string', maxLength: 128 }, measures: contractSchema.properties.measures,
   groupBy: contractSchema.properties.groupBy, filters: contractSchema.properties.filters } } };
 // Other views of the same measures and filters, each grouped its own way: a broad

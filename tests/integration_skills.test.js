@@ -48,6 +48,16 @@ test('selection: always, page path prefix, keywords without accents, required ac
   assert.equal(skills.select(many, {}).answer.length, 5);
 });
 
+test('a short reply is matched with the last two messages; a full question only by itself', () => {
+  const pick = (question, history) => skills.select(SKILLS, { question, history }).answer.map(item => item.id);
+  const history = [{ role: 'user', content: 'giấy phép sắp hết hạn' }, { role: 'assistant', content: 'Bạn muốn xem loại giấy phép nào?' }];
+  assert.deepEqual(pick('tất cả', history), ['due-soon'], 'the request before the question back carries the keyword');
+  assert.deepEqual(pick('tất cả', []), []);
+  assert.deepEqual(pick('có bao nhiêu trạm BTS ở phường Bến Nghé', history), [], 'more than four words: the question alone');
+  // Only the last two messages count.
+  assert.deepEqual(pick('tất cả', [...history, { role: 'user', content: 'trạm BTS' }, { role: 'assistant', content: 'Loại nào?' }]), []);
+});
+
 test('answer skills reach the persona prompt and the v2 host guidance; nothing outside an integration request', () => {
   const governance = require('../src/backend/governance/context');
   const persona = require('../src/backend/assistant/ai_persona_service');

@@ -86,8 +86,19 @@ function matches(skill, { question, path, offered }) {
   return Boolean(text) && (skill.when.keywords || []).some(keyword => text.includes(fold(keyword)));
 }
 
+// A short reply ("tất cả", "loại nào cũng được", "của Viettel") says little by itself: its keywords
+// are looked for in the last two messages too (the AI's question back and the request before it).
+const SHORT_REPLY_WORDS = 4;
+function matchText(question, history) {
+  const words = fold(question).split(' ').filter(Boolean).length;
+  if (words > SHORT_REPLY_WORDS || !Array.isArray(history) || !history.length) return question;
+  const recent = history.filter(item => item && typeof item.content === 'string').slice(-2).map(item => item.content.slice(0, 400));
+  return [question, ...recent].join('\n');
+}
+
 // Skills for one question, per target, in the order the client declared them.
-function select(skills, { question = '', path = '', offered = [] } = {}) {
+function select(skills, { question = '', path = '', offered = [], history = [] } = {}) {
+  question = matchText(question, history);
   const ids = new Set(offered.map(action => typeof action === 'string' ? action : action?.id).filter(Boolean));
   const result = { answer: [], actions: [] };
   for (const target of TARGETS) {

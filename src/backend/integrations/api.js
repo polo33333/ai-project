@@ -198,7 +198,7 @@ async function chat(req, res, { client, claims }, body, deps) {
   const context = pageContext(body.context, offered);
   // Skills of the client (kh_skills) that fit this question: "answer" ones reach the answer prompts
   // through the principal, "actions" ones the action planner.
-  const selected = skills.select(client.kh_skills, { question, path: context?.path, offered });
+  const selected = skills.select(client.kh_skills, { question, path: context?.path, offered, history });
   if (selected.answer.length) principal.integration.skills = { answer: skills.text(selected.answer) };
   governance.setPrincipal(principal);
   req.storageOwner = principal.subject;
