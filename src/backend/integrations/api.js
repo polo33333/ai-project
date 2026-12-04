@@ -265,24 +265,31 @@ async function chat(req, res, { client, claims }, body, deps) {
     const maxRows = Math.min(HARD_MAX_ROWS, limits.get(client, 'max_rows') || HARD_MAX_ROWS);
     if (payload.toolResult?.rows) payload.toolResult.rows = payload.toolResult.rows.slice(0, maxRows);
     let proposed = proposals(result.toolCalls);
-    // The table the shown rows (and so the record ids) came from: buttons open the host page that shows it.
-    const sourceTable = recordIds.sourceTable(result.sqlExecutions);
+    // The table(s) the shown rows (with count > 0) came from: buttons open the host page(s) that show them.
+    const activeTables = recordIds.activeTables(result.sqlExecutions);
+    const sourceTable = activeTables.length === 1 ? activeTables[0].table : (activeTables.length === 0 ? recordIds.sourceTable(result.sqlExecutions) : null);
+    const alignTarget = activeTables.length > 1 ? activeTables.map(item => item.table) : sourceTable;
     // Rows were shown: offer buttons for the records or points in them (ids/coordinates from the rows).
     const rows = payload.toolResult?.rows || [];
-    if (!proposed.length && offered.length && rows.length && rows.length <= 50 && !abort.signal.aborted) {
+    const hasPlannerData = (rows.length > 0 && rows.length <= 50) || activeTables.length > 0;
+    if (!proposed.length && offered.length && hasPlannerData && !abort.signal.aborted) {
       if (streaming) send('progress', { type: 'actions_started', label: 'Đang chuẩn bị thao tác', status: 'running' });
       // The shown rows rarely carry record ids or coordinates; fetch them for the planner only.
       const withIds = await recordIds.enrich({ sqlExecutions: result.sqlExecutions, signal: abort.signal });
       if (abort.signal.aborted) return;
+      const fallbackExec = activeTables.length === 1 ? activeTables[0].execution : null;
+      const plannerColumns = withIds?.columns || payload.toolResult?.columns || fallbackExec?.columns || [];
+      const plannerRows = withIds?.rows || (rows.length ? rows : (fallbackExec?.rows || []));
+      const sourceTablesSummary = activeTables.length > 1 ? activeTables.map(({ table, count }) => ({ table, count })) : null;
       const planned = await planner.plan({ question, offered, mode: 'data', reply: payload.reply, guidance, sourceTable,
-        columns: withIds?.columns || payload.toolResult.columns, rows: withIds?.rows || rows, context, signal: abort.signal, provider });
+        sourceTables: sourceTablesSummary, columns: plannerColumns, rows: plannerRows, context, signal: abort.signal, provider });
       if (abort.signal.aborted) return;
       if (planned.error) loggerService.addLog('WARN', 'Integration actions', planned.error, { clientId: client.client_id, traceId: trace, mode: 'data' });
-      if (planned.rejected?.length) loggerService.addLog('WARN', 'Integration actions', 'Đề xuất nút bị loại.', { clientId: client.client_id, traceId: trace, mode: 'data', rejected: planned.rejected, columns: withIds?.columns || payload.toolResult.columns });
+      if (planned.rejected?.length) loggerService.addLog('WARN', 'Integration actions', 'Đề xuất nút bị loại.', { clientId: client.client_id, traceId: trace, mode: 'data', rejected: planned.rejected, columns: plannerColumns });
       proposed = planned.proposals;
       proposed = [...proposed, ...mapButtons(question, withIds, offered, proposed, context?.actions.includes('map.focus'))];
     }
-    proposed = actions.finalLabels(preferPage(actions.alignSourceTables(offered, proposed, sourceTable), context).slice(0, MAX_ACTIONS_PER_ANSWER));
+    proposed = actions.finalLabels(preferPage(actions.alignSourceTables(offered, proposed, alignTarget), context).slice(0, MAX_ACTIONS_PER_ANSWER));
     const status = result.trace?.completionStatus || 'PARTIAL';
     if (memorySessionId) {
       conversationMemoryService.persistSuccessfulExchange({ sessionId: memorySessionId, accountId: principal.subject, question, reply: result.replyText,

@@ -63,8 +63,35 @@ test('without a page the user may open for that table, a button declared for ano
 
 test('the source table is the root table of the newest list query with rows', () => {
   const sql = table => `SELECT TOP 100 t0.[LicenseNo] AS [Số giấy phép] FROM [dbo].[${table}] t0 LEFT JOIN [dbo].[T_Organization] t1 ON t1.[OrganizationID] = t0.[OrganizationID]`;
+  const countSql = table => `SELECT COUNT(*) AS [SoBanGhi] FROM [dbo].[${table}] t0`;
   assert.equal(recordIds.sourceTable([{ sql: sql('T_BTS'), rows: [{}] }, { sql: sql('T_RFLicense'), rows: [{}] }]), 'dbo.T_RFLicense');
   assert.equal(recordIds.sourceTable([{ sql: sql('T_BTS'), rows: [{}] }, { sql: sql('T_RFLicense'), rows: [] }]), 'dbo.T_BTS');
+  // A trailing COUNT(*) = 0 query must not hide earlier tables that actually have records.
+  assert.equal(recordIds.sourceTable([
+    { sql: countSql('T_RFLicense'), rows: [{ SoBanGhi: 17 }] },
+    { sql: countSql('T_ARLicense'), rows: [{ SoBanGhi: 0 }] }
+  ]), 'dbo.T_RFLicense');
+  assert.deepEqual(recordIds.activeTables([
+    { sql: countSql('T_TelecomLicense'), rows: [{ SoBanGhi: 0 }] },
+    { sql: countSql('T_RFLicense'), rows: [{ SoBanGhi: 17 }] },
+    { sql: countSql('T_RadioLicense'), rows: [{ SoBanGhi: 4 }] },
+    { sql: countSql('T_ARLicense'), rows: [{ SoBanGhi: 0 }] }
+  ]).map(({ table, count }) => ({ table, count })), [
+    { table: 'dbo.T_RFLicense', count: 17 },
+    { table: 'dbo.T_RadioLicense', count: 4 }
+  ]);
   assert.equal(recordIds.sourceTable([{ sql: 'SELECT name FROM T_BTS', rows: [{}] }]), null);
   assert.equal(recordIds.sourceTable(), null);
+});
+
+test('multi-table alignSourceTables keeps buttons for active tables and drops buttons for empty tables', () => {
+  const list = offered();
+  const rfList = { id: 'page.list', params: { page: 'frequencyLicense' }, label: 'DS GP tần số' };
+  const radioList = { id: 'page.detail', params: { page: 'radioLicense', id: 12 }, label: 'Chi tiết' };
+  const orgList = { id: 'page.detail', params: { page: 'organization', id: 99 }, label: 'Đơn vị' };
+  // Keeps buttons for any table in the active list, drops buttons for tables not in the active list when ambiguous.
+  assert.deepEqual(
+    actions.alignSourceTables(list, [rfList, radioList, orgList], ['dbo.T_RFLicense', 'dbo.T_RadioLicense']),
+    [rfList, radioList]
+  );
 });

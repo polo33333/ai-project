@@ -163,14 +163,14 @@ function finalLabels(proposals) {
 // Bare table name, case-insensitive: "[dbo].[T_RFLicense]", "dbo.T_RFLicense" and "t_rflicense" match.
 const tableKey = value => String(value || '').replace(/[[\]]/g, '').split('.').pop().toLowerCase();
 
-// Aligns proposals with the table the answer's rows came from (see SOURCE_TABLES). For each enum
-// parameter that declares source tables: a value showing that table is kept; otherwise the one
-// value the user may use that shows it replaces the model's choice; a value declared for other
-// tables with no replacement is dropped (it would open the wrong record). Values the host left
-// undeclared stay as proposed. Without a known table nothing changes.
+// Aligns proposals with the table(s) the answer's rows came from (see SOURCE_TABLES). Accepts either
+// a single table name or an array of active table names. For each enum parameter that declares
+// source tables: a value showing any of those tables is kept; otherwise, when there is a single
+// candidate showing the table(s) it replaces the model's choice; a value declared for other
+// tables with no unique replacement is dropped. Values the host left undeclared stay as proposed.
 function alignSourceTables(actions, proposals, table) {
-  const key = tableKey(table);
-  if (!key) return proposals;
+  const keys = (Array.isArray(table) ? table : [table]).map(tableKey).filter(Boolean);
+  if (!keys.length) return proposals;
   const result = [];
   for (const proposal of proposals) {
     const action = actions.find(item => item.id === proposal.id);
@@ -178,7 +178,7 @@ function alignSourceTables(actions, proposals, table) {
     for (const [name, schema] of Object.entries(action?.params?.properties || {})) {
       const map = schema[SOURCE_TABLES];
       if (!map || !(name in (params || {}))) continue;
-      const shows = value => (map[String(value)] || []).some(item => tableKey(item) === key);
+      const shows = value => (map[String(value)] || []).some(item => keys.includes(tableKey(item)));
       if (shows(params[name])) continue;
       const candidates = schema.enum.filter(shows);
       if (candidates.length === 1) params = { ...params, [name]: candidates[0] };

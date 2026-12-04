@@ -175,3 +175,4 @@ vite.config.ts.timestamp-*
 
 # Local credentials used by the workflow-authoring MCP bridge.
 .env.workflow-mcp.local
+src/src-04122026.rar

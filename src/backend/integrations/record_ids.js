@@ -17,10 +17,41 @@ function rootTable(sql) {
   return match ? { schemaName: match[1], tableName: match[2] } : null;
 }
 
+function isCountOnlyQuery(sql) {
+  return /\bCOUNT\s*\(/i.test(sql) && !/\bGROUP\s+BY\b/i.test(sql);
+}
+
+function executionRecordCount(execution) {
+  const rows = Array.isArray(execution?.rows) ? execution.rows : [];
+  if (!rows.length) return 0;
+  if (rows.length === 1 && typeof execution?.sql === 'string' && isCountOnlyQuery(execution.sql)) {
+    const nums = Object.values(rows[0] || {}).map(Number).filter(Number.isFinite);
+    if (nums.length && nums.every(value => value === 0)) return 0;
+    if (nums.length) return Math.max(...nums);
+  }
+  return rows.length;
+}
+
+// Root tables of SQL executions that actually have records (count > 0), deduplicated in query order.
+function activeTables(sqlExecutions = []) {
+  const byKey = new Map();
+  for (const execution of sqlExecutions) {
+    if (typeof execution?.sql !== 'string') continue;
+    const count = executionRecordCount(execution);
+    if (count <= 0) continue;
+    const root = rootTable(execution.sql);
+    if (!root) continue;
+    const table = `${root.schemaName}.${root.tableName}`;
+    const key = table.toLowerCase();
+    byKey.set(key, { table, count, execution });
+  }
+  return [...byKey.values()];
+}
+
 // Root table of the newest SQL answer with rows ("dbo.T_RFLicense"), or null: the table whose primary
 // key the record buttons carry, used to open the host page that shows that table.
 function sourceTable(sqlExecutions = []) {
-  const execution = [...sqlExecutions].reverse().find(item => typeof item?.sql === 'string' && item.rows?.length);
+  const execution = [...sqlExecutions].reverse().find(item => typeof item?.sql === 'string' && executionRecordCount(item) > 0);
   const root = execution ? rootTable(execution.sql) : null;
   return root ? `${root.schemaName}.${root.tableName}` : null;
 }
@@ -38,7 +69,7 @@ function columnsFor(root, dictionary) {
 
 // Returns { columns, rows } with the id (and coordinates) added, or null.
 async function enrich({ sqlExecutions = [], signal, dictionary = require('../services/dictionary_service'), toolManager = require('../agent').defaultToolManager } = {}) {
-  const execution = [...sqlExecutions].reverse().find(item => typeof item?.sql === 'string' && item.rows?.length && item.rows.length <= MAX_ROWS);
+  const execution = [...sqlExecutions].reverse().find(item => typeof item?.sql === 'string' && !isCountOnlyQuery(item.sql) && item.rows?.length && item.rows.length <= MAX_ROWS);
   if (!execution) return null;
   const sql = execution.sql.trim();
   if (/\bGROUP\s+BY\b/i.test(sql) || !/^SELECT\s/i.test(sql)) return null;
@@ -59,4 +90,4 @@ async function enrich({ sqlExecutions = [], signal, dictionary = require('../ser
   }
 }
 
-module.exports = { enrich, rootTable, sourceTable, ID_ALIAS, LAT_ALIAS, LNG_ALIAS };
+module.exports = { enrich, rootTable, sourceTable, activeTables, executionRecordCount, ID_ALIAS, LAT_ALIAS, LNG_ALIAS };
