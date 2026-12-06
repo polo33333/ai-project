@@ -1129,7 +1129,9 @@ async function saveSelectedTableDescription() {
       table.semanticModel = {version:1,entity:semanticEntity,kind:document.getElementById('dict-semantic-kind')?.value||'entity',grain:document.getElementById('dict-semantic-grain')?.value.trim()||'',
         defaultCurrency:document.getElementById('dict-semantic-currency')?.value.trim()||'VNĐ',monetaryFields:values('money-fields'),
         identityFields:values('identities'),summaryFields:values('summary'),aliases:values('aliases'),
-        segments:JSON.parse(document.getElementById('dict-semantic-segments')?.value||'[]'),measures:JSON.parse(document.getElementById('dict-semantic-measures')?.value||'[]')};
+        segments:JSON.parse(document.getElementById('dict-semantic-segments')?.value||'[]'),measures:JSON.parse(document.getElementById('dict-semantic-measures')?.value||'[]'),
+        // Rules this form does not show are kept as they are.
+        ...Object.fromEntries(['namedFilters','computedColumns'].filter(key=>current?.semanticModel?.[key]).map(key=>[key,current.semanticModel[key]]))};
     } catch { showToast('Cấu hình nhóm hoặc chỉ tiêu chưa đúng định dạng JSON.', 'error'); return; }
   } else if (current?.semanticModel) table.semanticModel = null;
   const columns = (current?.columns || []).map(column => {

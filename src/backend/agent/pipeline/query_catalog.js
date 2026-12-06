@@ -6,6 +6,7 @@
 // code, a status name or "Kỳ 3" into a filter on the right foreign key.
 const MAX_TABLES = 10;
 const key = value => String(value ?? '').trim().toLowerCase();
+const computedColumns = require('../../services/computed_columns');
 
 // Approved metrics of the source the caller may read (governance/metrics).
 function approvedMetrics(dbSourceId) {
@@ -49,6 +50,13 @@ function build(selection, { include = [], policy = null, dictionary = require('.
       .map(column => [key(column.columnName), { name: column.columnName, type: String(column.dataType || '').toLowerCase().split('(')[0],
         label: column.displayName || '', pk: Boolean(column.isPrimaryKey) }]));
     const model = table.semanticModel || {};
+    // A computed column is offered when every source column is offered; the compiler writes its expression.
+    for (const item of model.computedColumns || []) {
+      if (!computedColumns.KINDS[item.kind] || columns.has(key(item.name)) || !item.columns.every(name => columns.has(key(name)))) continue;
+      const sources = item.columns.map(name => columns.get(key(name)));
+      columns.set(key(item.name), { name: item.name, type: 'float', label: item.label || '', pk: false,
+        computed: { kind: item.kind, columns: sources.map(source => ({ name: source.name, type: source.type })) } });
+    }
     const defaults = (model.summaryFields?.length ? model.summaryFields : [...columns.values()]
       .filter(column => column.pk || /(code|name|no)$/i.test(column.name)).map(column => column.name)).filter(field => columns.has(key(field))).slice(0, 8);
     tables.set(name, { tableId: table.tableId, tableName: table.tableName, schemaName: table.schemaName || 'dbo',
@@ -104,7 +112,8 @@ function describe(catalog) {
     for (const item of entry.columns.values()) {
       const fk = foreignKey(catalog, entry.tableName, item.name);
       lines.push(`  ${item.name} ${item.type}${item.pk ? ' PK' : ''}${item.label ? ` "${item.label}"` : ''}`
-        + (fk ? ` -> ${fk.toTable}${fk.role ? ` [${fk.role}]` : ''}${fk.display ? ` shows ${fk.display}` : ''}` : ''));
+        + (fk ? ` -> ${fk.toTable}${fk.role ? ` [${fk.role}]` : ''}${fk.display ? ` shows ${fk.display}` : ''}` : '')
+        + (item.computed ? ` (computed by the backend: ${computedColumns.describe(item.computed)}; usable in fields, measures, sort and comparisons)` : ''));
     }
     for (const rule of entry.rules || []) {
       const days = item => `${item.column} from TODAY${item.fromDays ? `${item.fromDays > 0 ? '+' : ''}${item.fromDays}` : ''} to TODAY${item.toDays >= 0 ? '+' : ''}${item.toDays} days`;

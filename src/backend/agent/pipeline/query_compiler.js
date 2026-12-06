@@ -7,6 +7,7 @@
 // verifier as model-written SQL; a failure there is a compiler bug.
 const catalogApi = require('./query_catalog');
 const { dateRange } = require('../harness/request_filters');
+const computedColumns = require('../../services/computed_columns');
 
 const fail = (code, detail) => Object.assign(new Error(detail ? `${code}: ${detail}` : code), { code });
 const key = catalogApi.key;
@@ -15,6 +16,8 @@ const DATE_TYPES = new Set(['date', 'datetime', 'datetime2', 'smalldatetime', 'd
 const TEXT_TYPES = new Set(['char', 'varchar', 'nchar', 'nvarchar', 'text', 'ntext']);
 const LONG_TEXT_TYPES = new Set(['text', 'ntext']);
 const NUMERIC_TYPES = new Set(['tinyint', 'smallint', 'int', 'bigint', 'decimal', 'numeric', 'float', 'real', 'money', 'smallmoney']);
+// A computed column is read through its source columns, at most this many rows, and computed after the read.
+const COMPUTED_ROW_CAP = 5000;
 const AGGREGATE_LABELS = { SUM: 'Tổng', AVG: 'Trung bình', COUNT: 'Số lượng', MIN: 'Nhỏ nhất', MAX: 'Lớn nhất' };
 const quote = name => `[${String(name).replaceAll(']', ']]')}]`;
 const text = value => `N'${String(value).replaceAll("'", "''")}'`;
@@ -108,7 +111,27 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
       alias = joinAlias(alias, fk); entry = catalogApi.table(catalog, fk.toTable);
       column = entry.columns.get(key(fk.display)); role = fk.role;
     }
+    if (column.computed) {
+      usesComputed = true;
+      // The placeholder only tells refs apart; the query reads the sources (see `raw`).
+      return { alias, entry, column, expr: `${alias}.<computed ${column.name}>`, computed: column.computed,
+        sources: column.computed.columns.map(source => `${alias}.${quote(source.name)}`), viaLookup: alias !== 't0', label: role || column.label || column.name };
+    }
     return { alias, entry, column, expr: `${alias}.${quote(column.name)}`, viaLookup: alias !== 't0', label: role || column.label || column.name };
+  };
+  // When a computed column is used, the query lists the raw values below (c0, c1, ...)
+  // and `post` says how computed_rows filters, groups, aggregates and sorts them.
+  let usesComputed = false;
+  const raw = [], rawAlias = new Map(), explained = new Set();
+  const post = { groups: [], measures: [], fields: [], filters: [], sort: null };
+  const rawOf = expression => {
+    if (!rawAlias.has(expression)) { rawAlias.set(expression, `c${raw.length}`); raw.push({ alias: `c${raw.length}`, expression }); }
+    return rawAlias.get(expression);
+  };
+  const valueOf = (ref, wrap = expression => expression) => {
+    if (!ref.computed) return { raw: rawOf(wrap(ref.expr)) };
+    if (!explained.has(ref.expr)) { explained.add(ref.expr); scope.push(`${ref.label}: ${computedColumns.explain(ref.computed)}`); }
+    return { computed: ref.computed, raws: ref.sources.map(source => rawOf(wrap(source))) };
   };
 
   const used = new Set();
@@ -131,6 +154,15 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
     const evidence = fold(filter.evidence);
     if (!evidence || !source.includes(evidence)) throw fail('V2_FILTER_UNGROUNDED', `${filter.ref} "${filter.evidence}"`);
     const type = ref.column.type, name = ref.label;
+    // A computed value is compared or tested for a value after the read; an exact match on a computed number is never asked.
+    if (ref.computed) {
+      if (!['gte', 'gt', 'lt', 'lte', 'isNull', 'notNull'].includes(operator)) throw fail('V2_FILTER_TYPE', `${ref.column.name} is computed; use gte, gt, lt, lte, isNull or notNull`);
+      const bound = ['isNull', 'notNull'].includes(operator) ? null : Number(filter.value);
+      if (bound !== null && (filter.value === null || filter.value === '' || !Number.isFinite(bound))) throw fail('V2_FILTER_TYPE', `${ref.column.name} ${operator} ${filter.value}`);
+      post.filters.push({ ...valueOf(ref), operator, value: bound });
+      scope.push(bound === null ? `${name} ${operator === 'isNull' ? 'trống' : 'có giá trị'}` : `${name} ${{ gte: '>=', gt: '>', lt: '<', lte: '<=' }[operator]} ${bound}`);
+      continue;
+    }
     const identity = { table: ref.entry.tableName, column: ref.column.name, schemaName: ref.entry.schemaName };
     const value = filter.value;
     // Several periods ("2024-01 và 2024-02") are a union of half-open ranges.
@@ -234,6 +266,7 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
   if (operation === 'aggregate') {
     for (const group of contract.groupBy || []) {
       const ref = resolve(group.ref, { display: !group.grain });
+      if (ref.computed) throw fail('V2_GROUP_COMPUTED', `${group.ref} is computed; group by a stored column`);
       let expression = ref.expr, name = ref.label;
       if (group.grain) {
         if (!DATE_TYPES.has(ref.column.type)) throw fail('V2_TIME_NOT_DATE', group.ref);
@@ -242,6 +275,7 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
       }
       const alias = label(name, ref.entry);
       select.push(`${expression} AS ${quote(alias)}`); groupBy.push(expression); outputs.push({ alias, kind: 'dimension', ...(group.grain ? { grain: group.grain } : {}) });
+      post.groups.push({ alias, raw: rawOf(expression) });
     }
     if (!contract.measures?.length) throw fail('V2_MEASURE_REQUIRED');
     // An approved metric fixes the column, aggregation, name and conditions of
@@ -275,6 +309,7 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
         if (aggregation !== 'COUNT') throw fail('V2_AGGREGATION_INVALID', `${aggregation}(*)`);
         const alias = label(measure.label && !/^[A-Za-z0-9_]+$/.test(measure.label) ? measure.label : 'Số bản ghi', root);
         select.push(`COUNT(*) AS ${quote(alias)}`); outputs.push({ alias, kind: 'measure', aggregation: 'COUNT' });
+        post.measures.push({ alias, aggregation: 'COUNT', star: true });
         continue;
       }
       const ref = resolve(metric ? `${root.tableName}.${metric.column}` : measure.ref);
@@ -285,7 +320,10 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
       const alias = label(named || `${AGGREGATE_LABELS[aggregation]} ${ref.label}`, ref.entry);
       const value = conditions.length ? `CASE WHEN ${conditions.join(' AND ')} THEN ${ref.expr} END` : ref.expr;
       select.push(`${aggregation}(${aggregation === 'COUNT' && measure.distinct ? 'DISTINCT ' : ''}${value}) AS ${quote(alias)}`);
-      outputs.push({ alias, kind: 'measure', aggregation, column: ref.column.name, ...lineage });
+      outputs.push({ alias, kind: 'measure', aggregation, column: ref.column.name, ...lineage,
+        ...(ref.computed && aggregation !== 'COUNT' ? { unit: computedColumns.unit(ref.computed) } : {}) });
+      const when = source => conditions.length ? `CASE WHEN ${conditions.join(' AND ')} THEN ${source} END` : source;
+      post.measures.push({ alias, aggregation, distinct: Boolean(measure.distinct), ...(ref.computed ? valueOf(ref, when) : { raw: rawOf(value) }) });
     }
   } else {
     // Default list: configured summary fields plus the business date and the
@@ -311,6 +349,7 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
       seen.add(ref.expr);
       const alias = label(ref.label, ref.entry);
       select.push(`${ref.expr} AS ${quote(alias)}`); outputs.push({ alias, kind: 'field', ref: field });
+      post.fields.push({ alias, ...valueOf(ref) });
     }
   }
 
@@ -322,10 +361,12 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
       const target = outputs.filter(item => item.kind === 'measure')[Number(measureIndex)];
       if (!target) throw fail('V2_SORT_INVALID', contract.sort.by);
       orderBy = `${quote(target.alias)} ${direction}`;
+      post.sort = { alias: target.alias, direction };
     } else {
       const ref = resolve(contract.sort.by);
       if (operation === 'aggregate' && !groupBy.includes(ref.expr)) throw fail('V2_SORT_INVALID', contract.sort.by);
       orderBy = `${ref.expr} ${direction}`;
+      post.sort = operation === 'aggregate' ? { alias: post.groups[groupBy.indexOf(ref.expr)].alias, direction } : { ...valueOf(ref), direction };
     }
   } else if (groupBy.length) orderBy = groupBy.join(', ');
   const limit = Number.isInteger(contract.limit) && contract.limit > 0 ? Math.min(contract.limit, 1000) : null;
@@ -334,8 +375,10 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
   const from = [`FROM ${quote(root.schemaName)}.${quote(root.tableName)} t0`,
     ...joins.map(join => `LEFT JOIN ${quote(join.entry.schemaName)}.${quote(join.entry.tableName)} ${join.alias} ON `
       + join.relation.pairs.map(pair => `${join.alias}.${quote(pair.target)} = ${join.parentAlias}.${quote(pair.source)}`).join(' AND '))];
-  const sql = `SELECT ${top ? `TOP ${top} ` : ''}${select.join(', ')} ${from.join(' ')}`
-    + `${where.length ? ` WHERE ${where.join(' AND ')}` : ''}${groupBy.length ? ` GROUP BY ${groupBy.join(', ')}` : ''}${orderBy ? ` ORDER BY ${orderBy}` : ''}`;
+  const sql = usesComputed
+    ? `SELECT TOP ${COMPUTED_ROW_CAP + 1} ${raw.map(item => `${item.expression} AS ${quote(item.alias)}`).join(', ')} ${from.join(' ')}${where.length ? ` WHERE ${where.join(' AND ')}` : ''}`
+    : `SELECT ${top ? `TOP ${top} ` : ''}${select.join(', ')} ${from.join(' ')}`
+      + `${where.length ? ` WHERE ${where.join(' AND ')}` : ''}${groupBy.length ? ` GROUP BY ${groupBy.join(', ')}` : ''}${orderBy ? ` ORDER BY ${orderBy}` : ''}`;
 
   const entryFor = alias => alias === 't0' ? root : joins.find(join => join.alias === alias).entry;
   const joinPlan = { outcome: 'ready', purpose: 'join', dbSourceId: catalog.dbSourceId, rootTableId: root.tableId,
@@ -351,7 +394,8 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
   const singleUse = requestFilters.filter(item => joinPlan.tableRefs.filter(ref => key(ref.tableName) === key(item.table)).length === 1);
   if (!require('../harness/schema_scope').matchesScope(sql, singleUse)) throw fail('V2_SELF_CHECK_SCOPE');
   const metrics = outputs.filter(item => item.metric).map(item => ({ id: item.metric, version: item.metricVersion }));
-  return { sql, joinPlan, requestFilters, textFilters, exclusions, outputs, scope, operation, root: root.tableName, analysis: contract.analysis || 'none', metrics, namedRules, dateFiltered };
+  return { sql, joinPlan, requestFilters, textFilters, exclusions, outputs, scope, operation, root: root.tableName, analysis: contract.analysis || 'none', metrics, namedRules, dateFiltered,
+    ...(usesComputed ? { post: { ...post, mode: operation, limit: top, cap: COMPUTED_ROW_CAP } } : {}) };
 }
 
 module.exports = { compile, metricRoot };

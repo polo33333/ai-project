@@ -573,7 +573,21 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
       error: execution.error || null, code: execution.code || null, outcome: execution.outcome, effectState: execution.effectState };
     toolCalls.push(result);
     if (!execution.success) step('V2_EXECUTION_FAILED', { code: execution.code || null });
+    // A computed column: the rows read are source values; compute, then aggregate here.
+    if (execution.success && query.post) {
+      const done = require('./computed_rows').apply(query.post, execution.result.rows || []);
+      result.result = { ...execution.result, rows: done.rows, rowCount: done.rows.length, columns: query.outputs.map(item => item.alias),
+        displayNames: {}, hasMore: false, computed: { scanned: done.scanned, truncated: done.truncated, unreadable: done.unreadable } };
+      step('V2_COMPUTED_ROWS', { scanned: done.scanned, truncated: done.truncated, unreadable: done.unreadable, rows: done.rows.length });
+    }
     return result;
+  };
+  // What a computed result could not cover, said under its answer.
+  const computedNote = result => {
+    const info = result.result?.computed;
+    if (!info) return '';
+    return [info.unreadable ? `${info.unreadable} bản ghi có dữ liệu nguồn không đọc được nên không được tính.` : '',
+      info.truncated ? `Chỉ tính trên ${info.scanned} bản ghi đầu tiên; hãy thu hẹp phạm vi để có số đầy đủ.` : ''].filter(Boolean).map(text => `\n\nLưu ý: ${text}`).join('');
   };
   let call = await execute(compiled);
   if (!call.success) return { fallback: call.code || 'V2_EXECUTION_FAILED', contract };
@@ -600,7 +614,8 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
   const options = { today: requestTime?.today };
   const derived = require('./derived').apply(compiled, call, contract);
   if (derived.added.length || derived.skipped.length) step('V2_DERIVED', derived);
-  let reply = render(compiled, call, question, [...new Set(groups)], options), status = 'SUCCESS';
+  let reply = render(compiled, call, question, [...new Set(groups)], options) + computedNote(call), status = 'SUCCESS';
+  if (call.result.computed?.truncated) status = 'PARTIAL';
   if (derived.skipped.length) reply += `\n\nChưa tính được ${derived.skipped.map(item => item.derive === 'growth' ? 'mức thay đổi so với kỳ trước' : 'tỷ trọng').join(' và ')} vì kết quả chưa đủ điều kiện (cần đủ mọi dòng, và chuỗi thời gian liên tục tăng dần đối với mức thay đổi).`;
   // Each other flow of also[] is its own query and its own section.
   if (parts.length) {
@@ -609,7 +624,7 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
     for (const part of parts) {
       const result = await execute(part);
       if (!result.success) status = 'PARTIAL';
-      sections.push(`${title(part)}\n\n${result.success ? render(part, result, question, [], options) : 'Chưa lấy được số liệu phần này.'}`);
+      sections.push(`${title(part)}\n\n${result.success ? render(part, result, question, [], options) + computedNote(result) : 'Chưa lấy được số liệu phần này.'}`);
     }
     step('V2_ALSO_EXECUTED', { roots: parts.map(part => part.root) });
     reply = sections.join('\n\n');

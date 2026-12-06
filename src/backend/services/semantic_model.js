@@ -21,6 +21,11 @@ const schema = { type: 'object', additionalProperties: false, required: ['versio
   terms: {type:'array',minItems:1,maxItems:10,uniqueItems:true,items:{type:'string',minLength:2,maxLength:100}},
   anyOf: {type:'array',minItems:1,maxItems:4,items:{type:'object',additionalProperties:false,required:['column','fromDays','toDays'],properties:{
    column: field, fromDays: {type:'integer',minimum:-3650,maximum:3650}, toDays: {type:'integer',minimum:-3650,maximum:3650}}}}
+ } } },
+ // Values the backend computes from stored columns (services/computed_columns): a kind and its source columns, never SQL.
+ computedColumns: { type: 'array', maxItems: 10, items: { type: 'object', additionalProperties: false, required: ['name','label','kind','columns'], properties: {
+  name: {type:'string',pattern:'^[A-Za-z][A-Za-z0-9_]{0,63}$'}, label: {type:'string',minLength:1,maxLength:200},
+  kind: {enum:Object.keys(require('./computed_columns').KINDS)}, columns: {type:'array',minItems:1,maxItems:4,items:field}
  } } }
 } };
 const validate = new (require('ajv'))({strict:false}).compile(schema);
@@ -32,7 +37,8 @@ function validateModel(model, table) {
  const references = [
   ['Cột định danh', model.identityFields], ['Cột hiển thị danh sách', model.summaryFields],
   ['Phân nhóm dữ liệu', model.segments.map(s=>s.column)], ['Chỉ tiêu', (model.measures||[]).map(m=>m.column)],
-  ['Cột tiền', model.monetaryFields||[]], ['Điều kiện có tên', (model.namedFilters||[]).flatMap(f=>f.anyOf.map(c=>c.column))]
+  ['Cột tiền', model.monetaryFields||[]], ['Điều kiện có tên', (model.namedFilters||[]).flatMap(f=>f.anyOf.map(c=>c.column))],
+  ['Cột tính toán', (model.computedColumns||[]).flatMap(c=>c.columns)]
  ];
  const unavailable = references.flatMap(([label,names])=>names.filter(name=>!columns.has(name)).map(name=>`${label}: ${name}`));
  if (unavailable.length) throw Object.assign(fail('SEMANTIC_COLUMN_UNAVAILABLE'), {
@@ -53,6 +59,8 @@ function validateModel(model, table) {
   if (c.fromDays > c.toDays) throw fail('SEMANTIC_NAMED_FILTER_RANGE');
   if (!/^(date|datetime|datetime2|smalldatetime|datetimeoffset)\b/i.test(String(table.columns.find(x=>x.columnName===c.column)?.dataType||''))) throw fail('SEMANTIC_NAMED_FILTER_NOT_DATE');
  }
+ const computed = require('./computed_columns').check(model.computedColumns, table);
+ if (computed) throw fail(computed);
  return structuredClone(model);
 }
 // Hiding a column removes presentation-only references. Identity, measures and
