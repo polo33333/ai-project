@@ -864,7 +864,38 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
   ['keydown', 'keypress', 'keyup', 'beforeinput', 'input'].forEach(eventName => {
     input.addEventListener(eventName, event => event.stopPropagation());
   });
-  const renderWelcome = () => { messages.innerHTML = `<div class="kh-embed-welcome"><span class="kh-embed-mini-avatar">${botIcon}</span><div class="kh-embed-message ai">${escapeHtml(greeting)}</div></div>`; };
+  // The greeting types itself out when it is first seen: when the panel opens, or in a new
+  // conversation. Rendered while the panel is closed it waits (data-pending) for the panel to open.
+  // A conversation brought back after a page change, or reduced motion, shows it at once.
+  let welcomeTimer = null;
+  const pendingWelcome = () => messages.querySelector('.kh-embed-welcome [data-pending]');
+  const finishWelcome = () => {
+    clearInterval(welcomeTimer);
+    const node = pendingWelcome() || messages.querySelector('.kh-embed-welcome [data-typing]');
+    if (!node) return;
+    node.removeAttribute('data-pending'); node.removeAttribute('data-typing');
+    node.textContent = greeting;
+  };
+  const typeWelcome = () => {
+    const node = pendingWelcome();
+    if (!node || !root.classList.contains('open')) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return finishWelcome();
+    node.removeAttribute('data-pending'); node.setAttribute('data-typing', '');
+    const words = greeting.split(/(\s+)/);
+    let shown = 0;
+    clearInterval(welcomeTimer);
+    welcomeTimer = setInterval(() => {
+      if (!node.isConnected) return clearInterval(welcomeTimer);
+      shown += 2; // a word and the space after it
+      node.textContent = words.slice(0, shown).join('');
+      if (shown >= words.length) finishWelcome();
+    }, 45);
+  };
+  const renderWelcome = () => {
+    clearInterval(welcomeTimer);
+    messages.innerHTML = `<div class="kh-embed-welcome"><span class="kh-embed-mini-avatar">${botIcon}</span><div class="kh-embed-message ai" data-pending aria-label="${escapeHtml(greeting)}"></div></div>`;
+    typeWelcome();
+  };
   const resetConversation = () => {
     conversationVersion++;
     activeRequest?.abort(); activeRequest = null;
@@ -877,6 +908,8 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     renderWelcome(); input.focus();
   };
   renderWelcome();
+  // Restored workflow runs follow the greeting: it is shown whole, not typed above them.
+  if(workflowToken) finishWelcome();
   if(workflowToken) {
     const version=conversationVersion;
     const savedRuns=[...new Set(workflowRuns)].map(runId=>({runId,node:append('Đang tải tác vụ đã lưu…','ai')}));
@@ -995,7 +1028,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     toggleButton.setAttribute('aria-label', isOpen ? 'Đóng trợ lý AI' : 'Mở trợ lý AI');
     updateToggleStatus();
     if (isOpen && pageMode) mountChatFrame();
-    else if (isOpen) setTimeout(() => input.focus(), 50);
+    else if (isOpen) { typeWelcome(); setTimeout(() => input.focus(), 50); }
     writeIntegrationState({ open: isOpen });
   };
   root.querySelector('.kh-embed-close').onclick = () => { root.classList.remove('open'); updateToggleStatus(); toggleButton.focus(); writeIntegrationState({ open: false }); };
@@ -1391,6 +1424,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
   (() => {
     const saved = readIntegrationState();
     if (!saved?.turns?.length && !saved?.open) return;
+    finishWelcome(); // already seen on an earlier page
     if (saved.sessionId) sessionId = saved.sessionId;
     if (saved.subject) integrationSubject = saved.subject;
     // Turns stored before ids existed get one, so "Thử lại" on them replaces the right turn.
