@@ -34,7 +34,7 @@
   if (window.KnowledgeHub && window.KnowledgeHub.version) return;
   const script = document.currentScript;
   const apiBase = new URL(script ? script.src : location.href).origin;
-  const WIDGET_VERSION = '20261204-clarify-1';
+  const WIDGET_VERSION = '20261207-suggest-1';
   const listeners = { ready: [], error: [] };
   let loaded = false;
 

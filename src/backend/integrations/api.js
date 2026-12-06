@@ -318,6 +318,9 @@ async function chat(req, res, { client, claims }, body, deps) {
       status: 'success', reply: payload.reply, chartSpec: payload.chartSpec, ...(table ? { table } : {}),
       toolCalls: (payload.toolCalls || []).map(({ name, success, rowCount, durationMs }) => ({ name, success, rowCount, durationMs })),
       actions: proposed, completionStatus: status, citations: payload.citations || [], answerEnvelope: payload.answerEnvelope,
+      // Next questions the answer offers ("Liệt kê ..."): the widget asks one when it is pressed.
+      followupSuggestions: (Array.isArray(result.followupSuggestions) ? result.followupSuggestions : []).filter(item => item?.prompt)
+        .slice(0, 4).map(item => ({ label: String(item.label || item.prompt).slice(0, 80), prompt: String(item.prompt).slice(0, 300) })),
       sessionId, executionTime: payload.executionTime, tokenUsage: payload.tokenUsage, traceId: trace
     }, audit);
   } catch (error) {

@@ -615,6 +615,8 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
   const derived = require('./derived').apply(compiled, call, contract);
   if (derived.added.length || derived.skipped.length) step('V2_DERIVED', derived);
   let reply = render(compiled, call, question, [...new Set(groups)], options) + computedNote(call), status = 'SUCCESS';
+  // Every counted section (the main query and each also[] flow), for "Liệt kê ..." offers.
+  const counted = [{ compiled, rows: call.result.rows || [] }];
   if (call.result.computed?.truncated) status = 'PARTIAL';
   if (derived.skipped.length) reply += `\n\nChưa tính được ${derived.skipped.map(item => item.derive === 'growth' ? 'mức thay đổi so với kỳ trước' : 'tỷ trọng').join(' và ')} vì kết quả chưa đủ điều kiện (cần đủ mọi dòng, và chuỗi thời gian liên tục tăng dần đối với mức thay đổi).`;
   // Each other flow of also[] is its own query and its own section.
@@ -623,6 +625,7 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
     const sections = [`${title(compiled)}\n\n${reply}`];
     for (const part of parts) {
       const result = await execute(part);
+      if (result.success) counted.push({ compiled: part, rows: result.result?.rows || [] });
       if (!result.success) status = 'PARTIAL';
       sections.push(`${title(part)}\n\n${result.success ? render(part, result, question, [], options) + computedNote(result) : 'Chưa lấy được số liệu phần này.'}`);
     }
@@ -690,7 +693,8 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
     }
   }
   const suggestions = status === 'SUCCESS' ? require('./suggestions').build({ contract, compiled, rows, hasMore: Boolean(call.result.hasMore),
-    charted: Boolean(chartType), exported: Boolean(format) }) : [];
+    charted: Boolean(chartType), exported: Boolean(format),
+    sections: counted.map(item => ({ ...item, label: catalogApi.table(catalog, item.compiled.root)?.label || '' })) }) : [];
   return { contract, compiled, call, reply, status, dbSourceId: catalog.dbSourceId, citationEvidence, suggestions };
 }
 

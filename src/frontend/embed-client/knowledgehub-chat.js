@@ -82,6 +82,25 @@
   // Buttons proposed by the AI run only when the user presses them; the host checks permissions itself.
   // Exception: on a fresh answer, the first action the host's autoAction() accepts (for example a
   // filter on the page already open) runs once by itself. Restored answers never run again.
+  // Next questions an answer offers (for example "Liệt kê giấy phép đài tàu ngày 03/12/2026"): pressing one asks it.
+  function renderSuggestions(node, suggestions) {
+    const list = (Array.isArray(suggestions) ? suggestions : []).filter(item => item && item.prompt).slice(0, 4);
+    if (!list.length) return;
+    const bar = document.createElement('div');
+    bar.className = 'kh-host-actions kh-suggestions';
+    const askIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>';
+    for (const item of list) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'kh-host-action kh-suggestion';
+      button.title = String(item.prompt);
+      button.innerHTML = `<span class="kh-host-action-label"></span><span class="kh-host-action-icon">${askIcon}</span>`;
+      button.firstChild.textContent = String(item.label || item.prompt);
+      button.onclick = () => submitEmbedQuestion(String(item.prompt));
+      bar.appendChild(button);
+    }
+    node.appendChild(bar);
+  }
   function renderHostActions(node, actions, auditId, { autoRun = false } = {}) {
     if (!integration || typeof integration.onAction !== 'function' || !Array.isArray(actions) || !actions.length) return;
     const bar = document.createElement('div');
@@ -557,6 +576,10 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     style.textContent += `\n@media(min-width:521px){.kh-embed-root:not(.expanded):not(.page-mode) .kh-embed-panel{${width}${height}}}`;
   }
   // Host action buttons: compact chips (label + arrow), long labels end with "…" and show in full on hover.
+  // A suggested question is a neutral chip, apart from the host's own (tinted) action buttons.
+  style.textContent+='\n.kh-suggestions .kh-suggestion{background:#fff;border-color:#d7deea;color:#334155}.kh-suggestions .kh-suggestion .kh-host-action-icon{background:#eef2f8}'
+    +'.kh-suggestions .kh-suggestion:hover{background:color-mix(in srgb,var(--kh-primary) 7%,#fff);border-color:color-mix(in srgb,var(--kh-primary) 40%,transparent);color:var(--kh-primary)}'
+    +'.dark .kh-suggestions .kh-suggestion{background:#1b2638;border-color:#3a4a63;color:#dbe4f3}.dark .kh-suggestions .kh-suggestion .kh-host-action-icon{background:#2a3850}';
   style.textContent+='\n.kh-host-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;max-width:100%}'
     +'.kh-host-action{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:30px;padding:5px 9px 5px 12px;border:1px solid color-mix(in srgb,var(--kh-primary) 28%,transparent);border-radius:999px;background:color-mix(in srgb,var(--kh-primary) 7%,#fff);color:var(--kh-primary);font:600 12px/1.2 Inter,system-ui,sans-serif;cursor:pointer;transition:background .15s,border-color .15s,color .15s}'
     +'.kh-host-action-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
@@ -1208,6 +1231,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     const answerNode = append(result, 'ai', hasMarkdownTable ? 'kh-embed-has-table' : '', before);
     if (hasMarkdownTable) enablePagedTable(answerNode, data.table || data.resultTable);
     renderHostActions(answerNode, data.actions, data.auditId, { autoRun: fresh });
+    renderSuggestions(answerNode, data.followupSuggestions);
     addAnswerActions(answerNode, question, replyWithoutDownloadLink, data.auditId);
     return answerNode;
   }
@@ -1246,7 +1270,8 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     if (!integration) return null;
     const turn = { id: hex(8), question, data: { reply: data.reply || '', actions: data.actions || [], auditId: data.auditId || null,
       chartSpec: data.chartSpec || null, completionStatus: data.completionStatus || null, ...(data.table ? { table: data.table } : {}),
-      ...(isClarify(data) ? { disposition: 'clarify' } : {}) } };
+      ...(isClarify(data) ? { disposition: 'clarify' } : {}),
+      ...(Array.isArray(data.followupSuggestions) && data.followupSuggestions.length ? { followupSuggestions: data.followupSuggestions } : {}) } };
     const turns = [...(readIntegrationState()?.turns || [])];
     const index = replaceId ? turns.findIndex(item => item?.id === replaceId) : -1;
     if (index >= 0) turns[index] = { ...turn, id: replaceId }; else turns.push(turn);

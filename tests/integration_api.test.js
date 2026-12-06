@@ -114,6 +114,19 @@ test('a question back to the user reaches the widget marked as clarify, so it st
   assert.doesNotMatch(widget, /history\.push\(\.\.\.pair\)[^\n]*completionStatus === 'SUCCESS'|completionStatus === 'SUCCESS'\) history\.push/);
 });
 
+test('the next questions an answer offers reach the widget, which asks one when it is pressed', async t => {
+  t.mock.method(core, 'chat', async () => ({ success: true, replyText: '**Giấy phép đài tàu**\n\n**Số bản ghi:** 4', toolCalls: [],
+    followupSuggestions: [{ speaker: 'user', label: 'Liệt kê giấy phép đài tàu', prompt: 'Liệt kê giấy phép đài tàu ngày 03/12/2026', icon: 'fa-list' }, { label: 'no prompt' }],
+    trace: { completionStatus: 'SUCCESS' } }));
+  const response = await call('chat', await token(), { question: 'giấy phép cấp ngày 03/12/2026', sessionId: 'session-1' }, { Origin: ORIGIN });
+  const data = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(data));
+  assert.deepEqual(data.followupSuggestions, [{ label: 'Liệt kê giấy phép đài tàu', prompt: 'Liệt kê giấy phép đài tàu ngày 03/12/2026' }]);
+  const widget = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/frontend/embed-client/knowledgehub-chat.js'), 'utf8');
+  assert.match(widget, /renderSuggestions\(answerNode, data\.followupSuggestions\)/);
+  assert.match(widget, /button\.onclick = \(\) => submitEmbedQuestion\(String\(item\.prompt\)\)/);
+});
+
 test('a navigation request gets buttons from the action planner without running the answer pipeline', async t => {
   const adapters = require('../src/backend/assistant/adapters');
   const dispatch = t.mock.method(adapters, 'dispatchToProvider', async (provider, messages, tools) => ({

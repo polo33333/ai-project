@@ -149,3 +149,16 @@ test('the pipeline reads the source column, answers the computed total in km and
   assert.match(result.reply, /Lưu ý: 1 bản ghi có dữ liệu nguồn không đọc được nên không được tính\./);
   assert.ok(trace.steps.some(step => step.type === 'V2_COMPUTED_ROWS' && step.unreadable === 1));
 });
+
+test('each counted section with records offers to list them in the question\'s words, a zero count offers nothing', () => {
+  const { build: offersFor } = require('../src/backend/agent/pipeline/suggestions');
+  const catalog = build();
+  const counted = compile({ root: 'T_Route', operation: 'aggregate', measures: [{ ref: '*', aggregation: 'COUNT' }],
+    filters: [{ ref: 'OwnerID', operator: 'gte', value: 1, evidence: 'đơn vị từ 1' }] }, catalog, { question: 'số tuyến của đơn vị từ 1' });
+  assert.deepEqual(counted.evidence, ['đơn vị từ 1']);
+  const sections = [{ compiled: counted, rows: [{ 'Số bản ghi': 0 }], label: 'Tuyến cáp' }, { compiled: counted, rows: [{ 'Số bản ghi': 17 }], label: 'Tuyến ngầm' }];
+  const offers = offersFor({ contract: {}, compiled: counted, rows: [{ 'Số bản ghi': 0 }], sections });
+  assert.deepEqual(offers[0], { speaker: 'user', label: 'Liệt kê tuyến ngầm', prompt: 'Liệt kê tuyến ngầm đơn vị từ 1', icon: 'fa-list' });
+  assert.ok(!offers.some(item => item.label === 'Liệt kê tuyến cáp'));
+  assert.ok(offers.length <= 3);
+});
