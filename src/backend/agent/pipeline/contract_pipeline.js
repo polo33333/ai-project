@@ -143,12 +143,17 @@ const RULES = `You translate the user's business question into a query contract 
 - Follow-up (PREVIOUS is given and the question continues it, e.g. "còn tháng 1 thì sao", "vậy tìm trong năm 2024", "thêm cột giới tính"): set followup=true, start from PREVIOUS.contract and change only what the user changed. Carried filters keep their evidence from the previous question and set inherited=true. "tất cả/toàn bộ" removes the carried filter.`;
 
 function decode(response) {
-  let value = normalizeAssistantResponse(response).calls?.find(call => call.name === 'plan_query')?.arguments;
+  const normalized = normalizeAssistantResponse(response);
+  const call = normalized.calls?.find(item => item.name === 'plan_query');
+  let value = call?.arguments;
   if (!value) { try { value = JSON.parse(String(response.content || '').trim().replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { /* invalid below */ } }
   // A contract that omits kind but is otherwise explicit is not ambiguous.
   if (value && typeof value === 'object' && !value.kind) value.kind = value.workflow ? 'workflow' : value.root ? 'data' : value.kind;
   if (!validate(value)) throw Object.assign(new Error('V2_CONTRACT_INVALID'), { code: 'V2_CONTRACT_INVALID',
-    details: (validate.errors || []).slice(0, 5).map(error => `${error.instancePath} ${error.message}${error.params?.additionalProperty ? ` (${error.params.additionalProperty})` : ''}`) });
+    details: (validate.errors || []).slice(0, 5).map(error => `${error.instancePath} ${error.message}${error.params?.additionalProperty ? ` (${error.params.additionalProperty})` : ''}`),
+    // What came back when it was not a contract at all: which tool, a JSON error, the start of the text.
+    ...(value && typeof value === 'object' ? {} : { received: { tools: (normalized.calls || []).map(item => item.name), parseError: call?.parseError || null,
+      sample: String(call?.rawArguments ?? response?.content ?? '').slice(0, 300), finishReason: response?.finish_reason || null } }) });
   return value;
 }
 
@@ -546,7 +551,7 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
       const [reason, ...addedCatalog] = String(error.message).split('\nAdditional catalog:\n');
       const advice = require('./repair_hints').hint(error, contract, catalog, { followup: Boolean(turns.length || previous) });
       step('V2_CONTRACT_REJECTED', { attempt, code: error.code || 'V2_CONTRACT_INVALID', detail: String(error.message).slice(0, 300), ...(error.details ? { details: error.details } : {}),
-        ...(advice ? { hinted: true } : {}) });
+        ...(error.received ? { received: error.received } : {}), ...(advice ? { hinted: true } : {}) });
       messages.push({ role: 'assistant', content: JSON.stringify(contract || {}) },
         { role: 'user', content: `The contract was rejected: ${reason.slice(0, 400)}${error.details ? ` ${error.details.join('; ')}` : ''}. `
           + (advice ? `${advice} ` : '')

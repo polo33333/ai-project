@@ -151,3 +151,12 @@ test('a v2 table keeps the compiler labels, heads a metric with its unit and for
   assert.doesNotMatch(reply, /Tổng Tổng/);
   assert.ok(rows[0]['Tháng'] instanceof Date, 'the verified rows are not changed');
 });
+
+test('a contract cut off mid-JSON is rejected with what came back and why it stopped', () => {
+  let error;
+  try { pipeline.decode({ content: '{"kind":"data","root":"T_TelecomLicense","also":[{"root":"T_RF', finish_reason: 'MAX_TOKENS' }); } catch (caught) { error = caught; }
+  assert.equal(error.code, 'V2_CONTRACT_INVALID');
+  assert.deepEqual(error.details, [' must be object']);
+  assert.equal(error.received.finishReason, 'MAX_TOKENS');
+  assert.match(error.received.sample, /^\{"kind":"data","root":"T_TelecomLicense"/);
+});

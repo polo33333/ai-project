@@ -105,6 +105,10 @@ test('Gemini 3 streaming requests thinking while routing JSON without streaming 
   assert.equal(bodies[0].generationConfig.thinkingConfig.thinkingLevel, 'MEDIUM');
   assert.equal(bodies[1].generationConfig.thinkingConfig.thinkingLevel, 'MINIMAL');
   assert.equal(bodies[2].generationConfig.thinkingConfig, undefined);
+  // Thinking counts toward maxOutputTokens: it gets headroom above the answer's reserve, so a
+  // long think can no longer cut a tool call short (2,044 of 2,048 tokens went to thinking on 07/12).
+  assert.equal(bodies[0].generationConfig.maxOutputTokens, 2048 + 8192);
+  assert.equal(bodies[2].generationConfig.maxOutputTokens, 2048);
 });
 
 test('Gemini 2.5 Lite uses thinking budget rather than Gemini 3 thinking level', async t => {
@@ -116,4 +120,5 @@ test('Gemini 2.5 Lite uses thinking budget rather than Gemini 3 thinking level',
   await callGemini({ baseUrl: 'http://test', model: 'gemini-2.5-flash-lite', thinkingBudget: 0 }, [], [], null, { onReasoning: () => {} });
   assert.equal(body.generationConfig.thinkingConfig.thinkingBudget, 0);
   assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, undefined);
+  assert.equal(body.generationConfig.maxOutputTokens, 2048);
 });

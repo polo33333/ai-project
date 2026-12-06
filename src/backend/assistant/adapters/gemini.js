@@ -147,6 +147,13 @@ async function callGemini(provider, messages, tools, signal, options = {}) {
         light ? 512 : provider.thinkingBudget ?? process.env.AI_GEMINI_THINKING_BUDGET ?? 1024
       ) || 0);
     }
+    // maxOutputTokens counts thinking too. Without headroom a MEDIUM-effort call can think ~2,000
+    // tokens and have ~80 left, cutting a tool call mid-JSON (finishReason MAX_TOKENS). The answer
+    // keeps its full reserve; only tokens actually produced are billed.
+    const thinking = body.generationConfig.thinkingConfig;
+    const headroom = thinking.thinkingBudget !== undefined ? thinking.thinkingBudget
+      : Math.max(0, Number(light ? process.env.AI_GEMINI_LIGHT_THINKING_HEADROOM ?? 2048 : process.env.AI_GEMINI_THINKING_HEADROOM ?? 8192) || 0);
+    body.generationConfig.maxOutputTokens += headroom;
   }
   const operation = streaming ? 'streamGenerateContent' : 'generateContent';
   // The key travels in a header: a key in the URL ends up in proxy logs and error messages.
