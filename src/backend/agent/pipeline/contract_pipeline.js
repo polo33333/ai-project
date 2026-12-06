@@ -614,6 +614,10 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
   const options = { today: requestTime?.today };
   const derived = require('./derived').apply(compiled, call, contract);
   if (derived.added.length || derived.skipped.length) step('V2_DERIVED', derived);
+  // Several flows over the same period ("giấy phép cấp ngày X", each kind by its own date column):
+  // the period is said once above the sections instead of under every one.
+  const sharedScope = parts.length ? commonScope([compiled, ...parts]) : null;
+  if (sharedScope) options.noScope = true;
   let reply = render(compiled, call, question, [...new Set(groups)], options) + computedNote(call), status = 'SUCCESS';
   // Every counted section (the main query and each also[] flow), for "Liệt kê ..." offers.
   const counted = [{ compiled, rows: call.result.rows || [] }];
@@ -630,7 +634,7 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
       sections.push(`${title(part)}\n\n${result.success ? render(part, result, question, [], options) + computedNote(result) : 'Chưa lấy được số liệu phần này.'}`);
     }
     step('V2_ALSO_EXECUTED', { roots: parts.map(part => part.root) });
-    reply = sections.join('\n\n');
+    reply = `${sharedScope ? `Phạm vi: ${sharedScope} (theo cột ngày của từng loại).\n\n` : ''}${sections.join('\n\n')}`;
   }
   // Each other view is its own query over the same measures and filters.
   if (views.length) {
@@ -1072,10 +1076,19 @@ async function resolveValues(textFilters, contract, toolManager, toolContext, st
   return { changes };
 }
 
-function render(compiled, call, question, groupBy, { today = null, brief = false } = {}) {
+// The one scope every compiled flow states, each under its own column label ("Ngày cấp giấy phép: A – B"
+// and "Ngày văn bản: A – B" share "A – B"); null when any flow says something else.
+function commonScope(flows) {
+  const tail = text => String(text).replace(/^[^:]*:\s*/, '');
+  if (!flows.every(flow => flow.scope?.length === 1)) return null;
+  const tails = new Set(flows.map(flow => tail(flow.scope[0])));
+  return tails.size === 1 ? [...tails][0] : null;
+}
+
+function render(compiled, call, question, groupBy, { today = null, brief = false, noScope = false } = {}) {
   const rows = call.result.rows || [];
   const analysis = require('../harness/analysis_response');
-  const scope = compiled.scope.length && !brief ? `Phạm vi: ${compiled.scope.join('; ')}.` : '';
+  const scope = compiled.scope.length && !brief && !noScope ? `Phạm vi: ${compiled.scope.join('; ')}.` : '';
   // SUM over no matching rows still returns one row of NULLs: that is no data,
   // not a value. A COUNT of 0 is a real answer and is rendered.
   const measures = compiled.outputs.filter(item => item.kind === 'measure');
@@ -1123,5 +1136,5 @@ function render(compiled, call, question, groupBy, { today = null, brief = false
   return `${scope ? `${scope}\n` : ''}${scope && !method ? '\n' : ''}${method}${body}${more}${note}`;
 }
 
-module.exports = { run, answerWithoutCatalog, unavailableTerms, unavailableReply, calculation, clockSource, contractCache, clarifyChoices,conversationHistory, breakdownContract, libraryPrompt, render, alsoContract, listGroupRefs, groupOutput, decode, applyRoles, carryFilters, keepMeasures, completeFollowup, uncovered, chartArgs, describeWorkflows, previousRows, datasetChart, contractSchema,
+module.exports = { run, answerWithoutCatalog, unavailableTerms, unavailableReply, calculation, clockSource, contractCache, clarifyChoices,conversationHistory, breakdownContract, libraryPrompt, render, commonScope, alsoContract, listGroupRefs, groupOutput, decode, applyRoles, carryFilters, keepMeasures, completeFollowup, uncovered, chartArgs, describeWorkflows, previousRows, datasetChart, contractSchema,
   validateContract: validate };

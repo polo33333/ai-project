@@ -79,4 +79,19 @@ test('follow-up suggestions come from what the answer already shows', () => {
   const offers = build({ contract, compiled: byCustomer, rows: Array.from({ length: 6 }, (_, index) => ({ n: index })) });
   assert.deepEqual(labels(offers), ['Tỷ trọng từng nhóm', 'Vẽ biểu đồ', 'Xuất Excel']);
   assert.ok(offers.every(item => item.speaker === 'user' && item.prompt));
+  // A total of one day, or of a table without any business date, has no months to split into.
+  const oneDay = compile({ ...contract, groupBy: undefined, filters: [{ ref: 'T_Invoice.InvoiceDate', operator: 'period', value: '2024-03-05', evidence: '2024-03-05' }] },
+    catalog, { question: 'doanh thu ngày 2024-03-05' });
+  assert.deepEqual(labels(build({ contract, compiled: oneDay, rows: [{ a: 1 }] })), []);
+  assert.deepEqual(labels(build({ contract, compiled: { ...total, dateColumn: '', dateFiltered: false, requestFilters: [] }, rows: [{ a: 1 }] })), []);
+});
+
+test('flows over the same period under their own date labels state the period once', () => {
+  assert.equal(pipeline.commonScope([{ scope: ['Ngày cấp giấy phép: 03/12/2026 – trước 04/12/2026'] }, { scope: ['Ngày văn bản xác nhận: 03/12/2026 – trước 04/12/2026'] }]),
+    '03/12/2026 – trước 04/12/2026');
+  assert.equal(pipeline.commonScope([{ scope: ['Ngày cấp: 03/12/2026 – trước 04/12/2026'] }, { scope: ['Ngày cấp: 01/12/2026 – trước 04/12/2026'] }]), null);
+  assert.equal(pipeline.commonScope([{ scope: ['Ngày cấp: A', 'Loại: B'] }, { scope: ['Ngày cấp: A'] }]), null);
+  const rendered = pipeline.render({ scope: ['Ngày cấp: A'], outputs: [{ alias: 'Số bản ghi', kind: 'measure', aggregation: 'COUNT' }], analysis: 'none' },
+    { result: { rows: [{ 'Số bản ghi': 4 }] } }, 'q', [], { noScope: true });
+  assert.ok(!rendered.includes('Phạm vi'), rendered);
 });

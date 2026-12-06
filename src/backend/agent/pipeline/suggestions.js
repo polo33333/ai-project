@@ -22,6 +22,16 @@ function listOffers(sections) {
   return offers.slice(0, MAX_LISTS);
 }
 
+// A split by month needs a business date, and a scope longer than a month or two: a total of one
+// day, of one record found by name, or of a table without a date has nothing to split.
+const MONTHLY_MIN_DAYS = 62;
+function monthly(compiled) {
+  // A period filter names a date column even when the table has no default one.
+  const ranges = (compiled.requestFilters || []).filter(item => item.from && item.to);
+  if (!compiled.dateFiltered) return Boolean(compiled.dateColumn);
+  return ranges.length > 0 && Math.min(...ranges.map(item => (Date.parse(item.to) - Date.parse(item.from)) / 86400000)) > MONTHLY_MIN_DAYS;
+}
+
 function build({ contract = {}, compiled, rows = [], hasMore = false, charted = false, exported = false, sections = [] } = {}) {
   if (!compiled || ['anomaly', 'forecast'].includes(compiled.analysis)) return [];
   const lists = listOffers(sections);
@@ -39,7 +49,7 @@ function build({ contract = {}, compiled, rows = [], hasMore = false, charted = 
       offer('So với kỳ trước', 'So với kỳ trước thì tăng giảm bao nhiêu phần trăm?', 'fa-arrow-trend-up');
     if (!timed && dimensions.length && complete && !derived.has('share') && measures.some(item => ['SUM', 'COUNT'].includes(item.aggregation)))
       offer('Tỷ trọng từng nhóm', 'Tỷ trọng của từng nhóm là bao nhiêu phần trăm?', 'fa-chart-pie');
-    if (!dimensions.length) offer('Chia theo tháng', 'Chia kết quả trên theo từng tháng', 'fa-calendar');
+    if (!dimensions.length && monthly(compiled)) offer('Chia theo tháng', 'Chia kết quả trên theo từng tháng', 'fa-calendar');
     if (dimensions.length && rows.length >= 2 && !charted) offer('Vẽ biểu đồ', 'Vẽ biểu đồ cho kết quả trên', 'fa-chart-column');
   }
   if (!exported && rows.length >= 5) offer('Xuất Excel', 'Xuất kết quả trên ra file Excel', 'fa-file-excel');

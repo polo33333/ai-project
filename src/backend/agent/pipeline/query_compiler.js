@@ -396,6 +396,8 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
   const metrics = outputs.filter(item => item.metric).map(item => ({ id: item.metric, version: item.metricVersion }));
   return { sql, joinPlan, requestFilters, textFilters, exclusions, outputs, scope, operation, root: root.tableName, analysis: contract.analysis || 'none', metrics, namedRules, dateFiltered,
     // The question's own words for each filter ("ngày hôm qua"), to phrase a follow-up with the same scope.
+    // The root's business date: a total can be split by month only through it.
+    dateColumn: root.dateColumn || '',
     evidence: [...new Set((contract.filters || []).map(filter => String(filter.evidence || '').trim()).filter(Boolean))],
     ...(usesComputed ? { post: { ...post, mode: operation, limit: top, cap: COMPUTED_ROW_CAP } } : {}) };
 }
