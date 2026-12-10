@@ -147,6 +147,17 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
   // Filters: grounded in the question (or the previous one for carried scope).
   const where = [], requestFilters = [], scope = [], textFilters = [], exclusions = [];
   let dateFiltered = false; // a range or bound on a date column (or a named date rule) limits the rows
+  // A date of the root with same-event dates (issue date OR confirmation date): its conditions are
+  // collected per group and written once as (all on column A) OR (all on column B), so a range stays one range.
+  const sameEvent = new Map();
+  const sameEventOf = ref => (ref.alias === 't0' && root.dateEquivalents?.get(key(ref.column.name))) || null;
+  const dateWhere = (ref, condition) => {
+    const group = sameEventOf(ref);
+    if (!group) { where.push(condition(ref.expr)); return ref.label; }
+    if (!sameEvent.has(group)) sameEvent.set(group, []);
+    sameEvent.get(group).push(condition);
+    return group.label;
+  };
   for (const [filterIndex, filter] of (contract.filters || []).entries()) {
     const ref = resolve(filter.ref);
     const operator = filter.operator || 'eq';
@@ -169,25 +180,26 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
     if (DATE_TYPES.has(type) && ['eq', 'period', 'in'].includes(operator) && (filter.values?.length > 1 || operator === 'in')) {
       const ranges = (filter.values?.length ? filter.values : [value]).map(item => ({ item, range: dateRange(item) }));
       if (ranges.some(entry => !entry.range)) throw fail('V2_PERIOD_INVALID', ranges.find(entry => !entry.range).item);
-      where.push(`(${ranges.map(({ range }) => `(${ref.expr} >= '${range.from}' AND ${ref.expr} < '${range.to}')`).join(' OR ')})`);
+      const shown = dateWhere(ref, expr => `(${ranges.map(({ range }) => `(${expr} >= '${range.from}' AND ${expr} < '${range.to}')`).join(' OR ')})`);
       dateFiltered = true;
-      scope.push(`${name}: ${ranges.map(({ range }) => `${dmy(range.from)} – trước ${dmy(range.to)}`).join('; ')}`);
+      scope.push(`${shown}: ${ranges.map(({ range }) => `${dmy(range.from)} – trước ${dmy(range.to)}`).join('; ')}`);
       continue;
     }
     if (DATE_TYPES.has(type) && ['eq', 'period'].includes(operator)) {
       const range = dateRange(value ?? filter.values?.[0]);
       if (!range) throw fail('V2_PERIOD_INVALID', String(value));
-      where.push(`${ref.expr} >= '${range.from}' AND ${ref.expr} < '${range.to}'`);
+      const shown = dateWhere(ref, expr => `${expr} >= '${range.from}' AND ${expr} < '${range.to}'`);
       dateFiltered = true;
-      requestFilters.push({ ...identity, value, ...range, dateOnly: type === 'date' });
-      scope.push(`${name}: ${dmy(range.from)} – trước ${dmy(range.to)}`);
+      // An OR over same-event dates is no single-column range for the shared scope check.
+      if (!sameEventOf(ref)) requestFilters.push({ ...identity, value, ...range, dateOnly: type === 'date' });
+      scope.push(`${shown}: ${dmy(range.from)} – trước ${dmy(range.to)}`);
       continue;
     }
     if (['gte', 'gt', 'lt', 'lte'].includes(operator)) {
       const sign = { gte: '>=', gt: '>', lt: '<', lte: '<=' }[operator];
       if (DATE_TYPES.has(type)) {
         if (!isoDate(value)) throw fail('V2_DATE_INVALID', String(value));
-        where.push(`${ref.expr} ${sign} '${value}'`); scope.push(`${name} ${sign} ${dmy(value)}`);
+        const shown = dateWhere(ref, expr => `${expr} ${sign} '${value}'`); scope.push(`${shown} ${sign} ${dmy(value)}`);
         dateFiltered = true;
       } else {
         if (!NUMERIC_TYPES.has(type) || !Number.isFinite(Number(value))) throw fail('V2_FILTER_TYPE', ref.column.name);
@@ -241,6 +253,11 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
       where.push(`${ref.expr} = ${sqlValues[0]}`); scope.push(`${name} = ${value}`);
       requestFilters.push({ ...identity, value: NUMERIC_TYPES.has(type) ? Number(value) : value });
     } else throw fail('V2_OPERATOR_UNSUPPORTED', operator);
+  }
+
+  for (const [group, conditions] of sameEvent) {
+    const each = group.columns.map(column => conditions.map(condition => condition(`t0.${quote(column)}`)).join(' AND '));
+    where.push(`(${each.map(part => `(${part})`).join(' OR ')})`);
   }
 
   // Named conditions of the root ("sắp hết hạn"): applied whenever the question uses their words,

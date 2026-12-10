@@ -206,3 +206,21 @@ test('"có giá trị" on a text column excludes blank strings; on other types i
   assert.match(number.sql, /t0\.\[TotalQty\] IS NOT NULL/);
   assert.doesNotMatch(number.sql, /LTRIM/);
 });
+
+test('a date with same-event dates keeps a row when the whole range holds on any of them', () => {
+  const group = { label: 'Ngày cấp giấy phép hoặc ngày văn bản xác nhận', columns: ['LicenseDate', 'DocumentDate'] };
+  const postal = { dbSourceId: 's', relations: [], tables: new Map([['t_postallicense', { tableId: 's::T_PostalLicense', tableName: 'T_PostalLicense', schemaName: 'dbo', label: 'Giấy phép bưu chính',
+    columns: columns([['PostalLicenseID', 'int', '', true], ['LicenseDate', 'datetime', 'Ngày cấp giấy phép'], ['DocumentDate', 'datetime', 'Ngày văn bản xác nhận bưu kiện']]),
+    defaults: ['PostalLicenseID'], dateEquivalents: new Map([['licensedate', group], ['documentdate', group]]) }]]) };
+  const asked = 'tuần rồi có bao nhiêu giấy phép bưu chính được cấp';
+  const bounds = compile({ root: 'T_PostalLicense', operation: 'aggregate', measures: [{ ref: '*', aggregation: 'COUNT' }],
+    filters: [{ ref: 'T_PostalLicense.LicenseDate', operator: 'gte', value: '2026-11-30', evidence: 'tuần rồi' },
+      { ref: 'T_PostalLicense.LicenseDate', operator: 'lt', value: '2026-12-07', evidence: 'tuần rồi' }] }, postal, { question: asked });
+  assert.match(bounds.sql, /\(\(t0\.\[LicenseDate\] >= '2026-11-30' AND t0\.\[LicenseDate\] < '2026-12-07'\) OR \(t0\.\[DocumentDate\] >= '2026-11-30' AND t0\.\[DocumentDate\] < '2026-12-07'\)\)/);
+  assert.deepEqual(bounds.scope, [`${group.label} >= 30/11/2026`, `${group.label} < 07/12/2026`]);
+  // The model may name the other date; the same OR applies.
+  const period = compile({ root: 'T_PostalLicense', operation: 'aggregate', measures: [{ ref: '*', aggregation: 'COUNT' }],
+    filters: [{ ref: 'T_PostalLicense.DocumentDate', operator: 'period', value: '2026-11', evidence: '2026-11' }] }, postal, { question: 'giấy phép bưu chính cấp 2026-11' });
+  assert.match(period.sql, /\(\(t0\.\[LicenseDate\] >= '2026-11-01' AND t0\.\[LicenseDate\] < '2026-12-01'\) OR \(t0\.\[DocumentDate\] >= '2026-11-01'/);
+  assert.match(describe(postal), /DATE LicenseDate "Ngày cấp giấy phép hoặc ngày văn bản xác nhận" = LicenseDate OR DocumentDate/);
+});

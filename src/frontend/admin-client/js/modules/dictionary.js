@@ -1131,7 +1131,7 @@ async function saveSelectedTableDescription() {
         identityFields:values('identities'),summaryFields:values('summary'),aliases:values('aliases'),
         segments:JSON.parse(document.getElementById('dict-semantic-segments')?.value||'[]'),measures:JSON.parse(document.getElementById('dict-semantic-measures')?.value||'[]'),
         // Rules this form does not show are kept as they are.
-        ...Object.fromEntries(['namedFilters','computedColumns'].filter(key=>current?.semanticModel?.[key]).map(key=>[key,current.semanticModel[key]]))};
+        ...Object.fromEntries(['namedFilters','computedColumns','dateEquivalents'].filter(key=>current?.semanticModel?.[key]).map(key=>[key,current.semanticModel[key]]))};
     } catch { showToast('Cấu hình nhóm hoặc chỉ tiêu chưa đúng định dạng JSON.', 'error'); return; }
   } else if (current?.semanticModel) table.semanticModel = null;
   const columns = (current?.columns || []).map(column => {

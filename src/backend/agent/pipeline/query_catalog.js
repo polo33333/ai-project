@@ -66,7 +66,14 @@ function build(selection, { include = [], policy = null, dictionary = require('.
       dateColumn: columns.has(key(table.defaultTimeColumn)) ? table.defaultTimeColumn : '',
       // Named date conditions whose columns are all visible here (a hidden or blocked column drops the rule).
       rules: (model.namedFilters || []).filter(rule => rule.anyOf.every(item => columns.has(key(item.column))))
-        .map(rule => ({ ...structuredClone(rule), anyOf: rule.anyOf.map(item => ({ ...item, column: columns.get(key(item.column)).name })) })) });
+        .map(rule => ({ ...structuredClone(rule), anyOf: rule.anyOf.map(item => ({ ...item, column: columns.get(key(item.column)).name })) })),
+      // Same-event dates (issue date OR confirmation date): kept when every column is visible here.
+      dateEquivalents: new Map((model.dateEquivalents || [])
+        .filter(item => [item.column, ...item.alsoColumns].every(name => columns.has(key(name))))
+        .flatMap(item => {
+          const group = { label: item.label, columns: [item.column, ...item.alsoColumns].map(name => columns.get(key(name)).name) };
+          return group.columns.map(name => [key(name), group]);
+        })) });
   }
   const relations = verified.filter(relation => tables.has(key(relation.sourceTable)) && tables.has(key(relation.targetTable))
     && relation.columnPairs.every(pair => tables.get(key(relation.sourceTable)).columns.has(key(pair.sourceColumn))
@@ -114,6 +121,9 @@ function describe(catalog) {
       lines.push(`  ${item.name} ${item.type}${item.pk ? ' PK' : ''}${item.label ? ` "${item.label}"` : ''}`
         + (fk ? ` -> ${fk.toTable}${fk.role ? ` [${fk.role}]` : ''}${fk.display ? ` shows ${fk.display}` : ''}` : '')
         + (item.computed ? ` (computed by the backend: ${computedColumns.describe(item.computed)}; usable in fields, measures, sort and comparisons)` : ''));
+    }
+    for (const item of new Set(entry.dateEquivalents?.values() || [])) {
+      lines.push(`  DATE ${item.columns[0]} "${item.label}" = ${item.columns.join(' OR ')} (filter on ${item.columns[0]}; the backend also checks the others)`);
     }
     for (const rule of entry.rules || []) {
       const days = item => `${item.column} from TODAY${item.fromDays ? `${item.fromDays > 0 ? '+' : ''}${item.fromDays}` : ''} to TODAY${item.toDays >= 0 ? '+' : ''}${item.toDays} days`;
