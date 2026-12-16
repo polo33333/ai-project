@@ -114,9 +114,26 @@ function select(skills, { question = '', path = '', offered = [], history = [] }
   return result;
 }
 
+// "answer" skills for the ai-project chat page, which has no host client: those of every usable
+// client that fit the question. No page path and no host actions there, so path-only skills and
+// skills that need a host action are left out. Same limits as for one client; a skill two clients
+// declare alike is taken once.
+function forWorkspace(clients, { question = '', history = [] } = {}) {
+  const chosen = [], seen = new Set();
+  let chars = 0;
+  for (const client of Array.isArray(clients) ? clients : []) {
+    for (const skill of select(client?.kh_skills, { question, history }).answer) {
+      const key = `${skill.id}\n${skill.instructions}`;
+      if (seen.has(key) || chosen.length >= MAX_SELECTED || chars + skill.instructions.length > MAX_SELECTED_CHARS) continue;
+      seen.add(key); chosen.push(skill); chars += skill.instructions.length;
+    }
+  }
+  return chosen;
+}
+
 // Prompt text of the selected skills ('' when none).
 function text(selected) {
   return (selected || []).map(skill => `- ${skill.name}: ${skill.instructions}`).join('\n');
 }
 
-module.exports = { normalizeSkills, select, text, fold, MAX_SKILLS, MAX_INSTRUCTIONS };
+module.exports = { normalizeSkills, select, forWorkspace, text, fold, MAX_SKILLS, MAX_INSTRUCTIONS };

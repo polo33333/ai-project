@@ -44,7 +44,9 @@ class AiPersonaService {
     const integration = require('../governance/context').current()?.principal?.integration;
     const own = integration?.persona;
     // Skills of the host system that fit this question (kh_skills, "answer"), after its persona instructions.
-    const skills = integration?.skills?.answer ? `Kỹ năng riêng của hệ thống này (áp dụng cho câu hỏi hiện tại):\n${integration.skills.answer}` : '';
+    // On the chat page: the integration clients' skills set for this question (host_guidance.setWorkspace).
+    const answer = require('../agent/harness/host_guidance').text();
+    const skills = answer ? `Kỹ năng riêng của hệ thống này (áp dụng cho câu hỏi hiện tại):\n${answer}` : '';
     if (!own && !skills) return base;
     return { ...base, name: own?.name || base.name, role: own?.role || base.role, tone: own?.tone || base.tone,
       systemPromptExtra: [base.systemPromptExtra, own?.instructions, skills].filter(Boolean).join('\n\n') };

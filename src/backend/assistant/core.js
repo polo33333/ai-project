@@ -143,6 +143,8 @@ class IntelligentCore {
     const selectedDb = options.dbSourceId
       ? sqlConnector.getDbSources().find(source => source.id === options.dbSourceId)
       : sqlConnector.getDefaultDbSource();
+    // Chat page: the integration clients' "answer" skills that fit this question, as the widget gets them.
+    require('../agent/harness/host_guidance').setWorkspace({ question: userMessage, history: options.history, dbSourceId: selectedDb?.id || null });
     emitProgress(options.onProgress, { type: 'context_started', label: 'Đang chọn ngữ cảnh và cấu trúc dữ liệu', status: 'running', icon: 'book-open' });
     // The agent discovers schema through tools; only knowledge and web requests are scoped here.
     const contextSelection = documentScopedRequest
