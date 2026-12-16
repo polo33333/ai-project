@@ -153,3 +153,19 @@ test('a second flow on a table retrieval did not select loads it for the repair 
   assert.equal(seen.sql.length, 2);
   assert.match(result.replyText, /\*\*Điện bán ra\*\*[\s\S]*\*\*Điện mua vào\*\*/);
 });
+
+test('a recent turn with no root does not break loading a table outside the catalog', async t => {
+  // A greeting or document turn has a contract without root; it once crashed the repair round
+  // ("reading 'tableName'") and sent the question to the agent loop.
+  const chatTurn = { question: 'xin chào', status: 'SUCCESS', dbSourceId: 's', contract: { kind: 'chat' } };
+  const { result, seen } = await run(t, { question: 'dự báo điện mua vào và bán ra', selected: ['TOut'], turns: [chatTurn],
+    rows: { in: [monthRow('2024-01', 'Sản lượng điện mua vào', 40), monthRow('2024-02', 'Sản lượng điện mua vào', 20)],
+      out: [monthRow('2024-01', 'Sản lượng điện bán ra', 30), monthRow('2024-02', 'Sản lượng điện bán ra', 10)] },
+    contracts: [
+      { kind: 'data', operation: 'aggregate', analysis: 'forecast', measures: [{ metric: 'out_qty' }], also: [{ root: 'TIn', measures: [{ metric: 'in_qty' }] }] },
+      { kind: 'data', operation: 'aggregate', analysis: 'forecast', measures: [{ metric: 'out_qty' }], also: [{ root: 'TIn', measures: [{ metric: 'in_qty' }] }] }] });
+  assert.ok(!result.trace.steps.some(step => step.type === 'V2_FALLBACK'), 'v2 answers without falling back');
+  assert.ok(result.trace.steps.some(step => step.type === 'V2_CATALOG_EXTENDED'));
+  assert.equal(result.trace.pipeline, 'v2');
+  assert.equal(seen.sql.length, 2);
+});

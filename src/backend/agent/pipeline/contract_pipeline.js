@@ -332,7 +332,8 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
     ? toolManager.executeTool('list_workflows', { limit: 30 }, toolContext) : null;
   listing?.catch(() => {}); // awaited below, only for a data question
   const signalling = documentSignal(question, toolContext);
-  const search = await toolManager.executeTool('search_schema', searchArgs, { ...toolContext, governedController: true });
+  // The operation is not known before the contract: keep every retrieved table, not only the top one.
+  const search = await toolManager.executeTool('search_schema', searchArgs, { ...toolContext, governedController: true, keepRetrievedTables: true });
   toolCalls.push({ toolName: 'search_schema', args: searchArgs, success: search.success, result: search.result || null, error: search.error || null });
   if (!search.success || search.result?.mode !== 'data') return answerWithoutCatalog({ question, conversation, dispatch, plan, context, toolContext,
     toolManager, toolCalls, trace, gate: search.success ? 'general' : 'schema_failed', signal: await signalling });
@@ -353,7 +354,9 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
   const resultValues = new Set(turns.flatMap(turn => turn.result?.preview || []).flat()
     .filter(value => value !== null && value !== '').map(value => String(value).normalize('NFC').toLocaleLowerCase('vi').trim()));
   const previousTables = [...new Set([...turns.map(turn => turn.contract), previous?.contract].filter(Boolean)
-    .flatMap(contract => [contract.root, ...(JSON.stringify(contract).match(/[A-Za-z_][A-Za-z0-9_]*(?=\.[A-Za-z_])/g) || [])]))];
+    .flatMap(contract => [contract.root, ...(JSON.stringify(contract).match(/[A-Za-z_][A-Za-z0-9_]*(?=\.[A-Za-z_])/g) || [])])
+    // A chat, document, clarify or workflow turn has no root: it names no table.
+    .filter(Boolean))];
   let catalog = catalogApi.build(search.result, { include: previousTables });
   if (!catalog.tables.size) return { fallback: 'V2_SCHEMA_EMPTY' };
 
@@ -538,7 +541,7 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
         .filter(name => name && !catalogApi.table(catalog, name)))];
       if (['V2_ROOT_UNKNOWN', 'V2_TABLE_UNKNOWN'].includes(error.code) && named.length) {
         const before = new Set(catalog.tables.keys());
-        catalog = catalogApi.build(search.result, { include: [...previousTables, ...catalog.tables.values()].map(item => item.tableName || item).concat(named) });
+        catalog = catalogApi.build(search.result, { include: [...previousTables, ...catalog.tables.values()].map(item => item?.tableName || item).filter(Boolean).concat(named) });
         const added = [...catalog.tables.values()].filter(item => !before.has(catalogApi.key(item.tableName)));
         if (added.length) {
           step('V2_CATALOG_EXTENDED', { tables: added.map(item => item.tableName) });

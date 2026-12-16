@@ -754,7 +754,11 @@ class ToolRegistry {
         dbSourceId: source.id, dbName: source.dbName || source.database || null, forceRetrieval: true,
         primaryTable: explicitRoot?.tableName || context.requestPlan?.table || null, operation, attributes, question: context.userMessage
       });
-      if (selection.mode === 'data' && (explicitRoot||['list', 'detail', 'attribute', 'compare'].includes(operation))) {
+      // Narrowing to one root suits a caller that already knows the operation. The v2 contract
+      // pipeline searches before its contract exists and may need several tables at once (each kind
+      // of licence by its own table), so it keeps every retrieved table unless one was named.
+      const narrowByOperation = !context.keepRetrievedTables && ['list', 'detail', 'attribute', 'compare'].includes(operation);
+      if (selection.mode === 'data' && (explicitRoot || narrowByOperation)) {
         const root = explicitRoot?.tableName || context.requestPlan?.table || selection.selectedTables[0];
         const refined = schemaService.refineSchemaContext(retrievalQuery, [root], { dbSourceId: source.id, dbName: source.dbName || source.database || null, operation, attributes, question: context.userMessage });
         if (refined) selection = { ...selection, ...refined, retrieval: selection.retrieval };

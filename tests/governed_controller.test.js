@@ -76,6 +76,26 @@ test('an exact authorized schema lookup replaces a stale root and narrows aggreg
  assert.deepEqual(r.result.tableDirectory.map(t=>t.tableName),['Invoices']);
 }));
 
+test('the v2 contract search keeps every retrieved table; a list search still narrows to its root',async t=>governance.run(async()=>{
+ governance.setPrincipal({subject:'account:keep-tables',role:'admin'});
+ const connector=require('../src/backend/services/sql_connector'),dictionary=require('../src/backend/services/dictionary_service');
+ connector.dbSources.push({id:'licence-fixture',database:'FixtureDb'});
+ t.after(()=>{connector.dbSources=connector.dbSources.filter(s=>s.id!=='licence-fixture');});
+ const names=['T_RadioLicense','T_TelecomLicense','T_PostalLicense','T_RFLicense'];
+ t.mock.method(dictionary,'getGroupedTables',()=>names.map(name=>({tableName:name,tableId:name,dbSourceId:'licence-fixture',isActive:true,columns:[{columnName:'LicenseDate',dataType:'datetime'}]})));
+ const schema=require('../src/backend/assistant/schema_context_service');
+ t.mock.method(schema,'buildSchemaContext',async()=>({mode:'data',selectedTables:[...names],retrieval:{}}));
+ const refined=t.mock.method(schema,'refineSchemaContext',(q,roots)=>({mode:'data',selectedTables:roots}));
+ const registry=require('../src/backend/assistant/tool_registry');
+ const args={query:'hqua có giấy phép nào đc cấp ko',request:{operation:'list',attributes:[],presentation:'unspecified'}};
+ const context={governedController:true,dbSourceId:'licence-fixture',permissions:['sql:read'],userMessage:args.query};
+ const kept=await registry.executeTool('search_schema',args,{...context,keepRetrievedTables:true});
+ assert.equal(kept.success,true);assert.equal(refined.mock.callCount(),0);
+ assert.deepEqual(kept.result.tables.map(t=>t.tableName),names,'every licence table reaches the contract catalog');
+ const narrowed=await registry.executeTool('search_schema',args,context);
+ assert.equal(refined.mock.callCount(),1);assert.deepEqual(narrowed.result.tables.map(t=>t.tableName),['T_RadioLicense']);
+}));
+
 test('schema-backed missing field answers stop without SQL or repair loops', async t => {
   const Harness = require('../src/backend/agent/harness/guarded_agent_harness');
   const manager = require('../src/backend/agent').defaultToolManager;
