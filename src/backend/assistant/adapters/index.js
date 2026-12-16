@@ -49,6 +49,13 @@ async function dispatchUnchecked(provider, messages, tools, signal, options = {}
 }
 
 async function dispatchToProvider(provider, messages, tools, signal, options = {}) {
+  // Phone numbers, citizen ID numbers and coordinates are replaced before a remote provider sees
+  // them and put back in its answer, streamed text and tool calls (assistant/pii_pseudonymizer.js).
+  return require('../pii_pseudonymizer').run(provider, messages, options,
+    (outgoing, outgoingOptions) => dispatchChecked(provider, outgoing, tools, signal, outgoingOptions));
+}
+
+async function dispatchChecked(provider, messages, tools, signal, options = {}) {
   const budget = options.executionBudget || require('../../governance/context').current()?.executionBudget;
   // Admin-set locks and token limits apply to every model call, whichever feature makes it.
   const usage = require('../../services/ai_usage_service'), accountId = usage.currentAccountId();
