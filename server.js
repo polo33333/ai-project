@@ -79,6 +79,10 @@ async function shutdown(signal) {
 }
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
+// Windows has no real SIGTERM (kill() terminates at once), so the supervisor asks for a clean stop over IPC.
+if (process.env.KNOWLEDGEHUB_SUPERVISED === 'true' && typeof process.send === 'function') {
+  process.on('message', message => { if (message?.type === 'shutdown') shutdown('IPC shutdown'); });
+}
 start().catch(async error => {
   if (error.message === 'Unsupported state or unable to authenticate data') {
     console.error('[Startup] Failed: PostgreSQL contains encrypted data that cannot be decrypted with the configured APP_DATA_ENCRYPTION_KEY or APP_DATA_ENCRYPTION_KEY_FILE. After a restore, use the encryption key from the machine that created the backup; changing database credentials will not fix this.');

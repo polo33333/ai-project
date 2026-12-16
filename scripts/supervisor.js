@@ -12,6 +12,23 @@ let stopping = false;
 let restartRequested = false;
 let restoreRequestedId = null;
 let restoreChild = null;
+let forceKillTimer = null;
+const SHUTDOWN_GRACE_MS = Math.max(1000, Number(process.env.SHUTDOWN_TIMEOUT_MS || 10000)) + 5000;
+
+// Ask the server to stop itself over IPC: on Windows kill('SIGTERM') terminates at once, the server never
+// runs its shutdown and exits with code null, which the restore path rightly treats as unclean.
+// The server has its own shutdown deadline; kill only if it still has not exited after that.
+function stopChild(target, graceMs = SHUTDOWN_GRACE_MS) {
+  let sent = false;
+  if (target.connected) {
+    try { target.send({ type: 'shutdown' }); sent = true; } catch { sent = false; }
+  }
+  if (!sent) target.kill('SIGTERM');
+  const timer = setTimeout(() => { if (target.exitCode === null && target.signalCode === null) target.kill('SIGKILL'); }, graceMs);
+  timer.unref();
+  target.once('exit', () => clearTimeout(timer));
+  return timer;
+}
 
 function readEnvFile() {
   const values = {};
@@ -44,11 +61,12 @@ function start() {
     } else if (message?.type !== 'restart') return;
     restartRequested = true;
     console.log(restoreRequestedId ? '[Supervisor] Stopping server to restore current storage.' : '[Supervisor] Restart requested from Settings UI.');
-    child.kill('SIGTERM');
+    forceKillTimer = stopChild(child);
   });
 
   child.on('exit', async (code, signal) => {
     child = null;
+    clearTimeout(forceKillTimer);
     if (stopping) process.exit(code || 0);
     if (restoreRequestedId) {
       if (code !== 0) { console.error('[Supervisor] Server did not stop cleanly; restore cancelled.'); process.exit(1); }
@@ -74,11 +92,15 @@ function stop(signal) {
   if (stopping) return;
   stopping = true;
   console.log(`[Supervisor] ${signal}: stopping server...`);
-  if (child) child.kill('SIGTERM');
+  if (child) forceKillTimer = stopChild(child);
   else if (restoreChild) restoreChild.kill('SIGTERM');
   else process.exit(0);
 }
 
-process.on('SIGINT', () => stop('SIGINT'));
-process.on('SIGTERM', () => stop('SIGTERM'));
-start();
+if (require.main === module) {
+  process.on('SIGINT', () => stop('SIGINT'));
+  process.on('SIGTERM', () => stop('SIGTERM'));
+  start();
+}
+
+module.exports = { stopChild };
