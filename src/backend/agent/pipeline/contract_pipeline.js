@@ -116,6 +116,7 @@ const RULES = `You translate the user's business question into a query contract 
 - root: the table whose rows are listed, counted or summed (the table holding the measure).
 - Reference columns as "Table.Column". To use a lookup (code, name, status, period name, group) go through the foreign key: "Root.FKColumn->LookupColumn", e.g. "Orders.StatusID->StatusName", "Orders.CustomerID->CustomerCode". Never compare a code or name with a numeric ID column.
 - operation=list returns records: choose the fields the question implies (for transactions include the business date and the main amount; for people include code and name); empty fields = the table's default list. "theo X" / "by X" means groupBy X; a list grouped by X ("chia/phân loại/nhóm theo X") shows the records group by group, while counting per group ("bao nhiêu", "số lượng") is an aggregate. operation=aggregate returns measures, optionally grouped (groupBy). Foreign keys in fields/groupBy are shown by their display column automatically.
+- Give every measure a label in Vietnamese naming what the question counts or sums, in its own words (e.g. "Số trạm BTS 4G", "Tổng tiền điện", "Số doanh nghiệp viễn thông"): the answer is phrased with it. Name the thing asked about, not the table holding the rows.
 - When METRICS has an approved metric for the requested amount, quantity or count, use measures [{metric:"<id>"}] and root = the metric's table; period filters go on its date. A metric fits only when QUESTION states its distinguishing words (its name or an "also" wording, e.g. "sau thuế", "trước thuế", "sản lượng"); a column whose label matches QUESTION more closely (e.g. "Tiền điện" vs "Tiền hóa đơn sau thuế") is used with ref/aggregation instead.
 - Measures use root columns only; COUNT of records uses ref "*". Rankings ("cao nhất", "top 5") use sort {by:"measure:0"} and limit.
 - Exclusions ("trừ", "ngoại trừ", "không phải", "không bao gồm") use operator ne (one value) or notIn (values).
@@ -633,16 +634,23 @@ async function run({ question, plan, context, toolContext, dispatch, toolManager
   if (derived.skipped.length) reply += `\n\nChưa tính được ${derived.skipped.map(item => item.derive === 'growth' ? 'mức thay đổi so với kỳ trước' : 'tỷ trọng').join(' và ')} vì kết quả chưa đủ điều kiện (cần đủ mọi dòng, và chuỗi thời gian liên tục tăng dần đối với mức thay đổi).`;
   // Each other flow of also[] is its own query and its own section.
   if (parts.length) {
-    const title = item => `**${catalogApi.table(catalog, item.root)?.label || item.root}**`;
-    const sections = [`${title(compiled)}\n\n${reply}`];
+    const name = item => catalogApi.table(catalog, item.root)?.label || item.root;
+    const title = item => `**${name(item)}**`;
+    const results = [];
     for (const part of parts) {
       const result = await execute(part);
       if (result.success) counted.push({ compiled: part, rows: result.result?.rows || [] });
       if (!result.success) status = 'PARTIAL';
-      sections.push(`${title(part)}\n\n${result.success ? render(part, result, question, [], options) + computedNote(result) : 'Chưa lấy được số liệu phần này.'}`);
+      results.push(result);
     }
     step('V2_ALSO_EXECUTED', { roots: parts.map(part => part.root) });
-    reply = `${sharedScope ? `Phạm vi: ${sharedScope} (theo cột ngày của từng loại).\n\n` : ''}${sections.join('\n\n')}`;
+    const summary = countSummary([{ compiled, call }, ...parts.map((part, index) => ({ compiled: part, call: results[index] }))], name);
+    if (summary) reply = summary;
+    else {
+      const sections = [`${title(compiled)}\n\n${reply}`, ...parts.map((part, index) => `${title(part)}\n\n${results[index].success
+        ? render(part, results[index], question, [], options) + computedNote(results[index]) : 'Chưa lấy được số liệu phần này.'}`)];
+      reply = `${sharedScope ? `Phạm vi: ${sharedScope} (theo cột ngày của từng loại).\n\n` : ''}${sections.join('\n\n')}`;
+    }
   }
   // Each other view is its own query over the same measures and filters.
   if (views.length) {
@@ -1017,7 +1025,10 @@ function chartArgs(compiled, rows, requested, title) {
   if (!dimensions.length || !measures.length || !rows.length) return null;
   const text = value => value instanceof Date ? value.toISOString().slice(0, value.getUTCDate() === 1 ? 7 : 10) : String(value ?? '—');
   const timeSeries = ['Tháng', 'Ngày', 'Năm'].includes(dimensions[0].alias);
-  return { type: requested === 'auto' ? (timeSeries ? 'line' : 'bar') : requested, title: String(title).slice(0, 120),
+  // Titled by what it shows ("Số trạm BTS theo nhà mạng"), not by the request's wording ("vẽ biểu đồ …").
+  const lower = require('../harness/grounded_reply').lowerFirst;
+  const named = `${measures.map(item => item.alias).join(', ')} theo ${dimensions.map(item => lower(item.alias)).join(' và ')}`;
+  return { type: requested === 'auto' ? (timeSeries ? 'line' : 'bar') : requested, title: (named || String(title)).slice(0, 120),
     labels: rows.map(row => dimensions.map(item => text(row[item.alias])).join(' – ')),
     datasets: measures.map(item => ({ label: item.alias, data: rows.map(row => Number(row[item.alias]) || 0) })) };
 }
@@ -1093,15 +1104,68 @@ function commonScope(flows) {
   return tails.size === 1 ? [...tails][0] : null;
 }
 
+// Several kinds counted the same way ("công ty X có giấy phép gì": one count per kind of licence): one
+// short answer naming the kinds found and those with none, instead of a section per kind. Null unless
+// every flow succeeded with a single COUNT and no grouping.
+function countSummary(flows, name) {
+  const counts = flows.map(({ compiled, call }) => {
+    const measures = compiled.outputs.filter(item => item.kind === 'measure');
+    const rows = call?.success ? call.result?.rows || [] : null;
+    if (!rows || rows.length !== 1 || compiled.outputs.length !== 1 || measures[0]?.aggregation !== 'COUNT' || call.result.computed) return null;
+    const value = Number(rows[0][measures[0].alias] ?? 0);
+    return Number.isFinite(value) ? { label: name(compiled), value } : null;
+  });
+  if (counts.length < 2 || counts.includes(null)) return null;
+  // The filters the flows share, said once ("Doanh nghiệp được cấp phép chứa "eco"" → chứa "eco").
+  const tails = new Set(flows.map(({ compiled }) => compiled.scope.map(text => String(text).replace(/^.*?(?= chứa | = |: )/, '').trim()).join('; ')));
+  const shared = tails.size === 1 ? [...tails][0] : '';
+  const value = shared.replace(/^(?:chứa|=|:)\s*/, '');
+  // A searched name reads "khớp “eco”"; a period or other condition is put in brackets.
+  const about = !shared ? '' : /^(?:chứa|=)/.test(shared) ? ` khớp “${value.replace(/^"|"$/g, '')}”` : ` (${value})`;
+  const format = value => new Intl.NumberFormat('vi-VN').format(value);
+  const found = counts.filter(item => item.value > 0), none = counts.filter(item => item.value === 0);
+  const scope = shared ? '' : `\n\nPhạm vi: ${flows.map(({ compiled }) => compiled.scope.join('; ')).filter(Boolean).join(' | ')}.`;
+  if (!found.length) return `Không tìm thấy dữ liệu nào${about} trong ${counts.length} loại đã kiểm tra: ${counts.map(item => item.label).join(', ')}.${scope}`;
+  return `Tìm thấy dữ liệu${about} ở ${found.length}/${counts.length} loại:\n\n${found.map(item => `- **${item.label}:** ${format(item.value)}`).join('\n')}`
+    + `${none.length ? `\n\nKhông có kết quả ở: ${none.map(item => item.label).join(', ')}.` : ''}${scope}`;
+}
+
+// The scope as words of a sentence (", tính với nhà mạng Viettel và công nghệ sử dụng 4G"), or null when
+// a part reads badly inline (a metric definition, a long list): it then stays a note under the answer.
+function scopeWords(scope) {
+  const lower = require('../harness/grounded_reply').lowerFirst;
+  const parts = scope.map(item => {
+    const text = String(item);
+    if (text.length > 70 || /[()]/.test(text)) return null;
+    const equal = text.match(/^(.+?) = (.+)$/);
+    if (!equal) return lower(text);
+    const [, name, value] = equal;
+    // "Phường/xã = Phường Vũng Tàu" reads "Phường Vũng Tàu".
+    const head = word => String(word).split(/[\s/]/)[0].toLocaleLowerCase('vi');
+    return head(value) === head(name) ? value : `${lower(name)} ${value}`;
+  });
+  if (!parts.length || parts.includes(null)) return null;
+  return `, tính với ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} và ${parts.at(-1)}` : parts[0]}`;
+}
+
+// How a measure is computed, for a note under the answer.
+function methodOf(item) {
+  const verb = { COUNT: 'đếm', SUM: 'tổng', AVG: 'trung bình', MIN: 'nhỏ nhất của', MAX: 'lớn nhất của' }[item.aggregation] || item.aggregation;
+  return item.metric ? `${item.alias} theo chỉ tiêu đã duyệt (${verb} ${item.column}${item.unit ? `, đơn vị ${item.unit}` : ''})`
+    : `${item.alias}: ${verb} ${item.column}`;
+}
+
 function render(compiled, call, question, groupBy, { today = null, brief = false, noScope = false } = {}) {
   const rows = call.result.rows || [];
   const analysis = require('../harness/analysis_response');
-  const scope = compiled.scope.length && !brief && !noScope ? `Phạm vi: ${compiled.scope.join('; ')}.` : '';
+  const inline = compiled.scope.length && !brief && !noScope ? scopeWords(compiled.scope) : null;
+  // A scope that does not fit in the answer's sentence is said under it.
+  const scope = compiled.scope.length && !brief && !noScope && !inline ? `Phạm vi: ${compiled.scope.join('; ')}.` : '';
   // SUM over no matching rows still returns one row of NULLs: that is no data,
   // not a value. A COUNT of 0 is a real answer and is rendered.
   const measures = compiled.outputs.filter(item => item.kind === 'measure');
   const empty = !rows.length || (noMatch(compiled, rows) && measures.every(item => rows[0][item.alias] === null || rows[0][item.alias] === undefined));
-  if (empty) return `Không tìm thấy dữ liệu phù hợp${scope ? ` với phạm vi đã lọc (${compiled.scope.join('; ')})` : ''}.`
+  if (empty) return `Không tìm thấy dữ liệu phù hợp${compiled.scope.length && !brief && !noScope ? ` với phạm vi đã lọc (${compiled.scope.join('; ')})` : ''}.`
     + ' Không có bản ghi không có nghĩa là giá trị bằng 0.';
   let body;
   if (compiled.analysis === 'anomaly') {
@@ -1114,20 +1178,29 @@ function render(compiled, call, question, groupBy, { today = null, brief = false
   const months = compiled.outputs.filter(item => item.kind === 'dimension' && item.grain === 'month').map(item => item.alias);
   const monthText = value => { const iso = value instanceof Date ? value.toISOString() : String(value ?? '');
     return /^\d{4}-\d{2}/.test(iso) ? `${iso.slice(5, 7)}/${iso.slice(0, 4)}` : value; };
+  const name = item => item.alias;
   const shown = { ...call, result: { ...call.result, displayNames: {},
     rows: months.length ? rows.map(row => ({ ...row, ...Object.fromEntries(months.map(alias => [alias, monthText(row[alias])])) })) : rows,
     units: { ...Object.fromEntries(measures.filter(item => item.unit).map(item => [item.alias, item.unit])), ...call.result.units } } };
   const numberColumns = [...measures, ...compiled.outputs.filter(item => item.kind === 'derived')].map(item => item.alias);
   const showIdentifiers = require('../harness/grounded_reply').asksForIdentifiers(question);
-  const table = () => require('../harness/grounded_reply').buildSqlRowsFallbackReply(shown, {}, { forceTable: rows.length > 1, numberColumns, showIdentifiers });
+  // A limited, ordered query is a ranking: its one row is "the highest", not just a row.
+  const natural = { natural: true, scope: inline || '', ranked: /^\s*SELECT\s+TOP\s*\(?\s*\d+/i.test(compiled.sql || '') };
+  const table = () => require('../harness/grounded_reply').buildSqlRowsFallbackReply(shown, {}, { forceTable: rows.length > 1, numberColumns, showIdentifiers, ...natural });
   if (compiled.analysis === 'forecast') body = require('./forecast').reply({ call, compiled, question, today, actual: table() });
   if (!body) {
     if (rows.length === 1 && measures.length === compiled.outputs.length) {
       const format = value => typeof value === 'number' ? new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(value) : value ?? '—';
-      body = measures.map(item => `**${item.alias}:** ${format(rows[0][item.alias])}`).join('\n');
+      const unit = item => item.unit ? ` ${item.unit}` : '';
+      // One number answers in one sentence; several are listed under the scope.
+      // A count the contract did not name is said as records found, not as "Số bản ghi là …".
+      body = measures.length === 1 && !brief
+        ? measures[0].alias === 'Số bản ghi' ? `Có **${format(rows[0][measures[0].alias])}** bản ghi phù hợp${inline || ''}.`
+          : `${name(measures[0])} là **${format(rows[0][measures[0].alias])}**${unit(measures[0])}${inline || ''}.`
+        : `${inline ? `Kết quả${inline}:\n\n` : ''}${measures.map(item => `- **${name(item)}:** ${format(rows[0][item.alias])}${unit(item)}`).join('\n')}`;
     } else {
       const grouped = groupBy?.length && rows.length > 1 && require('../harness/result_grouping').partition(shown, groupBy);
-      body = require('../harness/grounded_reply').buildSqlRowsFallbackReply(shown, {}, grouped ? { resultGroupBy: groupBy, numberColumns, showIdentifiers } : { forceTable: rows.length > 1, numberColumns, showIdentifiers });
+      body = require('../harness/grounded_reply').buildSqlRowsFallbackReply(shown, {}, grouped ? { resultGroupBy: groupBy, numberColumns, showIdentifiers } : { forceTable: rows.length > 1, numberColumns, showIdentifiers, ...natural });
     }
   }
   const more = call.result.hasMore ? `\n\nĐang hiển thị ${rows.length} dòng đầu; dữ liệu có thể còn thêm.` : '';
@@ -1135,14 +1208,14 @@ function render(compiled, call, question, groupBy, { today = null, brief = false
   // column is probably not filled in, which "= 0" alone would hide.
   const blank = measures.filter(item => ['SUM', 'AVG'].includes(item.aggregation)
     && rows.every(row => row[item.alias] === 0 || row[item.alias] === '0'));
-  const note = blank.length ? `\n\nLưu ý: ${blank.map(item => `**${item.alias}**`).join(', ')} bằng 0 ở mọi bản ghi khớp điều kiện; cột này có thể chưa được nhập dữ liệu.` : '';
-  const basis = measures.filter(item => item.column).map(item => item.metric
-    ? `${item.alias} theo chỉ tiêu đã duyệt (${item.aggregation}(${item.column})${item.unit ? `, đơn vị ${item.unit}` : ''})`
-    : `${item.alias} = ${item.aggregation}(${item.column})`);
+  const note = blank.length ? `\n\nLưu ý: ${blank.map(item => `**${name(item)}**`).join(', ')} bằng 0 ở mọi bản ghi khớp điều kiện; cột này có thể chưa được nhập dữ liệu.` : '';
+  // The answer comes first; how it was computed and a scope too long for the sentence follow it, in small print.
+  const basis = measures.filter(item => item.column).map(methodOf);
   const derivedMethod = require('./derived').method(compiled);
-  const method = basis.length && !brief ? `Cách tính: ${basis.join('; ')}.${derivedMethod ? ` ${derivedMethod}` : ''}\n\n` : '';
-  return `${scope ? `${scope}\n` : ''}${scope && !method ? '\n' : ''}${method}${body}${more}${note}`;
+  const method = basis.length && !brief ? `Cách tính: ${basis.join('; ')}.${derivedMethod ? ` ${derivedMethod}` : ''}` : '';
+  const footer = [scope, method].filter(Boolean).join('\n');
+  return `${body}${more}${note}${footer ? `\n\n${footer}` : ''}`;
 }
 
-module.exports = { run, answerWithoutCatalog, unavailableTerms, unavailableReply, calculation, clockSource, contractCache, clarifyChoices,conversationHistory, breakdownContract, libraryPrompt, render, commonScope, alsoContract, listGroupRefs, groupOutput, decode, applyRoles, carryFilters, keepMeasures, completeFollowup, uncovered, chartArgs, describeWorkflows, previousRows, datasetChart, contractSchema,
+module.exports = { run, answerWithoutCatalog, unavailableTerms, unavailableReply, calculation, clockSource, contractCache, clarifyChoices,conversationHistory, breakdownContract, libraryPrompt, render, commonScope, countSummary, alsoContract, listGroupRefs, groupOutput, decode, applyRoles, carryFilters, keepMeasures, completeFollowup, uncovered, chartArgs, describeWorkflows, previousRows, datasetChart, contractSchema,
   validateContract: validate };

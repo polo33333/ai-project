@@ -63,6 +63,12 @@ function ageRankingConclusion(sqlCall, rows) {
   return text;
 }
 
+// "Số trạm BTS" → "số trạm BTS" inside a sentence; an acronym ("BTS …") keeps its case.
+function lowerFirst(text) {
+  const value = String(text || '');
+  return /^\p{Lu}[\p{Ll}\s]/u.test(value) ? value.charAt(0).toLocaleLowerCase('vi') + value.slice(1) : value;
+}
+
 // A column holding an internal record id, by its label ("ID trạm BTS", "id") or raw name ("BTSStationID").
 // Business codes ("Mã trạm", "Số giấy phép") are not ids.
 function isTechnicalId(column, label) {
@@ -121,20 +127,31 @@ function buildSqlRowsFallbackReply(sqlCall, displayNames = {}, options = {}) {
   const fieldLabels=uniqueLabels.filter(label=>!/(?:^id$|ID$)/.test(label)).slice(0,4);
   let introduction=`Đã tra cứu được **${rows.length}** bản ghi phù hợp với yêu cầu.`;
   if(fieldLabels.length)introduction+=' Thông tin gồm '+fieldLabels.map(label=>`**${markdownCell(label)}**`).join(', ')+'.';
-  let orderingNotice='';
+  let orderingNotice='', orderBy=[];
   try {
     const sql=sqlCall.result?.sql || sqlCall.args?.sql;
     if(sql) {
       const ast=new(require('node-sql-parser/build/transactsql').Parser)().astify(sql);
       if(!Array.isArray(ast)) {
-        const ordered=(ast.orderby || []).filter(item=>item.expr?.type==='column_ref')
-          .map(item=>`**${markdownCell(displayNames[item.expr.column] || item.expr.column)} ${item.type==='DESC'?'giảm dần':'tăng dần'}**`);
+        orderBy=(ast.orderby || []).filter(item=>item.expr?.type==='column_ref')
+          .map(item=>({ column:item.expr.column, label:displayNames[item.expr.column] || item.expr.column, desc:item.type==='DESC' }));
+        const ordered=orderBy.map(item=>`**${markdownCell(item.label)} ${item.desc?'giảm dần':'tăng dần'}**`);
         if(ordered.length)orderingNotice='\n\nThứ tự truy vấn: '+ordered.join(', ')+'.';
       }
     }
   } catch { /* Never infer ordering from prose when SQL cannot be inspected. */ }
   const rankingConclusion=ageRankingConclusion(sqlCall, rows);
   if(rankingConclusion) { introduction=rankingConclusion; orderingNotice=''; }
+  // options.natural: the answer opens with what was found, in a sentence, and the
+  // table's own header names the fields. options.scope: ", tính với …" from the caller.
+  else if(options.natural) {
+    // Only an order on a shown number column is worth saying ("xếp theo số trạm từ cao xuống thấp"); an
+    // alphabetical order, or one on a column the table does not show, is not.
+    const numeric=column=>columns.includes(column) && rows.every(row=>row[column]===null || typeof row[column]==='number');
+    const order=orderBy.filter(item=>numeric(item.column)).map(item=>`${lowerFirst(item.label)} ${item.desc?'từ cao xuống thấp':'từ thấp lên cao'}`).join(', ');
+    introduction=`Có **${rows.length}** kết quả${options.scope || ''}${order ? `, xếp theo ${order}` : ''}:`;
+    orderingNotice='';
+  }
   const missing=columns.map((column,index)=>({label:uniqueLabels[index],count:rows.filter(row=>row[column]===null || row[column]==='').length}))
     .filter(item=>item.count>0).slice(0,2);
   const missingNotice=missing.length ? '\n\nTrong các dòng trả về, dữ liệu còn thiếu ở '+missing.map(item=>`**${markdownCell(item.label)}** (${item.count}/${rows.length} dòng)`).join(', ')+'.' : '';
@@ -153,6 +170,15 @@ function buildSqlRowsFallbackReply(sqlCall, displayNames = {}, options = {}) {
     return `${introduction} Chia theo ${groupLabel} thành **${groups.length}** nhóm.${orderingNotice}\n\n${sections.join('\n\n')}${missingNotice}${columnNotice}${scopeNotice}`;
   }
   if (rows.length === 1 && !options.forceTable) {
+    if (options.natural && !rankingConclusion) {
+      // The one row of a ranking ("phường có nhiều trạm nhất"): say who is first and by how much.
+      const top = orderBy[0], others = columns.filter(column => column !== top?.column);
+      if (options.ranked && top && columns.includes(top.column) && others.length === 1 && columns.length === 2) {
+        const label = uniqueLabels[columns.indexOf(top.column)];
+        return `**${valueCell(others[0], rows[0][others[0]])}** có ${lowerFirst(label)} ${top.desc ? 'cao nhất' : 'thấp nhất'}${options.scope || ''}: **${valueCell(top.column, rows[0][top.column])}**.${missingNotice}${scopeNotice}`;
+      }
+      introduction = `Kết quả${options.scope || ''}:`; orderingNotice = '';
+    }
     const details = columns.map((column, index) => `- **${markdownCell(uniqueLabels[index])}:** ${valueCell(column, rows[0]?.[column])}`).join('\n');
     return `${introduction}${orderingNotice}\n\n${details}${missingNotice}${columnNotice}${scopeNotice}`;
   }
@@ -203,4 +229,4 @@ function pagedTable(reply, sqlCalls = [], { question = '', maxRows = 1000 } = {}
     rows: call.rows.slice(0, Math.max(PAGE_ROWS, maxRows)).map(row => shown.map(column => cellText(call, column, row?.[column], displayNames))) };
 }
 
-module.exports = { ensureDownloadLink, buildSqlRowsFallbackReply, formatDisplayDate, isUngroundedKnowledgeAnswer, isTechnicalId, asksForIdentifiers, pagedTable, PAGE_ROWS };
+module.exports = { ensureDownloadLink, buildSqlRowsFallbackReply, formatDisplayDate, isUngroundedKnowledgeAnswer, isTechnicalId, asksForIdentifiers, pagedTable, PAGE_ROWS, lowerFirst };

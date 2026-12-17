@@ -124,7 +124,7 @@ test('v2 answers an aggregate through an approved metric and says so in the meth
   const { result, queries, prompts } = await runV2(t, { kind: 'data', root: 'T_ElectricityOutput', operation: 'aggregate', measures: [{ metric: 'bill_after_tax' }], filters });
   assert.match(prompts[0], /METRICS \(approved business definitions\):\n  bill_after_tax "Tiền hóa đơn sau thuế"/);
   assert.match(queries.at(-1), /SUM\(t0\.\[FinalTotalAmount\]\) AS \[Tiền hóa đơn sau thuế\]/);
-  assert.match(result.replyText, /Tiền hóa đơn sau thuế theo chỉ tiêu đã duyệt \(SUM\(FinalTotalAmount\), đơn vị VNĐ\)/);
+  assert.match(result.replyText, /Tiền hóa đơn sau thuế theo chỉ tiêu đã duyệt \(tổng FinalTotalAmount, đơn vị VNĐ\)/);
   assert.match(result.replyText, /6\.652\.704/);
   assert.deepEqual(result.trace.steps.find(step => step.type === 'V2_COMPILED').metrics, [{ id: 'bill_after_tax', version: 1 }]);
 });

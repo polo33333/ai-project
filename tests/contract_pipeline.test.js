@@ -38,8 +38,8 @@ test('empty sums are reported as no data while a zero count is an answer', () =>
   const compiled = (alias, operation = 'aggregate') => ({ scope: ['Mã khách hàng = KA0021'], operation, analysis: 'none', outputs: [{ alias, kind: 'measure' }] });
   const call = rows => ({ result: { rows } });
   assert.match(pipeline.render(compiled('Tổng tiền'), call([{ 'Tổng tiền': null }]), 'q'), /^Không tìm thấy dữ liệu phù hợp với phạm vi đã lọc \(Mã khách hàng = KA0021\)/);
-  assert.match(pipeline.render(compiled('Số bản ghi'), call([{ 'Số bản ghi': 0 }]), 'q'), /\*\*Số bản ghi:\*\* 0/);
-  assert.match(pipeline.render(compiled('Tổng tiền'), call([{ 'Tổng tiền': 6652704 }]), 'q'), /^Phạm vi: Mã khách hàng = KA0021\.\n\n\*\*Tổng tiền:\*\* 6\.652\.704$/);
+  assert.match(pipeline.render(compiled('Số bản ghi'), call([{ 'Số bản ghi': 0 }]), 'q'), /^Có \*\*0\*\* bản ghi phù hợp, tính với mã khách hàng KA0021\.$/);
+  assert.match(pipeline.render(compiled('Tổng tiền'), call([{ 'Tổng tiền': 6652704 }]), 'q'), /^Tổng tiền là \*\*6\.652\.704\*\*, tính với mã khách hàng KA0021\.$/);
 });
 
 test('a split list is rendered group by group, and an unknown split column falls back to one table', () => {
@@ -87,7 +87,7 @@ test('"biểu đồ" is not read as "đó": a chart request is not a follow-up b
 test('chart arguments come straight from compiled rows', () => {
   const compiled = { outputs: [{ alias: 'Tháng', kind: 'dimension' }, { alias: 'Tổng', kind: 'measure' }] };
   const args = pipeline.chartArgs(compiled, [{ 'Tháng': new Date('2024-01-01T00:00:00Z'), 'Tổng': 5 }, { 'Tháng': new Date('2024-02-01T00:00:00Z'), 'Tổng': '7' }], 'auto', 'q');
-  assert.deepEqual(args, { type: 'line', title: 'q', labels: ['2024-01', '2024-02'], datasets: [{ label: 'Tổng', data: [5, 7] }] });
+  assert.deepEqual(args, { type: 'line', title: 'Tổng theo tháng', labels: ['2024-01', '2024-02'], datasets: [{ label: 'Tổng', data: [5, 7] }] });
   assert.equal(pipeline.chartArgs({ outputs: [{ alias: 'Tổng', kind: 'measure' }] }, [{ 'Tổng': 1 }], 'bar', 'q'), null);
 });
 
@@ -119,7 +119,7 @@ test('a follow-up keeps the previous measure unless the question names the diffe
 test('a sum that is 0 over matching records is flagged as possibly unfilled, a count is not', () => {
   const compiled = outputs => ({ scope: [], operation: 'aggregate', analysis: 'none', outputs });
   const sum = pipeline.render(compiled([{ alias: 'Tiền điện', kind: 'measure', aggregation: 'SUM' }]), { result: { rows: [{ 'Tiền điện': 0 }] } }, 'q');
-  assert.match(sum, /\*\*Tiền điện:\*\* 0\n\nLưu ý: \*\*Tiền điện\*\* bằng 0 ở mọi bản ghi khớp điều kiện/);
+  assert.match(sum, /^Tiền điện là \*\*0\*\*\.\n\nLưu ý: \*\*Tiền điện\*\* bằng 0 ở mọi bản ghi khớp điều kiện/);
   const count = pipeline.render(compiled([{ alias: 'Số bản ghi', kind: 'measure', aggregation: 'COUNT' }]), { result: { rows: [{ 'Số bản ghi': 0 }] } }, 'q');
   assert.ok(!/Lưu ý/.test(count));
 });
@@ -159,4 +159,49 @@ test('a contract cut off mid-JSON is rejected with what came back and why it sto
   assert.deepEqual(error.details, [' must be object']);
   assert.equal(error.received.finishReason, 'MAX_TOKENS');
   assert.match(error.received.sample, /^\{"kind":"data","root":"T_TelecomLicense"/);
+});
+
+test('answers lead with the result: the scope is part of the sentence and the method follows it', () => {
+  const compiled = { scope: ['Nhà mạng = Viettel', 'Công nghệ sử dụng = 4G'], operation: 'aggregate', analysis: 'none',
+    outputs: [{ alias: 'Số lượng trạm BTS 4G', kind: 'measure', aggregation: 'COUNT', column: 'BTSStationID' }] };
+  const reply = pipeline.render(compiled, { result: { rows: [{ 'Số lượng trạm BTS 4G': 9444 }] } }, 'q');
+  assert.equal(reply, 'Số lượng trạm BTS 4G là **9.444**, tính với nhà mạng Viettel và công nghệ sử dụng 4G.\n\nCách tính: Số lượng trạm BTS 4G: đếm BTSStationID.');
+  // An unnamed count reads as records found; "Phường/xã = Phường Vũng Tàu" reads "Phường Vũng Tàu".
+  const count = pipeline.render({ ...compiled, scope: ['Phường/xã = Phường Vũng Tàu'],
+    outputs: [{ alias: 'Số bản ghi', kind: 'measure', aggregation: 'COUNT' }] }, { result: { rows: [{ 'Số bản ghi': 432 }] } }, 'q');
+  assert.equal(count, 'Có **432** bản ghi phù hợp, tính với Phường Vũng Tàu.');
+  // A scope too long for a sentence stays a note under the answer.
+  const long = pipeline.render({ ...compiled, scope: ['Chỉ tiêu: theo định nghĩa chỉ tiêu (Status = 1)'],
+    outputs: [{ alias: 'Số trạm', kind: 'measure', aggregation: 'COUNT' }] }, { result: { rows: [{ 'Số trạm': 5 }] } }, 'q');
+  assert.equal(long, 'Số trạm là **5**.\n\nPhạm vi: Chỉ tiêu: theo định nghĩa chỉ tiêu (Status = 1).');
+});
+
+test('the one row of a ranking names the winner, and a ranked table says its order in words', () => {
+  const compiled = { scope: [], operation: 'aggregate', analysis: 'none', sql: 'SELECT TOP 1 t1.[WardName] AS [Phường/xã], COUNT(*) AS [Số trạm BTS] FROM [dbo].[T_BTS] t0 GROUP BY t1.[WardName] ORDER BY [Số trạm BTS] DESC',
+    outputs: [{ alias: 'Phường/xã', kind: 'dimension' }, { alias: 'Số trạm BTS', kind: 'measure', aggregation: 'COUNT' }] };
+  const top = pipeline.render(compiled, { args: { sql: compiled.sql }, result: { rows: [{ 'Phường/xã': 'Phường Sài Gòn', 'Số trạm BTS': 460 }] } }, 'q');
+  assert.equal(top, '**Phường Sài Gòn** có số trạm BTS cao nhất: **460**.');
+  const sql = compiled.sql.replace('TOP 1', 'TOP 3').replace('DESC', 'ASC');
+  const rows = [{ 'Phường/xã': 'Xã A', 'Số trạm BTS': 6 }, { 'Phường/xã': 'Xã B', 'Số trạm BTS': 25 }, { 'Phường/xã': 'Xã C', 'Số trạm BTS': 28 }];
+  const list = pipeline.render({ ...compiled, sql }, { args: { sql }, result: { rows } }, 'q');
+  assert.match(list, /^Có \*\*3\*\* kết quả, xếp theo số trạm BTS từ thấp lên cao:\n\n\| Phường\/xã \| Số trạm BTS \|/);
+  assert.ok(!/Đã tra cứu được|Thông tin gồm|Thứ tự truy vấn/.test(list));
+  // An alphabetical order on a column the table does not show is not described.
+  const byName = 'SELECT t1.[MNO] AS [Nhà mạng], COUNT(*) AS [Số trạm BTS] FROM [dbo].[T_BTS] t0 GROUP BY t1.[MNO] ORDER BY t1.[MNO]';
+  const names = pipeline.render({ ...compiled, sql: byName, outputs: [{ alias: 'Nhà mạng', kind: 'dimension' }, { alias: 'Số trạm BTS', kind: 'measure', aggregation: 'COUNT' }] },
+    { args: { sql: byName }, result: { rows: [{ 'Nhà mạng': 'Mobifone', 'Số trạm BTS': 5328 }, { 'Nhà mạng': 'Viettel', 'Số trạm BTS': 9444 }] } }, 'q');
+  assert.match(names, /^Có \*\*2\*\* kết quả:\n\n/);
+});
+
+test('several kinds counted the same way are one short answer, not a section per kind', () => {
+  const flow = (root, label, value) => ({ compiled: { root, scope: [`${label} chứa "eco"`], outputs: [{ alias: 'Số bản ghi', kind: 'measure', aggregation: 'COUNT' }] },
+    call: { success: true, result: { rows: [{ 'Số bản ghi': value }] } } });
+  const names = { A: 'Giấy phép viễn thông', B: 'Giấy phép mạng nội bộ', C: 'Giấy phép đài tàu' };
+  const name = compiled => names[compiled.root];
+  const found = pipeline.countSummary([flow('A', 'Doanh nghiệp', 0), flow('B', 'Tổ chức', 18), flow('C', 'Tổ chức/cá nhân', 1)], name);
+  assert.equal(found, 'Tìm thấy dữ liệu khớp “eco” ở 2/3 loại:\n\n- **Giấy phép mạng nội bộ:** 18\n- **Giấy phép đài tàu:** 1\n\nKhông có kết quả ở: Giấy phép viễn thông.');
+  const none = pipeline.countSummary([flow('A', 'Doanh nghiệp', 0), flow('B', 'Tổ chức', 0)], name);
+  assert.equal(none, 'Không tìm thấy dữ liệu nào khớp “eco” trong 2 loại đã kiểm tra: Giấy phép viễn thông, Giấy phép mạng nội bộ.');
+  // A failed flow or a grouped one keeps the sections.
+  assert.equal(pipeline.countSummary([flow('A', 'Doanh nghiệp', 0), { ...flow('B', 'Tổ chức', 1), call: { success: false } }], name), null);
 });
