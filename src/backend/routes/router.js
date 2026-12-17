@@ -68,6 +68,8 @@ const FRONTEND_ROUTES = new Set([
   '/accounts',
   '/memory',
   '/api-docs',
+  '/skills',
+  '/flow-test',
   '/ai-usage'
 ]);
 // Two clients share the server: the chat client at /chat (the default page) and the admin app

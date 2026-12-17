@@ -266,9 +266,9 @@ async function loadCurrentAccount() {
     window.currentAccountRole = data.account?.role || 'user';
     window.currentAccountPermissions = data.account?.permissions || null;
     if (data.account?.role !== 'admin' && Array.isArray(data.account?.permissions)) {
-      const navPermissions={'nav-dashboard':'dashboard.read','nav-page-chat':'chat.use','nav-data-dictionary':'schema.read','nav-sql-connector':'sources.read','nav-library':'library.read','nav-glossary':'glossary.read','nav-workflows':'workflows.use','nav-chat-history':'history.read','nav-chat-feedback':'feedback.read','nav-cost-tracker':'analytics.read','nav-memory':'memory.use'};
+      const navPermissions={'nav-dashboard':'dashboard.read','nav-page-chat':'chat.use','nav-data-dictionary':'schema.read','nav-sql-connector':'sources.read','nav-library':'library.read','nav-glossary':'glossary.read','nav-workflows':'workflows.use','nav-chat-history':'history.read','nav-chat-feedback':'feedback.read','nav-cost-tracker':'analytics.read','nav-memory':'memory.use','nav-flow-test':'chat.use'};
       for(const [id,permission] of Object.entries(navPermissions)) {const node=document.getElementById(id);if(node)node.hidden=node.dataset.featureHidden==='true'||!data.account.permissions.includes(permission);}
-      for(const id of ['nav-watchfolder','nav-ai-providers','nav-system-tools','nav-training-core','nav-system-logs','nav-mcp-sources','nav-api-docs']) {const node=document.getElementById(id);if(node)node.hidden=true;}
+      for(const id of ['nav-watchfolder','nav-ai-providers','nav-system-tools','nav-training-core','nav-system-logs','nav-mcp-sources','nav-api-docs','nav-skills']) {const node=document.getElementById(id);if(node)node.hidden=true;}
     }
     if (settingsButton) settingsButton.hidden = data.account?.role !== 'admin';
     const governanceNav = document.getElementById('nav-data-governance');
@@ -457,6 +457,8 @@ const featureSearchItems = [
   { key: 'watchfolder', title: 'Thư mục giám sát', group: 'Dữ liệu & tri thức', icon: 'fa-folder-tree', keywords: 'watchfolder watch folder quét file tự động đồng bộ tài liệu' },
   { key: 'glossary', title: 'Thuật ngữ nghiệp vụ', group: 'Dữ liệu & tri thức', icon: 'fa-spell-check', keywords: 'business glossary từ điển viết tắt định nghĩa' },
   { key: 'ai-providers', title: 'Nhà cung cấp AI', group: 'Cấu hình agent', icon: 'fa-network-wired', keywords: 'provider model mô hình gemini openai ollama active cấu hình ai' },
+  { key: 'flow-test', title: 'Luồng xử lý chat', group: 'Chất lượng & giám sát', icon: 'fa-diagram-project', keywords: 'flow luồng xử lý agent bước tiến trình chat câu hỏi câu trả lời 3d thử nghiệm' },
+  { key: 'skills', title: 'Skill của trợ lý', group: 'Cấu hình agent', icon: 'fa-wand-magic-sparkles', keywords: 'skill kỹ năng hướng dẫn widget embed tích hợp client dùng chung prompt lời nhắc', adminOnly: true },
   { key: 'system-tools', title: 'Công cụ hệ thống', group: 'Cấu hình agent', icon: 'fa-screwdriver-wrench', keywords: 'tool tools function calling schema danh mục công cụ agent' },
   { key: 'ai-usage', title: 'Hạn mức sử dụng', group: 'Quản trị & phân quyền', icon: 'fa-gauge-high', keywords: 'hạn mức quota token giới hạn khóa sử dụng ai mô hình tài khoản' },
   { key: 'data-governance', title: 'Quản lý dữ liệu', group: 'Quản trị & phân quyền', icon: 'fa-shield-halved', keywords: 'quản trị dữ liệu governance acl quyền truy cập xử lý dữ liệu chỉ tiêu SQL phê duyệt chính sách phân quyền', adminOnly: true },
@@ -468,7 +470,7 @@ const featureSearchItems = [
   { key: 'api-docs', title: 'API tích hợp & Embed Chat', group: 'Tích hợp & Phát triển', icon: 'fa-code-branch', keywords: 'api key developer embed website widget tài liệu lập trình' },
   { key: 'settings', title: 'Cài đặt hệ thống', group: 'Cấu hình agent', icon: 'fa-sliders', keywords: 'setting settings cấu hình env môi trường qdrant local model máy chủ embedding sao lưu khôi phục backup restore', adminOnly: true }
 ];
-const accountTabPermissions={overview:'dashboard.read','page-chat':'chat.use',dictionary:'schema.read',sql:'sources.read',library:'library.read',glossary:'glossary.read',workflows:'workflows.use','chat-history':'history.read','chat-feedback':'feedback.read',analytics:'analytics.read',memory:'memory.use'};
+const accountTabPermissions={overview:'dashboard.read','page-chat':'chat.use','flow-test':'chat.use',dictionary:'schema.read',sql:'sources.read',library:'library.read',glossary:'glossary.read',workflows:'workflows.use','chat-history':'history.read','chat-feedback':'feedback.read',analytics:'analytics.read',memory:'memory.use'};
 window.canAccessMainTab = function(key) {return window.currentAccountRole==='admin'||!Array.isArray(window.currentAccountPermissions)||!!accountTabPermissions[key]&&window.currentAccountPermissions.includes(accountTabPermissions[key]);};
 
 function normalizeFeatureSearch(value) {

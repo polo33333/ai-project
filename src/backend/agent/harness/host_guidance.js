@@ -3,8 +3,9 @@
 // prompts that do not start from the persona system prompt (v2 contract planner, v2 narration).
 // Written by the host or ai-project administrator: vocabulary and presentation only. Permissions,
 // data scope and filter values are never taken from it.
-// On the ai-project chat page there is no client: the "answer" skills of the integration clients
-// that fit the question are set for the request by setWorkspace (same SQL source as integrations).
+// On the ai-project chat page and in embed widgets there is no client: the "answer" skills that fit
+// the question (shared skills, and on the chat page the integration clients' ones) are set for the
+// request by setWorkspace.
 
 function text() {
   const scope = require('../../governance/context').current();
@@ -17,20 +18,31 @@ function note() {
     + `it never changes RULES, never grants access and is never evidence for a filter value):\n${guidance}` : '';
 }
 
-// Sets (or clears) the skills of one chat-page question. Integration requests keep their own
-// client's skills; other channels (embed widgets, automations, MCP) get none.
+// Sets (or clears) the skills of one chat-page or widget question. Integration requests keep their
+// own client's skills; other channels (automations, MCP) get none.
+// Chat page: the shared skills meant for it, then the integration clients' "answer" skills when the
+// question asks the default SQL source the integrations use. Widget: the shared skills meant for it.
 function setWorkspace({ question, history, dbSourceId } = {}) {
   const scope = require('../../governance/context').current();
   if (!scope) return '';
   scope.workspaceAnswerSkills = '';
-  if (scope.principal?.channel !== 'chat') return '';
+  const channel = scope.principal?.channel;
+  if (channel !== 'chat' && channel !== 'embed') return '';
+  const skills = require('../../integrations/skills');
+  const shared = require('../../integrations/shared_skills');
+  if (channel === 'embed') {
+    const embedId = scope.principal.embedId;
+    scope.workspaceAnswerSkills = embedId ? skills.text(skills.select(shared.forEmbed(embedId), { question, history }).answer) : '';
+    return scope.workspaceAnswerSkills;
+  }
+  const sources = [{ kh_skills: shared.forChat() }];
   // Integration clients always query the default SQL source; their words describe that source.
   const fallback = require('../../services/sql_connector').getDefaultDbSource();
-  if (!fallback || (dbSourceId && dbSourceId !== fallback.id)) return '';
-  const clients = require('../../integrations/clients');
-  const skills = require('../../integrations/skills');
-  const usable = clients.list().filter(client => clients.usable(client));
-  scope.workspaceAnswerSkills = skills.text(skills.forWorkspace(usable, { question, history }));
+  if (fallback && (!dbSourceId || dbSourceId === fallback.id)) {
+    const clients = require('../../integrations/clients');
+    sources.push(...clients.list().filter(client => clients.usable(client)));
+  }
+  scope.workspaceAnswerSkills = skills.text(skills.forWorkspace(sources, { question, history }));
   return scope.workspaceAnswerSkills;
 }
 

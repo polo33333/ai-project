@@ -13,6 +13,7 @@ const sources = [
   ['embed_chat_configs.json', 'embed_configs', 'array', 'id'],
   ['integration_clients.json', 'integration_clients', 'array', 'client_id'],
   ['integration_events.json', 'integration_events', 'array', 'id'],
+  ['shared_skills.json', 'shared_skills', 'array', 'id'],
   ['mcp_servers.json', 'mcp_servers', 'array', 'id'],
   ['tool_settings.json', 'tool_settings', 'array', 'id'],
   ['dictionary.json', 'dictionary_tables', 'array', 'tableId'],

@@ -1,0 +1,105 @@
+<div class="system-tools-page skill-center-page" data-display="grid" style="display: none;" id="view-skills">
+  <section class="system-tools-hero skill-center-hero">
+    <div>
+      <div class="card-title">Skill của trợ lý</div>
+      <p class="card-subtitle">Skill dùng chung viết một lần rồi gán cho trang chat, widget nhúng và client tích hợp; mỗi client vẫn giữ skill riêng. Skill chỉ hướng dẫn cách hiểu và cách trả lời, không cấp quyền.</p>
+    </div>
+    <button class="btn-primary" type="button" onclick="openSkillEditor()"><i class="fa-solid fa-plus"></i> Thêm skill dùng chung</button>
+  </section>
+
+  <div class="skill-center-layout">
+    <section class="system-tools-card skill-center-list-card">
+      <div class="skill-center-tabs" id="skill-center-tabs" role="tablist" aria-label="Nguồn skill"></div>
+      <div class="skill-center-toolbar">
+        <div class="glossary-search-box skill-center-search">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input id="skill-center-search" type="search" placeholder="Tìm theo tên, mã, từ khóa hoặc nội dung…" oninput="renderSkillCenter()" aria-label="Tìm skill">
+        </div>
+        <select class="form-control skill-center-select" id="skill-center-place" onchange="renderSkillCenter()" aria-label="Dùng ở"></select>
+        <select class="form-control skill-center-select" id="skill-center-state" onchange="renderSkillCenter()" aria-label="Trạng thái"></select>
+      </div>
+      <div id="skill-center-list" class="skill-center-list" aria-live="polite"></div>
+    </section>
+
+    <aside class="system-tools-card skill-center-trial" aria-labelledby="skill-trial-title">
+      <h3 id="skill-trial-title"><i class="fa-solid fa-flask"></i> Thử một câu hỏi</h3>
+      <p class="skill-center-note">Xem câu hỏi này sẽ nạp những skill nào và nội dung đưa vào lời nhắc. Không gọi mô hình AI.</p>
+      <form onsubmit="runSkillTrial(event)">
+        <label class="form-label">Hỏi ở
+          <select class="form-control" id="skill-trial-target" onchange="syncSkillTrialPath()"></select>
+        </label>
+        <label class="form-label" id="skill-trial-path-row" hidden>Trang đang mở (tùy chọn)
+          <input class="form-control" id="skill-trial-path" placeholder="/Map" maxlength="200">
+        </label>
+        <label class="form-label">Câu hỏi
+          <textarea class="form-control" id="skill-trial-question" rows="3" maxlength="2000" required placeholder="Hôm qua có giấy phép nào được cấp không?"></textarea>
+        </label>
+        <button class="btn-primary" type="submit"><i class="fa-solid fa-play"></i> Thử</button>
+      </form>
+      <div id="skill-trial-result" class="skill-trial-result" aria-live="polite"></div>
+    </aside>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="skill-editor-modal">
+  <div class="copilot-modal-dialog embed-config-modal-dialog skill-editor-dialog">
+    <div class="copilot-modal-header">
+      <div class="copilot-modal-title"><span class="modal-title-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></span><span id="skill-editor-title">Skill dùng chung</span></div>
+      <button class="modal-close-btn" type="button" onclick="closeModal('skill-editor-modal')" title="Đóng"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <form id="skill-editor-form" onsubmit="saveSkillEditor(event)">
+      <div class="embed-config-modal-body skill-editor-body">
+        <p class="skill-center-note" id="skill-editor-owner"></p>
+        <div class="skill-editor-head">
+          <label class="form-label">Mã<input class="form-control" id="skill-edit-id" pattern="[a-z0-9][a-z0-9._\-]{0,63}" required placeholder="giay-phep" title="Chữ thường, số, dấu chấm, gạch ngang, gạch dưới"></label>
+          <label class="form-label">Tên<input class="form-control" id="skill-edit-name" maxlength="100" required placeholder="Giấy phép"></label>
+          <label class="integration-skill-check"><input type="checkbox" id="skill-edit-enabled" checked> Bật</label>
+        </div>
+
+        <fieldset class="skill-editor-group">
+          <legend>Dùng cho</legend>
+          <label class="integration-skill-check"><input type="checkbox" id="skill-edit-answer" checked> Câu trả lời</label>
+          <label class="integration-skill-check" id="skill-edit-actions-row"><input type="checkbox" id="skill-edit-actions"> Chọn nút thao tác <small>(chỉ client tích hợp có nút)</small></label>
+        </fieldset>
+
+        <fieldset class="skill-editor-group">
+          <legend>Khi nào nạp</legend>
+          <label class="integration-skill-check"><input type="checkbox" id="skill-edit-always" onchange="syncSkillEditorWhen()"> Luôn dùng</label>
+          <div class="skill-editor-grid">
+            <label class="form-label">Từ khóa trong câu hỏi <small>(phẩy hoặc xuống dòng; không phân biệt dấu)</small><textarea class="form-control" id="skill-edit-keywords" rows="2" placeholder="giấy phép, cấp phép"></textarea></label>
+            <label class="form-label">Trang bắt đầu bằng <small>(chỉ client tích hợp gửi trang)</small><textarea class="form-control" id="skill-edit-paths" rows="2" placeholder="/Map"></textarea></label>
+            <label class="form-label">Chỉ khi người dùng có thao tác<input class="form-control" id="skill-edit-requires" list="skill-edit-action-list" placeholder="map.focus"></label>
+          </div>
+          <datalist id="skill-edit-action-list"></datalist>
+        </fieldset>
+
+        <fieldset class="skill-editor-group" id="skill-edit-targets">
+          <legend>Gán cho</legend>
+          <label class="integration-skill-check"><input type="checkbox" id="skill-edit-chat"> Trang Trò chuyện của ai-project</label>
+          <div class="skill-target-block">
+            <div class="skill-target-mode">Widget nhúng:
+              <label><input type="radio" name="skill-embed-mode" value="none" checked onchange="syncSkillTargets()"> Không</label>
+              <label><input type="radio" name="skill-embed-mode" value="all" onchange="syncSkillTargets()"> Tất cả</label>
+              <label><input type="radio" name="skill-embed-mode" value="some" onchange="syncSkillTargets()"> Chọn</label>
+            </div>
+            <div class="skill-target-options" id="skill-edit-embeds" hidden></div>
+          </div>
+          <div class="skill-target-block">
+            <div class="skill-target-mode">Client tích hợp:
+              <label><input type="radio" name="skill-client-mode" value="none" checked onchange="syncSkillTargets()"> Không</label>
+              <label><input type="radio" name="skill-client-mode" value="all" onchange="syncSkillTargets()"> Tất cả</label>
+              <label><input type="radio" name="skill-client-mode" value="some" onchange="syncSkillTargets()"> Chọn</label>
+            </div>
+            <div class="skill-target-options" id="skill-edit-clients" hidden></div>
+          </div>
+          <p class="skill-center-note">"Tất cả" gồm cả widget/client thêm sau này. Client có skill riêng cùng mã thì dùng skill riêng.</p>
+        </fieldset>
+
+        <label class="form-label">Hướng dẫn <small id="skill-edit-counter">0/2000</small>
+          <textarea class="form-control" id="skill-edit-instructions" rows="5" maxlength="2000" required oninput="updateSkillCounter()" placeholder="Giấy phép không nêu loại: đếm mọi loại, mỗi loại theo ngày cấp của nó."></textarea>
+        </label>
+      </div>
+      <div class="api-key-modal-actions"><button type="button" class="btn-secondary-sm" onclick="closeModal('skill-editor-modal')">Hủy</button><button type="submit" class="btn-primary"><i class="fa-solid fa-floppy-disk"></i> Lưu skill</button></div>
+    </form>
+  </div>
+</div>

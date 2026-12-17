@@ -10,7 +10,7 @@ async function loadViewComponents(tabKey) {
     library: 'library.html', watchfolder: 'watchfolder.html', glossary: 'glossary.html', analytics: 'analytics.html',
     workflows: 'workflows.html', system_logs: 'system_logs.html', chat_history: 'chat_history.html',
     chat_feedback: 'chat_feedback.html', training_core: 'training_core.html', mcp_sources: 'mcp_sources.html',
-    system_tools: 'system_tools.html', settings: 'settings.html', data_governance: 'data_governance.html', memory: 'memory.html', api_docs: 'api_docs.html'
+    system_tools: 'system_tools.html', settings: 'settings.html', data_governance: 'data_governance.html', memory: 'memory.html', api_docs: 'api_docs.html', skills: 'skills.html', flow_test: 'flow_test.html'
   };
   if (String(tabKey) === 'overview') {
     await loadDashboardView();

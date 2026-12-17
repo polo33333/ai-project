@@ -38,6 +38,7 @@
   <link rel="stylesheet" href="css/dictionary-graph.css?v=20261031-solid-purple">
   <link rel="stylesheet" href="css/dictionary-quality.css?v=20261020-verify-progress">
   <link rel="stylesheet" href="css/api-docs.css?v=20261201-skills">
+  <link rel="stylesheet" href="css/skills.css?v=20261217-skill-grid">
   <link rel="stylesheet" href="css/system-tools.css?v=20261101-shared-search">
   <link rel="stylesheet" href="css/responsive.css?v=20260906-dynamic-header-search">
   <link rel="stylesheet" href="css/workspace.css?v=20261101-shared-search">
@@ -163,6 +164,11 @@
                 <span class="nav-icon"><i class="fa-solid fa-screwdriver-wrench"></i></span> <span class="nav-label">Công cụ hệ thống</span>
               </a>
             </li>
+            <li class="nav-item" id="nav-skills">
+              <a href="#" onclick="switchMainTab('skills'); return false;" title="Skill của trợ lý">
+                <span class="nav-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></span> <span class="nav-label">Skill của trợ lý</span>
+              </a>
+            </li>
           </ul>
         </div>
 
@@ -187,6 +193,11 @@
             <li class="nav-item" id="nav-system-logs">
               <a href="#" onclick="switchMainTab('system-logs'); return false;" title="Nhật ký hệ thống">
                 <span class="nav-icon"><i class="fa-solid fa-terminal"></i></span> <span class="nav-label">Nhật ký hệ thống</span>
+              </a>
+            </li>
+            <li class="nav-item" id="nav-flow-test">
+              <a href="#" onclick="switchMainTab('flow-test'); return false;" title="Luồng xử lý chat: xem từng bước từ câu hỏi đến câu trả lời">
+                <span class="nav-icon"><i class="fa-solid fa-diagram-project"></i></span> <span class="nav-label">Luồng xử lý chat</span>
               </a>
             </li>
           </ul>
@@ -597,6 +608,7 @@
   <script defer src="js/modules/training_core.js?v=20261030-busy-buttons"></script>
   <script defer src="js/modules/mcp_api.js?v=20261030-busy-buttons"></script>
   <script defer src="js/modules/integrations.js?v=20261201-skills-3"></script>
+  <script defer src="js/modules/skills.js?v=20261217-skill-grid-2"></script>
   <script defer src="js/modules/analytics.js?v=20261031-no-vectors"></script>
   <script defer src="js/modules/library.js?v=20261028-ai-badge"></script>
   <script defer src="js/modules/watchfolder.js?v=20261101-quiet-poll"></script>
@@ -613,13 +625,13 @@
   <script defer src="js/modules/workflow_plugins.js?v=20261030-busy-buttons"></script>
   <link rel="stylesheet" href="css/workflow_plugins.css?v=20261031-one-font">
   <!-- Main App Router Script -->
-  <script defer src="js/sidebar.js?v=20261031-chat-toggle-icon"></script>
+  <script defer src="js/sidebar.js?v=20261217-flow-tab"></script>
   <script defer src="js/notifications.js?v=1.0.1"></script>
   <script defer src="js/stat_count_up.js?v=20261031-count-up3"></script>
   <script defer src="js/core/tab_data.js?v=20261015-training-loading"></script>
-  <script defer src="js/core/view_loader.js?v=20261025-ai-usage"></script>
-  <script defer src="js/core/main_tabs.js?v=20261031-titles"></script>
-  <script defer src="js/app.js?v=20261106-composer-stack"></script>
+  <script defer src="js/core/view_loader.js?v=20261217-flow-tab"></script>
+  <script defer src="js/core/main_tabs.js?v=20261217-flow-tab"></script>
+  <script defer src="js/app.js?v=20261217-flow-tab"></script>
   <script defer src="js/tab_loading.js?v=20261024-first-paint-skeleton"></script>
 </body>
 </html>

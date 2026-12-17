@@ -91,7 +91,7 @@ function requestStores(req) {
   if (!client && pathname === '/integrations/oauth/token') return ['integration_clients.json','logs.json'];
   // Integration API: a chat turn needs the same stores as any chat request.
   if (!client && pathname.startsWith('/api/v1/integrations/')) return chatStores;
-  if (pathname === '/api/integrations' || pathname.startsWith('/api/integrations/')) return [...auth,'integration_clients.json','integration_events.json','logs.json'];
+  if (pathname === '/api/integrations' || pathname.startsWith('/api/integrations/')) return [...auth,'integration_clients.json','integration_events.json','shared_skills.json','embed_chat_configs.json','logs.json'];
   // Hosted MCP executes the same authoring operations as the workflow UI.
   if (pathname.startsWith('/mcp/') || pathname.startsWith('/.well-known/')) return undefined;
   if (!pathname.startsWith('/api/')) return auth;

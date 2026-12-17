@@ -196,9 +196,10 @@ async function chat(req, res, { client, claims }, body, deps) {
   const principal = principalFor(client, claims);
   const offered = principal.integration.actions;
   const context = pageContext(body.context, offered);
-  // Skills of the client (kh_skills) that fit this question: "answer" ones reach the answer prompts
-  // through the principal, "actions" ones the action planner.
-  const selected = skills.select(client.kh_skills, { question, path: context?.path, offered, history });
+  // Skills of the client (its own kh_skills, then the shared skills meant for it) that fit this question:
+  // "answer" ones reach the answer prompts through the principal, "actions" ones the action planner.
+  const clientSkills = skills.merge(client.kh_skills, require('./shared_skills').forClient(client.client_id));
+  const selected = skills.select(clientSkills, { question, path: context?.path, offered, history });
   if (selected.answer.length) principal.integration.skills = { answer: skills.text(selected.answer) };
   governance.setPrincipal(principal);
   req.storageOwner = principal.subject;

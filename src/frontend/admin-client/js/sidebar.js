@@ -19,6 +19,7 @@
     'ai-providers': '<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/>',
     'cost-tracker': '<path d="M10 3a9 9 0 1 0 11 11H10ZM14 3v7h7a9 9 0 0 0-7-7Z"/>',
     'system-logs': '<path d="m4 6 6 6-6 6m9 0h7"/>',
+    'flow-test': '<circle cx="6" cy="5" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="6" cy="19" r="2"/><path d="M8 5h3a3 3 0 0 1 3 3v1.5M16 12h-2M8 19h3a3 3 0 0 0 3-3v-1.5"/>',
     'chat-history': '<path d="M3 10a9 9 0 1 1 2 8M3 4v6h6m3-3v5l3 2"/>',
     'chat-feedback': '<path d="M8 10 12 3a2 2 0 0 1 2 2v4h5a2 2 0 0 1 2 2l-2 8a2 2 0 0 1-2 2H8ZM3 10h5v11H3Z"/>',
     'training-core': '<path d="m2 8 10-5 10 5-10 5ZM6 10v7c4 3 8 3 12 0v-7m4-2v8"/>',
@@ -26,6 +27,7 @@
     'mcp-sources': '<path d="m12 3 9 5v9l-9 5-9-5V8ZM3 8l9 5 9-5m-9 5v9M7 5.8l9 5"/>',
     'system-tools': '<path d="M14 4a5 5 0 0 0-6 6l-5 7a2.8 2.8 0 0 0 4 4l7-7a5 5 0 0 0 6-6l-4 3-3-3Z"/>',
     'api-docs': '<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18"/>',
+    skills: '<path d="m15 4 5 5L9 20H4v-5Z"/><path d="m13 6 5 5M5 3v4M3 5h4M19 15v4M17 17h4"/>',
     sparkles: '<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5ZM20 2v4m-2-2h4"/>',
     database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/>'
   };

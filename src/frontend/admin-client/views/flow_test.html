@@ -1,0 +1,11 @@
+<div id="view-flow-test" class="flow-test-view" data-display="flex" style="display: none;">
+  <style>
+    /* The flow page keeps its own styles and scripts: it runs in a frame that fills the tab under the top bar. */
+    main.main-content.flow-workspace-page { padding: 0 !important; gap: 0 !important; height: 100dvh; max-height: 100dvh; overflow: hidden !important; }
+    .flow-workspace-page > .top-bar { top: 0; margin: 0 !important; flex-shrink: 0; }
+    .flow-workspace-page :is(.dashboard-overview-lower, #main-view-container) { display: flex; flex-direction: column; flex: 1 1 auto; width: 100%; min-height: 0; margin: 0 !important; padding: 0 !important; gap: 0 !important; max-width: none; }
+    #view-flow-test { flex: 1 1 auto; min-height: 0; width: 100%; border-top: 1px solid var(--border-color, #e3e8f0); }
+    #view-flow-test iframe { flex: 1 1 auto; width: 100%; height: 100%; border: 0; display: block; background: var(--bg-app, #f4f6fb); }
+  </style>
+  <iframe id="flow-test-frame" src="/admin/flow-test.html?embedded=1&amp;v=20261217-color2" title="Luồng xử lý chat"></iframe>
+</div>

@@ -5,7 +5,8 @@
 //    GET  /integrations/oauth/jwks.json                           RFC 7517
 //    POST /integrations/oauth/token                               RFC 6749 + RFC 7523
 //  Admin (called after the admin gate):
-//    /api/integrations/status, /api/integrations/clients[...], /api/integrations/signing-key/rotate
+//    /api/integrations/status, /api/integrations/clients[...], /api/integrations/signing-key/rotate,
+//    /api/integrations/skills[...] (skill_routes.js)
 const config = require('./config');
 const clients = require('./clients');
 const jwks = require('./jwks');
@@ -188,6 +189,8 @@ async function handleAdmin(req, res, pathname, currentAccount, readJsonBody) {
         default_limits: limits.effective(null), auth_fail_limit: limits.global('auth_fail_limit'), auth_fail_block_minutes: limits.global('auth_fail_block_minutes') });
       return true;
     }
+    // The skill page: shared skill library, every client's skills, trial (skill_routes.js).
+    if (await require('./skill_routes').handle(req, res, pathname, { readJsonBody, sendJson, audit })) return true;
     if (pathname === '/api/integrations/signing-key/rotate' && req.method === 'POST') {
       const kid = tokens.rotate();
       audit('Xoay khóa ký thẻ truy cập.', { kid });

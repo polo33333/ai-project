@@ -38,8 +38,8 @@ function list(value, field, max, itemMax, test = item => item.trim().length > 0)
   return [...new Set(value.map(item => item.trim()))];
 }
 
-function normalizeSkill(value, index) {
-  const at = `kh_skills[${index}]`;
+function normalizeSkill(value, index, label = `kh_skills[${index}]`) {
+  const at = label;
   if (!isObject(value)) throw fail(`"${at}" phải là object.`);
   const unknown = Object.keys(value).filter(name => !FIELDS.includes(name));
   if (unknown.length) throw fail(`"${at}" không hỗ trợ: ${unknown.join(', ')}.`);
@@ -70,7 +70,7 @@ function normalizeSkill(value, index) {
 function normalizeSkills(value) {
   if (!Array.isArray(value)) throw fail('"kh_skills" phải là mảng.');
   if (value.length > MAX_SKILLS) throw fail(`"kh_skills" tối đa ${MAX_SKILLS} skill.`);
-  const skills = value.map(normalizeSkill);
+  const skills = value.map((item, index) => normalizeSkill(item, index));
   const ids = new Set();
   for (const skill of skills) { if (ids.has(skill.id)) throw fail(`Trùng id skill: ${skill.id}.`); ids.add(skill.id); }
   return skills;
@@ -136,4 +136,12 @@ function text(selected) {
   return (selected || []).map(skill => `- ${skill.name}: ${skill.instructions}`).join('\n');
 }
 
-module.exports = { normalizeSkills, select, forWorkspace, text, fold, MAX_SKILLS, MAX_INSTRUCTIONS };
+// A client's own skills first, then the shared skills meant for it (shared_skills.js); an own skill
+// keeps its id, so a shared skill with the same id is left out for that client.
+function merge(own, shared) {
+  const list = Array.isArray(own) ? own : [];
+  const ids = new Set(list.map(skill => skill.id));
+  return [...list, ...(Array.isArray(shared) ? shared : []).filter(skill => !ids.has(skill.id))];
+}
+
+module.exports = { normalizeSkill, normalizeSkills, select, forWorkspace, merge, text, fold, MAX_SKILLS, MAX_INSTRUCTIONS, MAX_SELECTED };

@@ -66,6 +66,8 @@ const MAIN_TAB_KEYS = new Set([
   'data-governance',
   'memory',
   'api-docs',
+  'skills',
+  'flow-test',
   'ai-usage'
 ]);
 function normalizeMainTabKey(tabKey) {
@@ -127,6 +129,7 @@ window.switchMainTab = async function switchMainTab(tabKey) {
     const isDashboard = cleanKey === 'overview' || cleanKey === 'dashboard';
     const mainContent = document.querySelector('main.main-content');
     mainContent?.classList.toggle('chat-workspace-page', cleanKey === 'page_chat');
+    mainContent?.classList.toggle('flow-workspace-page', cleanKey === 'flow_test');
     mainContent?.classList.toggle('training-workspace', cleanKey === 'training_core');
     mainContent?.classList.toggle('dictionary-workspace', cleanKey === 'dictionary');
     mainContent?.classList.toggle('system-tools-workspace', cleanKey === 'system_tools');
@@ -183,6 +186,8 @@ window.switchMainTab = async function switchMainTab(tabKey) {
       chat_feedback: 'Đánh giá chất lượng AI',
       training_core: 'Training Core',
       api_docs: 'API tích hợp',
+      skills: 'Skill của trợ lý',
+      flow_test: 'Luồng xử lý chat',
       library: 'Thư viện tri thức'
     };
     const pageMeta = {
@@ -210,6 +215,8 @@ window.switchMainTab = async function switchMainTab(tabKey) {
       chat_feedback: { icon: 'fa-thumbs-up', subtitle: 'Theo dõi phản hồi và chất lượng câu trả lời AI' },
       training_core: { icon: 'fa-graduation-cap', subtitle: 'Đánh giá dữ liệu huấn luyện và đề xuất cải tiến mô hình' },
       api_docs: { icon: 'fa-code', subtitle: 'Tài liệu và hướng dẫn tích hợp API hệ thống' },
+      flow_test: { icon: 'fa-diagram-project', subtitle: 'Từ câu hỏi đến câu trả lời: agent đi qua từng bước xử lý, cập nhật theo thời gian thực' },
+      skills: { icon: 'fa-wand-magic-sparkles', subtitle: 'Hướng dẫn cho trợ lý: dùng chung cho trang chat, widget nhúng và client tích hợp' },
       library: { icon: 'fa-book-bookmark', subtitle: 'Quản lý tài liệu và nguồn tri thức dành cho AI' }
     };
     const activeMeta = pageMeta[cleanKey] || pageMeta[tabKey];
@@ -322,6 +329,7 @@ window.switchMainTab = async function switchMainTab(tabKey) {
       training_core: [window.fetchTrainingReport],
       system_tools: [window.fetchSystemTools],
       api_docs: [window.fetchApiKeys, window.fetchEmbedConfigs, window.fetchIntegrationClients],
+      skills: [window.fetchSkillCenter],
       library: [window.fetchLibraryDocuments],
       watchfolder: [window.fetchWatchFolderData],
       workflows: [window.initWorkflowsView],
