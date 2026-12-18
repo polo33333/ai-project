@@ -969,7 +969,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     .kh-embed-root .kh-embed-message.ai:not(.kh-workflow){position:relative;width:fit-content;max-width:calc(100% - 36px);margin:0 0 12px 36px;padding:11px 14px;border:0;border-radius:6px 18px 18px 18px;background:var(--kh-soft);color:var(--kh-ink);font-size:13.5px;line-height:1.6;box-shadow:none}
     .kh-embed-root .kh-embed-message.ai:not(.kh-workflow)::before{content:"";position:absolute;left:-36px;top:0;width:26px;height:26px;border-radius:8px;background:var(--kh-tint) var(--kh-logo) center/17px no-repeat}
     .kh-embed-root .kh-embed-message.ai.kh-embed-has-table{width:calc(100% - 36px)}
-    .kh-embed-root .kh-embed-message.ai.kh-embed-thinking{width:300px}.kh-embed-root .kh-embed-message.ai.kh-embed-thinking.has-answer-preview{width:fit-content}
+    .kh-embed-root .kh-embed-message.ai.kh-embed-thinking{width:300px;max-width:calc(100% - 36px);overflow:visible}.kh-embed-root .kh-embed-message.ai.kh-embed-thinking.has-answer-preview{width:fit-content}
     .kh-embed-root .kh-embed-message.ai.kh-embed-error{border:1px solid}
     .kh-embed-root .kh-embed-message.ai code{background:#fff}.kh-embed-root.dark .kh-embed-message.ai code{background:#111827}
     .kh-embed-root .kh-embed-message.kh-workflow{margin-left:36px}
