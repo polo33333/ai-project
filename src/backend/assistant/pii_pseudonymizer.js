@@ -55,6 +55,7 @@ function createVault() {
       return token;
     },
     value(kind, number) { return byToken.get(`${kind}_${number}`); },
+    get counts() { return { ...counters }; },
     get size() { return byToken.size; }
   };
 }
@@ -140,10 +141,17 @@ function guard(provider, { vault } = {}) {
 }
 
 // One provider call through the guard: call(messages, options) sends what the provider may see.
+// The request's progress hook, when the chat page streams one (assistant/core.js).
+function report(provider, vault) {
+  try { require('../governance/context').current()?.reportPrivacy?.({ remote: remote(provider), enabled: enabled(), masked: vault?.size || 0, counts: vault?.counts || {} }); } catch (_) {}
+}
+
 async function run(provider, messages, options, call) {
   const privacy = guard(provider);
-  if (!privacy) return call(messages, options);
-  const response = await call(privacy.outgoing(messages), privacy.options(options));
+  if (!privacy) { report(provider, null); return call(messages, options); }
+  const outgoing = privacy.outgoing(messages);
+  report(provider, privacy.vault);
+  const response = await call(outgoing, privacy.options(options));
   return privacy.incoming(response);
 }
 

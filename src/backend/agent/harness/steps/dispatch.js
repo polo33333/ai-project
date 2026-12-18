@@ -13,13 +13,15 @@ const localStage = require('../local_stage_prompt');
 // Stages whose answer is short and checked afterwards (numbers against the rows) or carries
 // no business data: they run with the lowest reasoning effort the provider offers.
 const LIGHT_STAGES = new Set(['v2_chat', 'v2_chat_retry', 'v2_narration']);
+// What the progress stream says while a v2 stage calls the model (the agent loop reports its own rounds).
+const STAGE_LABELS = { v2_contract: 'Đang phân tích câu hỏi và lập kế hoạch truy vấn', v2_contract_repair: 'Đang điều chỉnh kế hoạch truy vấn',
+  v2_chat: 'Đang soạn câu trả lời', v2_chat_retry: 'Đang soạn lại câu trả lời', v2_narration: 'Đang diễn giải kết quả',
+  v2_document: 'Đang trả lời từ tài liệu', v2_document_repair: 'Đang sửa câu trả lời từ tài liệu', v2_document_claim_repair: 'Đang sửa trích dẫn tài liệu' };
 
 function createDispatch(s) {
   const { harness, userMessage, provider, enabledToolNames, resourceSnapshot, question, messages, context, onProgress, budget, candidates, plan, requestTime, resultStore, toolContext, toolDefs,
     cachedCatalog, pendingInput, policy, instruction, conversation, trace, toolCalls, providerFallbacks, seen, check } = s;
-  return async (definitions, inputMessages = conversation, stage = 'agent') => {
-    if (['v2_contract', 'v2_contract_repair'].includes(stage)) emitProgress(onProgress, { type: 'model_started', label: stage === 'v2_contract'
-      ? 'Đang phân tích câu hỏi và lập kế hoạch truy vấn' : 'Đang điều chỉnh kế hoạch truy vấn', status: 'running', icon: 'brain' });
+  const call = async (definitions, inputMessages, stage) => {
     let lastError;
     const retried = new Set();
     const queue = [s.activeProvider, ...candidates.filter(item => item.id !== s.activeProvider?.id)];
@@ -160,6 +162,13 @@ function createDispatch(s) {
       }
     }
     throw lastError || new Error('Không có AI Provider khả dụng.');
+  };
+  return async (definitions, inputMessages = conversation, stage = 'agent') => {
+    if (stage === 'agent') return call(definitions, inputMessages, stage);
+    emitProgress(onProgress, { type: 'model_started', label: STAGE_LABELS[stage] || 'Đang gọi mô hình', status: 'running', icon: 'brain' });
+    const response = await call(definitions, inputMessages, stage);
+    emitProgress(onProgress, { type: 'model_completed', label: 'Đã nhận phản hồi từ model', status: 'done', icon: 'robot' });
+    return response;
   };
 }
 

@@ -16,6 +16,8 @@ function sanitizeProgressEvent(event = {}) {
   if (event.templateId) clean.templateId = String(event.templateId).slice(0, 120);
   if (event.rowCount != null) clean.rowCount = Math.max(0, Number(event.rowCount) || 0);
   if (event.durationMs != null) clean.durationMs = Math.max(0, Number(event.durationMs) || 0);
+  // Short names of what a step picked (skills, memory items, kinds of masked values); never business values.
+  if (Array.isArray(event.items)) clean.items = event.items.filter(item => typeof item === 'string' && item).slice(0, 20).map(item => item.slice(0, 160));
   if (event.providerName) clean.providerName = String(event.providerName).slice(0, 100);
   if (clean.type === 'reasoning_delta' && typeof event.delta === 'string') clean.delta = event.delta.slice(0, 8192);
   if (clean.type === 'reasoning_delta' && event.reasoningId) clean.reasoningId = String(event.reasoningId).slice(0, 100);

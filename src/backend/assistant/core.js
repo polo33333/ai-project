@@ -25,6 +25,19 @@ const { resolvePlan } = require('../agent/harness/completion_policy');
 const { buildCalculationReply } = require('../agent/harness/calculation_reply');
 const { withModelTokenUsage } = require('../utils/model_token_usage');
 
+// What the memory step offered this turn, for the progress stream: kinds, table and workflow names, and
+// titles of approved long-term notes. Never row values or entity filters.
+function memoryItems(context) {
+  if (!context) return [];
+  const items = (context.candidates || []).map(({ kind, data = {} }) => kind === 'preference' ? `Ghi nhớ lâu dài: ${data.title || 'không tên'}`
+    : kind === 'workflow' ? `Kết quả quy trình${data.name ? `: ${data.name}` : data.table ? ` (bảng ${data.table})` : ''}`
+      : kind === 'dataset' ? `Bảng kết quả trước${data.table ? `: ${data.table}` : ''}${data.rowCount != null ? ` · ${data.rowCount} dòng` : ''}`
+        : kind === 'entity' ? `Đối tượng đã nhắc${data.table ? ` trong bảng ${data.table}` : ''}`
+          : kind === 'task' ? 'Câu hỏi trước còn chờ bổ sung mốc thời gian' : kind);
+  if (context.turns?.length) items.unshift(`${context.turns.length} lượt hỏi gần đây`);
+  return [...new Set(items)];
+}
+
 function isSimpleArithmeticQuery(value) {
   const query = String(value || '').trim();
   return /\d/.test(query) && /^[\d\s()+\-*/%.]+$/.test(query);
@@ -143,8 +156,6 @@ class IntelligentCore {
     const selectedDb = options.dbSourceId
       ? sqlConnector.getDbSources().find(source => source.id === options.dbSourceId)
       : sqlConnector.getDefaultDbSource();
-    // Chat page: the integration clients' "answer" skills that fit this question, as the widget gets them.
-    require('../agent/harness/host_guidance').setWorkspace({ question: userMessage, history: options.history, dbSourceId: selectedDb?.id || null });
     emitProgress(options.onProgress, { type: 'context_started', label: 'Đang chọn ngữ cảnh và cấu trúc dữ liệu', status: 'running', icon: 'book-open' });
     // The agent discovers schema through tools; only knowledge and web requests are scoped here.
     const contextSelection = documentScopedRequest
@@ -155,6 +166,25 @@ class IntelligentCore {
     contextSelection.dbSourceId = selectedDb?.id || null;
     contextSelection.dbName = selectedDb?.dbName || null;
     emitProgress(options.onProgress, { type: 'context_completed', label: 'Đã chuẩn bị ngữ cảnh hội thoại', status: 'done', icon: 'message' });
+    // Chat page: the integration clients' "answer" skills that fit this question, as the widget gets them.
+    emitProgress(options.onProgress, { type: 'skills_started', label: 'Đang chọn kỹ năng phù hợp', status: 'running', icon: 'wand-magic-sparkles' });
+    const skillText = require('../agent/harness/host_guidance').setWorkspace({ question: userMessage, history: options.history, dbSourceId: selectedDb?.id || null });
+    const skillNames = skillText ? require('../governance/context').current()?.workspaceAnswerSkillNames || [] : [];
+    emitProgress(options.onProgress, { type: 'skills_completed', label: skillNames.length ? `Đã áp dụng ${skillNames.length} kỹ năng` : 'Không có kỹ năng phù hợp', status: 'done', icon: 'wand-magic-sparkles', items: skillNames });
+    // The privacy filter reports each model call it guards (assistant/pii_pseudonymizer.js).
+    const governanceScope = require('../governance/context').current();
+    if (governanceScope && typeof options.onProgress === 'function') {
+      let reported = -1;
+      const KIND_NAMES = { PHONE: 'Số điện thoại', IDNO: 'Số giấy tờ (CCCD/CMND)', COORD: 'Toạ độ' };
+      governanceScope.reportPrivacy = ({ remote, enabled, masked, counts = {} }) => {
+        const key = !remote ? -2 : !enabled ? -3 : masked;
+        if (key === reported) return;
+        reported = key;
+        emitProgress(options.onProgress, { type: 'filter_completed', status: remote && !enabled ? 'warning' : 'done', icon: 'filter',
+          items: Object.entries(counts).filter(([, count]) => count > 0).map(([kind, count]) => `${KIND_NAMES[kind] || kind}: ${count}`),
+          label: !remote ? 'Mô hình nội bộ: dữ liệu không rời máy chủ' : !enabled ? 'Bộ lọc che dữ liệu nhạy cảm đang tắt' : masked ? `Đã che ${masked} giá trị nhạy cảm trước khi gửi mô hình` : 'Không có giá trị nhạy cảm cần che' });
+      };
+    }
     let documentContext = '';
     let webContext = '';
     let webTemporalGrounding = null;
@@ -276,6 +306,7 @@ ${strictSelectedKnowledge
     const effectiveUseTools = contextSelection.mode !== 'knowledge' && useTools && (contextSelection.useTools || enabledToolNames?.length > 0);
     const requestPlan = resolvePlan(userMessage, { ...trainingService.plan({ question: userMessage, selectedTables: contextSelection.selectedTables || [] }), dbSourceId: selectedDb?.id || null },
       { mode: contextSelection.mode, webSearch });
+    emitProgress(options.onProgress, { type: 'memory_started', label: 'Đang nạp trí nhớ hội thoại', status: 'running', icon: 'memory' });
     const memoryDecision = memoryService.route({
       sessionId: options.session?.id,
       accountId: options.session?.accountId || null,
@@ -339,6 +370,9 @@ ${strictSelectedKnowledge
       memoryHistory = budgeted.messages;
       memoryDecision.contextBudget = budgeted.estimate;
     }
+    emitProgress(options.onProgress, { type: 'memory_completed', status: 'done', icon: 'memory', items: memoryItems(resolutionContext),
+      label: strictSelectedKnowledge ? 'Bỏ qua trí nhớ: chỉ dùng tài liệu đã chọn'
+        : `${memoryDecision.mode === 'none' ? 'Câu hỏi mới' : memoryDecision.mode === 'recent' ? 'Nối tiếp lượt trước' : 'Tham chiếu kết quả cũ'} · ${resolutionContext?.candidates?.length || 0} mục trí nhớ` });
     const memorySystemContext = memoryHistory.filter(item => item?.role === 'system').map(item => item.content).filter(Boolean).join('\n');
     const temporalWebInstruction = webTemporalGrounding?.required
       ? `\nMốc thời gian bắt buộc: hiện tại là ngày ${String(webTemporalGrounding.day).padStart(2, '0')}/${String(webTemporalGrounding.month).padStart(2, '0')}/${webTemporalGrounding.year}, múi giờ ${webTemporalGrounding.timezone}. Các từ “hôm nay”, “tháng này”, “năm nay” phải bám mốc này. Không gọi năm khác là năm nay; bỏ qua nguồn xung đột năm khi đã có nguồn đúng ${webTemporalGrounding.year}.`

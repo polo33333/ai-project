@@ -8,13 +8,16 @@
     { id: 'send', title: 'Gửi câu hỏi', desc: 'Trình duyệt gửi câu hỏi kèm lịch sử hội thoại', icon: 'fa-paper-plane', zone: 'Trình duyệt' },
     { id: 'gate', title: 'Cổng vào', desc: 'Kiểm tra đăng nhập, quyền chat, giới hạn tần suất; mở luồng trả kết quả', icon: 'fa-shield-halved', zone: 'Máy chủ' },
     { id: 'analyze', title: 'Phân tích yêu cầu', desc: 'Quét chèn lệnh, hạn mức AI, ngân sách token, chọn mô hình', icon: 'fa-magnifying-glass-chart' },
-    { id: 'context', title: 'Chọn ngữ cảnh và lược đồ', desc: 'Trí nhớ hội thoại, tìm bảng và cột liên quan', icon: 'fa-sitemap' },
+    { id: 'context', title: 'Chọn ngữ cảnh và lược đồ', desc: 'Chọn nguồn dữ liệu, tìm bảng và cột liên quan', icon: 'fa-sitemap' },
+    { id: 'skills', title: 'Kỹ năng', desc: 'Chọn kỹ năng trả lời do quản trị viên viết, hợp với câu hỏi', icon: 'fa-wand-magic-sparkles' },
     { branch: true, label: 'Nhánh theo loại câu hỏi (chỉ chạy nhánh cần thiết)', items: [
       { id: 'knowledge', title: 'Kho tri thức', desc: 'Tìm đoạn tài liệu liên quan', icon: 'fa-book-open' },
       { id: 'web', title: 'Tìm web', desc: 'Tìm và đọc trang web', icon: 'fa-globe' },
       { id: 'workflow', title: 'Quy trình', desc: 'Khớp và chạy quy trình nghiệp vụ', icon: 'fa-diagram-project' }
     ] },
+    { id: 'memory', title: 'Trí nhớ', desc: 'Lượt hỏi trước, kết quả cũ có thể tham chiếu, ghi nhớ lâu dài đã duyệt', icon: 'fa-memory' },
     { loop: true, items: [
+      { id: 'filter', title: 'Bộ lọc', desc: 'Bộ lọc dữ liệu nhạy cảm: che số điện thoại, số giấy tờ, toạ độ trước khi gửi mô hình bên ngoài, trả lại giá trị thật trong câu trả lời', icon: 'fa-filter' },
       { id: 'model', title: 'Mô hình AI', desc: 'Suy luận, lập truy vấn, quyết định gọi công cụ', icon: 'fa-brain' },
       { id: 'tools', title: 'Công cụ', desc: 'SQL chỉ đọc, biểu đồ, xuất file, tính toán', icon: 'fa-screwdriver-wrench' }
     ] },
@@ -46,6 +49,9 @@
     if (type === 'request_started') return 'analyze';
     if (type.startsWith('context_')) return 'context';
     if (type.startsWith('knowledge_')) return 'knowledge';
+    if (type.startsWith('skills_')) return 'skills';
+    if (type.startsWith('memory_')) return 'memory';
+    if (type.startsWith('filter_')) return 'filter';
     if (type.startsWith('web_search_')) return 'web';
     if (type.startsWith('workflow_')) return 'workflow';
     if (type.startsWith('model_') || type === 'reasoning_delta' || type === 'policy_repair') return 'model';
@@ -91,6 +97,7 @@
         continue;
       }
       node.events.push(event);
+      if (Array.isArray(data.items)) node.items = data.items;
       switch (id) {
         case 'send': node.status = 'done'; node.label = 'Đã gửi yêu cầu tới máy chủ'; break;
         case 'gate':
@@ -156,28 +163,34 @@
   // "wide" (left to right, the whole flow fitted in the pane) when the pane is wider than high.
   // Labels: r / l beside the platform, b below it, t above the agent and its speech bubble.
   const LAYOUTS = {
-    tall: { W: 640, H: 1060, loop: [350, 662],
+    tall: { W: 640, H: 1400, loop: [350, 1002],
       nodes: {
         send: { x: 140, y: 110, l: 'r' }, gate: { x: 330, y: 200, l: 'r' }, analyze: { x: 520, y: 290, l: 'l' }, context: { x: 330, y: 390, l: 'r' },
-        knowledge: { x: 130, y: 510, l: 'b', sm: true }, web: { x: 330, y: 510, l: 'b', sm: true }, workflow: { x: 530, y: 510, l: 'b', sm: true },
-        model: { x: 250, y: 660, l: 'l' }, tools: { x: 450, y: 660, l: 'r' },
-        answer: { x: 300, y: 810, l: 'l' }, complete: { x: 500, y: 900, l: 'l' }, final: { x: 250, y: 995, l: 'r' } },
+        skills: { x: 150, y: 490, l: 'r' },
+        knowledge: { x: 130, y: 620, l: 'b', sm: true }, web: { x: 330, y: 620, l: 'b', sm: true }, workflow: { x: 530, y: 620, l: 'b', sm: true },
+        memory: { x: 330, y: 760, l: 'r' }, filter: { x: 150, y: 870, l: 'r', sm: true },
+        model: { x: 250, y: 1000, l: 'l' }, tools: { x: 450, y: 1000, l: 'r' },
+        answer: { x: 300, y: 1150, l: 'l' }, complete: { x: 500, y: 1240, l: 'l' }, final: { x: 250, y: 1350, l: 'r' } },
       // [from, to, curve control point, kind]. "bypass" is the path when no branch runs.
-      edges: [['send', 'gate'], ['gate', 'analyze'], ['analyze', 'context'],
-        ['context', 'knowledge'], ['context', 'web'], ['context', 'workflow'],
-        ['knowledge', 'model'], ['web', 'model'], ['workflow', 'model'], ['context', 'model', [150, 540], 'bypass'],
-        ['model', 'tools', [350, 595]], ['tools', 'model', [350, 730]],
+      edges: [['send', 'gate'], ['gate', 'analyze'], ['analyze', 'context'], ['context', 'skills'],
+        ['skills', 'knowledge'], ['skills', 'web'], ['skills', 'workflow'],
+        ['knowledge', 'memory'], ['web', 'memory'], ['workflow', 'memory'], ['skills', 'memory', [590, 520], 'bypass'],
+        ['memory', 'filter'], ['filter', 'model'],
+        ['model', 'tools', [350, 935]], ['tools', 'model', [350, 1070]],
         ['model', 'answer'], ['answer', 'complete'], ['complete', 'final']] },
-    wide: { W: 1600, H: 560, loop: [1100, 355],
+    wide: { W: 1820, H: 560, loop: [1290, 355],
       nodes: {
-        send: { x: 110, y: 400, l: 'b' }, gate: { x: 250, y: 270, l: 't' }, analyze: { x: 390, y: 400, l: 'b' }, context: { x: 530, y: 270, l: 't' },
-        knowledge: { x: 680, y: 110, l: 'b', sm: true }, web: { x: 810, y: 205, l: 'b', sm: true }, workflow: { x: 940, y: 110, l: 'b', sm: true },
-        model: { x: 1100, y: 270, l: 't' }, tools: { x: 1100, y: 440, l: 'l' },
-        answer: { x: 1265, y: 400, l: 'b' }, complete: { x: 1390, y: 270, l: 't' }, final: { x: 1500, y: 400, l: 'b' } },
-      edges: [['send', 'gate'], ['gate', 'analyze'], ['analyze', 'context'],
-        ['context', 'knowledge'], ['context', 'web'], ['context', 'workflow'],
-        ['knowledge', 'model'], ['web', 'model'], ['workflow', 'model'], ['context', 'model', [820, 330], 'bypass'],
-        ['model', 'tools', [1150, 355]], ['tools', 'model', [1050, 355]],
+        send: { x: 110, y: 400, l: 'b' }, gate: { x: 240, y: 270, l: 'b' }, analyze: { x: 370, y: 400, l: 'b' }, context: { x: 500, y: 270, l: 't' },
+        skills: { x: 630, y: 400, l: 'b' },
+        knowledge: { x: 730, y: 110, l: 'b', sm: true }, web: { x: 850, y: 205, l: 'b', sm: true }, workflow: { x: 970, y: 110, l: 'b', sm: true },
+        memory: { x: 1060, y: 400, l: 'b' }, filter: { x: 1150, y: 250, l: 'b', sm: true },
+        model: { x: 1290, y: 270, l: 't' }, tools: { x: 1290, y: 440, l: 'b' },
+        answer: { x: 1470, y: 400, l: 'b' }, complete: { x: 1600, y: 270, l: 't' }, final: { x: 1720, y: 400, l: 'b' } },
+      edges: [['send', 'gate'], ['gate', 'analyze'], ['analyze', 'context'], ['context', 'skills'],
+        ['skills', 'knowledge'], ['skills', 'web'], ['skills', 'workflow'],
+        ['knowledge', 'memory'], ['web', 'memory'], ['workflow', 'memory'], ['skills', 'memory', [850, 470], 'bypass'],
+        ['memory', 'filter'], ['filter', 'model'],
+        ['model', 'tools', [1340, 355]], ['tools', 'model', [1240, 355]],
         ['model', 'answer'], ['answer', 'complete'], ['complete', 'final']] }
   };
   let ORIENT = 'tall', W, H, LAYOUT, EDGES, LOOP;
@@ -185,10 +198,11 @@
   useLayout('tall');
   const GLYPH = { 'fa-paper-plane': '', 'fa-shield-halved': '', 'fa-magnifying-glass-chart': '', 'fa-sitemap': '',
     'fa-book-open': '', 'fa-globe': '', 'fa-diagram-project': '', 'fa-brain': '', 'fa-screwdriver-wrench': '',
-    'fa-pen-nib': '', 'fa-circle-check': '', 'fa-flag-checkered': '' };
+    'fa-pen-nib': '', 'fa-circle-check': '', 'fa-flag-checkered': '',
+    'fa-wand-magic-sparkles': '', 'fa-memory': '', 'fa-filter': '' };
   // Each step's own hue: an idle platform and its label are tinted with it, so the scene reads at a glance.
   const HUE = { send: 250, gate: 200, analyze: 285, context: 170, knowledge: 28, web: 210, workflow: 320,
-    model: 262, tools: 42, answer: 150, complete: 190, final: 345 };
+    model: 262, tools: 42, answer: 150, complete: 190, final: 345, skills: 300, memory: 230, filter: 12 };
   const REDUCED = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const pct = (value, total) => `${(value / total * 100).toFixed(3)}%`;
   const sizeOf = id => LAYOUT[id].sm ? { w: 40, h: 20, d: 10 } : { w: 52, h: 26, d: 14 };
@@ -212,7 +226,7 @@
     const edgeSvg = EDGES.map(([a, b, ctrl, kind]) => {
       const A = LAYOUT[a], B = LAYOUT[b], id = `e-${a}-${b}`;
       const d = ctrl ? `M${A.x} ${A.y} Q${ctrl[0]} ${ctrl[1]} ${B.x} ${B.y}` : `M${A.x} ${A.y} L${B.x} ${B.y}`;
-      const particles = [0, 1].map(k => `<circle class="particle" r="2.4"><animateMotion dur="1.3s" begin="${k * 0.65}s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion></circle>`).join('');
+      const particles = [0, 1].map(k => `<circle class="particle" r="1.7"><animateMotion dur="1.3s" begin="${k * 0.65}s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion></circle>`).join('');
       return `<g class="edge ${kind || ''}" data-edge="${a}>${b}"><path class="pipe-base" d="${d}"/><path class="pipe" id="${id}" d="${d}"/><path class="pipe-hi" d="${d}"/><path class="flow" d="${d}"/>${particles}</g>`;
     }).join('');
     const defs = `<defs>
@@ -247,7 +261,7 @@
       const span = ORIENT === 'wide' ? `;max-width:${pct(L.sm ? 150 : 200, W)}` : '';
       const place = L.l === 'r' ? `left:${pct(L.x + w + 12, W)};top:${pct(L.y + d / 2, H)};max-width:${pct(room, W)}`
         : L.l === 'l' ? `right:${pct(W - (L.x - w - 12), W)};top:${pct(L.y + d / 2, H)};max-width:${pct(room, W)}`
-          : L.l === 't' ? `left:${pct(L.x, W)};top:${pct(L.y - 135, H)}${span}`
+          : L.l === 't' ? `left:${pct(L.x, W)};top:${pct(L.y - h - 6, H)}${span}`
             : `left:${pct(L.x, W)};top:${pct(L.y + h + d + 8, H)}${span}`;
       return `<div class="lbl ${L.l}" data-node="${def.id}" style="${place};--h:${HUE[def.id] ?? 220}" role="button" tabindex="0"></div>`;
     }).join('');
@@ -347,6 +361,8 @@
     if (!comp || !root) return;
     const scanning = !agent.moving && comp.nodes[agent.node]?.status === 'running';
     root.setAttribute('class', `agent mood-${scene.mood || 'idle'}${agent.moving ? ' moving' : ''}${scanning ? ' scanning' : ''}`);
+    // A label just above a platform would hide the agent standing there: it fades while the agent is on it.
+    Object.entries(scene.labels).forEach(([id, label]) => label.classList.toggle('under', LAYOUT[id].l === 't' && id === agent.node && !agent.moving));
   }
 
   function followCamera(instant) {
@@ -396,7 +412,7 @@
     });
     const branchLit = ['knowledge', 'web', 'workflow'].some(id => isLit(nodes[id]));
     scene.edges.forEach(edge => {
-      const on = edge.kind === 'bypass' ? isLit(nodes.context) && isLit(nodes.model) && !branchLit : isLit(nodes[edge.a]) && isLit(nodes[edge.b]);
+      const on = edge.kind === 'bypass' ? isLit(nodes.skills) && isLit(nodes.memory) && !branchLit : isLit(nodes[edge.a]) && isLit(nodes[edge.b]);
       const flowing = on && nodes[edge.b].status === 'running';
       edge.g.setAttribute('class', `edge ${edge.kind || ''}${on ? ' lit' : ''}${flowing ? ' flowing' : ''}`);
     });
@@ -494,11 +510,14 @@
       : '';
   }
 
+  const PICKED_TITLE = { skills: 'Kỹ năng đã áp dụng', memory: 'Trí nhớ đưa vào lượt này', filter: 'Giá trị đã che (chỉ đếm, không hiện giá trị thật)' };
   function detailsHtml(def, node) {
     let html = `<div class="dh"><i class="fa-solid ${def.icon}"></i><b>${esc(def.title)}</b><span class="pill s-${node.status}">${STATUS_TEXT[node.status]}</span><span class="dur">${esc(durationOf(node))}</span></div>
       <div class="node-desc">${esc(def.desc)}${node.label ? ` · <span style="color:var(--text)">${esc(node.label)}</span>` : ''}</div>`;
     if (node.events.length) html += node.events.map(event => `<div class="ev"><span class="t">+${ms(event.t)}</span><code>${esc(event.type)}</code><span>${esc(event.data?.label || event.data?.message || '')}</span></div>`).join('');
     else html += '<div class="node-desc">Không có sự kiện cho bước này.</div>';
+    if (node.items) html += `<div class="node-desc picked-h">${esc(PICKED_TITLE[def.id] || 'Đã chọn')}</div>`
+      + (node.items.length ? `<ul class="picked">${node.items.map(item => `<li>${esc(item)}</li>`).join('')}</ul>` : '<div class="node-desc">Không có mục nào.</div>');
     if (def.id === 'tools' && node.calls.length) html += `<dl class="kv">${node.calls.map(call => `<dt>${esc(call.name)}</dt><dd>${esc(STATUS_TEXT[call.status] || call.status)}${call.t1 != null ? ' · ' + ms(call.t1 - call.t0) : ''}${call.label ? ' · ' + esc(call.label) : ''}</dd>`).join('')}</dl>`;
     if (def.id === 'model' && node.reasoning && $('opt-reasoning').checked) html += `<div class="node-desc" style="margin:8px 0 4px">Suy luận của mô hình (phần cuối):</div><div class="reasoning">${esc(node.reasoning)}</div>`;
     const extra = Object.entries(node.extra || {}).filter(([, value]) => value != null && value !== '');
@@ -719,8 +738,13 @@
     [40, 'client', 'http', { ok: true, status: 200, label: 'HTTP 200' }],
     [60, 'progress', 'request_started', { label: 'Đang phân tích yêu cầu', status: 'running', providerName: 'Mô hình mẫu' }],
     [180, 'progress', 'context_started', { label: 'Đang chọn ngữ cảnh và cấu trúc dữ liệu', status: 'running' }],
-    [620, 'progress', 'context_completed', { label: 'Đã chuẩn bị ngữ cảnh hội thoại', status: 'done' }],
+    [420, 'progress', 'context_completed', { label: 'Đã chuẩn bị ngữ cảnh hội thoại', status: 'done' }],
+    [440, 'progress', 'skills_started', { label: 'Đang chọn kỹ năng phù hợp', status: 'running' }],
+    [520, 'progress', 'skills_completed', { label: 'Đã áp dụng 1 kỹ năng', status: 'done', items: ['Cách gọi trạng thái hợp đồng'] }],
+    [540, 'progress', 'memory_started', { label: 'Đang nạp trí nhớ hội thoại', status: 'running' }],
+    [640, 'progress', 'memory_completed', { label: 'Câu hỏi mới · 2 mục trí nhớ', status: 'done', items: ['2 lượt hỏi gần đây', 'Ghi nhớ lâu dài: Năm tài chính tính từ 01/01', 'Bảng kết quả trước: HopDong · 12 dòng'] }],
     [700, 'progress', 'model_started', { label: 'Đang lập hợp đồng truy vấn', status: 'running', iteration: 1 }],
+    [720, 'progress', 'filter_completed', { label: 'Không có giá trị nhạy cảm cần che', status: 'done', items: [] }],
     ...Array.from({ length: 8 }, (_, i) => [800 + i * 110, 'progress', 'reasoning_delta', { label: 'Reasoning', delta: ['Câu hỏi cần đếm hợp đồng ', 'theo trạng thái, ', 'lọc theo năm hiện tại. ', 'Bảng phù hợp: HopDong. ', 'Cột ngày: NgayKy. ', 'Nhóm theo TrangThai. ', 'Cần chạy một truy vấn ', 'rồi trả bảng tổng hợp.'][i], iteration: 1 }]),
     [1750, 'progress', 'model_completed', { label: 'Đã nhận phản hồi từ model', status: 'done', iteration: 1 }],
     [1800, 'progress', 'tool_started', { label: 'Đang truy vấn dữ liệu', status: 'running', toolName: 'execute_sql_query' }],

@@ -26,13 +26,16 @@ function setWorkspace({ question, history, dbSourceId } = {}) {
   const scope = require('../../governance/context').current();
   if (!scope) return '';
   scope.workspaceAnswerSkills = '';
+  scope.workspaceAnswerSkillNames = [];
   const channel = scope.principal?.channel;
   if (channel !== 'chat' && channel !== 'embed') return '';
   const skills = require('../../integrations/skills');
   const shared = require('../../integrations/shared_skills');
   if (channel === 'embed') {
     const embedId = scope.principal.embedId;
-    scope.workspaceAnswerSkills = embedId ? skills.text(skills.select(shared.forEmbed(embedId), { question, history }).answer) : '';
+    const chosen = embedId ? skills.select(shared.forEmbed(embedId), { question, history }).answer : [];
+    scope.workspaceAnswerSkillNames = chosen.map(skill => skill.name);
+    scope.workspaceAnswerSkills = skills.text(chosen);
     return scope.workspaceAnswerSkills;
   }
   const sources = [{ kh_skills: shared.forChat() }];
@@ -42,7 +45,9 @@ function setWorkspace({ question, history, dbSourceId } = {}) {
     const clients = require('../../integrations/clients');
     sources.push(...clients.list().filter(client => clients.usable(client)));
   }
-  scope.workspaceAnswerSkills = skills.text(skills.forWorkspace(sources, { question, history }));
+  const chosen = skills.forWorkspace(sources, { question, history });
+  scope.workspaceAnswerSkillNames = chosen.map(skill => skill.name);
+  scope.workspaceAnswerSkills = skills.text(chosen);
   return scope.workspaceAnswerSkills;
 }
 
