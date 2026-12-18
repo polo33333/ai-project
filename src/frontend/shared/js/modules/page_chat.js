@@ -1107,9 +1107,63 @@ function parseMarkdown(text) {
 
 // Render Chart.js
 let _chartInstances = {};
+const _chartSpecs = {};
+
+// Magnifier on a chat chart: the same chart drawn again, large, in a card over a dimmed page.
+// Esc, the close button or a click on the backdrop closes it.
+function openChartZoom(chartId, opener) {
+  const chartSpec = _chartSpecs[chartId];
+  if (!chartSpec) return;
+  closeChartZoom();
+  const zoomId = `${chartId}-zoom`;
+  const overlay = document.createElement('div');
+  overlay.className = 'chat-chart-zoom';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', chartSpec.title || 'Biểu đồ dữ liệu');
+  overlay.innerHTML = `<div class="chat-chart-zoom-card">
+      <div class="chat-chart-title"><i class="fa-solid fa-chart-bar" style="color:#6366f1;"></i><span></span>
+        <button type="button" class="chat-chart-zoom-btn" data-chart-zoom-close aria-label="Đóng" title="Đóng (Esc)"><i class="fa-solid fa-xmark"></i></button></div>
+      <div class="chat-chart-zoom-stage"><canvas id="${zoomId}" class="chat-chart-canvas"></canvas></div>
+    </div>`;
+  overlay.querySelector('.chat-chart-title span').textContent = chartSpec.title || 'Biểu đồ dữ liệu';
+  overlay.addEventListener('click', event => {
+    if (event.target === overlay || event.target.closest('[data-chart-zoom-close]')) closeChartZoom();
+  });
+  overlay._opener = opener || null;
+  overlay._zoomId = zoomId;
+  document.body.appendChild(overlay);
+  document.addEventListener('keydown', chartZoomKey, true);
+  overlay.querySelector('[data-chart-zoom-close]').focus();
+  renderChartSpec(zoomId, chartSpec);
+}
+
+function closeChartZoom() {
+  const overlay = document.querySelector('.chat-chart-zoom');
+  if (!overlay) return;
+  _chartInstances[overlay._zoomId]?.destroy();
+  delete _chartInstances[overlay._zoomId];
+  delete _chartSpecs[overlay._zoomId];
+  document.removeEventListener('keydown', chartZoomKey, true);
+  overlay.remove();
+  overlay._opener?.focus();
+}
+
+function chartZoomKey(event) {
+  if (event.key !== 'Escape') return;
+  event.preventDefault();
+  event.stopPropagation();
+  closeChartZoom();
+}
+
+document.addEventListener('click', event => {
+  const button = event.target.closest('[data-chart-zoom]');
+  if (button) { event.preventDefault(); openChartZoom(button.dataset.chartZoom, button); }
+});
 
 function renderChartSpec(canvasId, chartSpec) {
   if (!chartSpec || typeof chartSpec !== 'object') return;
+  _chartSpecs[canvasId] = chartSpec;
   try {
     if (_chartInstances[canvasId]) {
       _chartInstances[canvasId].destroy();
@@ -2046,6 +2100,7 @@ async function sendPageChatMessage(retryQuestion, retryContext = null) {
           <div class="chat-chart-title">
             <i class="fa-solid fa-chart-bar" style="color:#6366f1;"></i>
             ${chartSpec.title || 'Biểu đồ dữ liệu'}
+            <button type="button" class="chat-chart-zoom-btn" data-chart-zoom="${chartId}" aria-label="Phóng to biểu đồ" title="Phóng to biểu đồ"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
           </div>
           <div class="chat-chart-stage"><canvas id="${chartId}" class="chat-chart-canvas"></canvas></div>
         </div>

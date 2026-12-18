@@ -5591,6 +5591,53 @@ body.dictionary-modal-open {
   font-weight: 700;
 }
 
+/* Magnifier on a chat chart and its large view */
+.chat-chart-zoom-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid #dbe4f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #475569;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.chat-chart-zoom-btn:hover,
+.chat-chart-zoom-btn:focus-visible { border-color: #6366f1; color: #6366f1; outline: none; }
+.chat-chart-zoom {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(120% 90% at 30% 20%, rgba(90, 88, 110, .55), rgba(14, 15, 22, .82));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  animation: chat-chart-zoom-in .18s ease-out;
+}
+.chat-chart-zoom-card {
+  width: min(1100px, 94vw);
+  height: min(680px, 88vh);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: 20px 24px 22px;
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .45);
+}
+.chat-chart-zoom-card .chat-chart-title { font-size: 15px; margin-bottom: 14px; }
+.chat-chart-zoom-stage { position: relative; flex: 1; min-height: 0; }
+:root[data-theme="dark"] .chat-chart-zoom-card { background: var(--dark-raised, #172337); }
+:root[data-theme="dark"] .chat-chart-zoom-btn { border-color: #40506b; background: #1e2b40; color: #cbd5e1; }
+@keyframes chat-chart-zoom-in { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+
 /* Custom Styled Pill & Model Selector for Chat Header */
 .btn-new-chat-pill {
   display: inline-flex;
