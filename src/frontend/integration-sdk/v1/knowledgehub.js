@@ -34,7 +34,7 @@
   if (window.KnowledgeHub && window.KnowledgeHub.version) return;
   const script = document.currentScript;
   const apiBase = new URL(script ? script.src : location.href).origin;
-  const WIDGET_VERSION = '20261219-thinking-avatar';
+  const WIDGET_VERSION = '20261219-chart-tips';
   const listeners = { ready: [], error: [] };
   let loaded = false;
 
