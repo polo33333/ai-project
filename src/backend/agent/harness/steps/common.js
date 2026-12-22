@@ -12,7 +12,7 @@ const { getRequestPolicy, validateCallAgainstPolicy } = require('../local_execut
 const { compactToolResult } = require('../local_result_compactor');
 const { buildSqlRowsFallbackReply, ensureDownloadLink } = require('../grounded_reply');
 const { resolvePlan, blockingSqlViolation, qualifiedSql, evaluateCompletion, stableFingerprint, validateOutputData } = require('../completion_policy');
-const { estimateTokens } = require('../context_budget');
+const { estimateTokens } = require('../../../llm/tokens');
 const { emitProgress, toolLabel } = require('../progress_events');
 const { createRequestContract, assessRequestContract, createMetricContract, decodeIntent } = require('../request_contract');
 const { buildEnrichedListSql, contextualLookupQuestion, isSimpleEntityListRequest } = require('../../../services/sql_enrichment_builder');
@@ -40,12 +40,6 @@ function createProviderBudget() {
     maxSqlAttempts: positive(process.env.AI_PROVIDER_MAX_SQL_CALLS, 3),
     maxToolCalls: positive(process.env.AI_PROVIDER_MAX_TOOL_CALLS, 20)
   });
-}
-
-function recoverable(error) {
-  const status = Number(error.status || error.statusCode || String(error.message).match(/HTTP\s+(\d{3})/i)?.[1]);
-  if (status) return status === 429 || status >= 500;
-  return error.name === 'AbortError' || /timeout|timed out|econnrefused|fetch failed|rate limit|overloaded/i.test(error.message);
 }
 
 // Bound awaiting providers/tools even if a custom implementation ignores AbortSignal.
@@ -85,5 +79,5 @@ module.exports = { providers, security, trainingService, isLocalProvider, Reques
   validateToolCall, getRequestPolicy, validateCallAgainstPolicy, compactToolResult, buildSqlRowsFallbackReply, ensureDownloadLink,
   resolvePlan, blockingSqlViolation, qualifiedSql, evaluateCompletion, stableFingerprint, validateOutputData, estimateTokens,
   emitProgress, toolLabel, createRequestContract, assessRequestContract, createMetricContract, decodeIntent, buildEnrichedListSql,
-  contextualLookupQuestion, isSimpleEntityListRequest, positive, aborted, withToolProgress, createProviderBudget, recoverable,
+  contextualLookupQuestion, isSimpleEntityListRequest, positive, aborted, withToolProgress, createProviderBudget,
   boundedCall, wireMessages };

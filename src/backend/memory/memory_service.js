@@ -226,7 +226,7 @@ class MemoryService {
       // Invalidate conversational data, never cancel the independent durable run.
       if (!valid) {
         if (!create) return null;
-        session = this.migrateSession({ accountId: accountId || null }, id);
+        session = this.migrateSession({ accountId: accountId || null, closedForAccess: true }, id);
         this.store.sessions[storageKey] = session;
       }
     }
@@ -277,7 +277,7 @@ class MemoryService {
 
   getResolutionContext(decision = {}, currentPlan = {}) {
     const session = this.getSession(decision.sessionId, false, decision.accountId);
-    if (!policy.isEnabled() || !session) return { candidates: [], recent: [] };
+    if (!policy.isEnabled() || !session) return { candidates: [], recent: this.sentMessages(decision, session) };
     const candidates = [];
     const pending = policy.pendingTurnEnabled() && this.isPendingTurnValid(session.pendingTurn) ? session.pendingTurn : null;
     if (pending?.failures?.includes('TEMPORAL_HORIZON_REQUIRED') && pending.dbSourceId
@@ -317,13 +317,32 @@ class MemoryService {
       datasets: dataset.datasets, identityColumns: dataset.identityColumns, displayNames: dataset.displayNames,
       queryScope: dataset.queryScope,
       rowCount: dataset.rowCount, columns: dataset.columns || dataset.requiredColumns || [], updatedAt: dataset.updatedAt } });
-    const recent = sanitizeMessages(session.messages.slice(-4), 1000);
+    const recent = session.messages.length || session.turns?.length ? sanitizeMessages(session.messages.slice(-4), 1000) : this.sentMessages(decision, session);
     if (pending) recent.push({ role: 'user', content: pending.question }, { role: 'assistant', content: 'Yêu cầu này chưa hoàn tất; chưa có tham chiếu đối tượng được xác minh cho lượt này.' });
     const turns = (session.turns || []).filter(turn => !currentPlan.dbSourceId || !turn.dbSourceId || turn.dbSourceId === currentPlan.dbSourceId).slice(-4);
     return { candidates, recent, referenceCutoff, turns,
       previousRequest: session.conversationState ? { operation: session.conversationState.operation,
         cardinality: session.conversationState.cardinality, requestedAttributes: session.conversationState.requestedAttributes,
         businessState: fresh(session.businessState) ? session.businessState : undefined } : null };
+  }
+
+  // The last messages the client sent along, for a conversation the server keeps nothing of: an API call without
+  // a session, or a session that was pruned. Never for one that was closed because the access to its data changed.
+  sentMessages(decision = {}, session = null) {
+    if (session?.closedForAccess || (!session && this.getSession(decision.sessionId, false, decision.accountId, true))) return [];
+    return sanitizeMessages((Array.isArray(decision.fallbackHistory) ? decision.fallbackHistory : [])
+      .filter(item => ['user', 'assistant'].includes(item?.role)).slice(-4), 1000);
+  }
+
+  // The one way a channel stores an answered question (result: what core.chat returned). An answer that is not
+  // complete, a question back to the user included, is kept as the open request; a redone answer replaces the old one.
+  remember({ sessionId, accountId = null, embedId = null, question, result }) {
+    const exchange = { sessionId, accountId, embedId, question, currentPlan: result.trace?.training?.plan,
+      completionStatus: result.trace?.completionStatus || 'PARTIAL', responseEvaluation: result.trace?.training?.responseEvaluation };
+    const persisted = this.persistSuccessfulExchange({ ...exchange, reply: result.replyText, toolCalls: result.toolCalls || [] }).persisted;
+    const pending = persisted ? false : this.recordPendingTurn(exchange).recorded;
+    if (persisted || pending) this.commitRetry?.();
+    return { memoryPersisted: persisted, pendingTurnRecorded: pending };
   }
 
   captureEntities(session) {
@@ -547,19 +566,24 @@ class MemoryService {
     const session = this.getSession(sessionId, true, accountId);
     if (!session) return { recorded: false, reason: 'invalid_session' };
     const now = new Date().toISOString();
-    const source = [...toolCalls].reverse().find(call => ['execute_sql_query', 'query_sql_metric'].includes(call.toolName)
+    // An answer with further sections ("… và chia theo phường") ran several queries: the first section's result is the
+    // turn's. Kept as the last one, "Viettel cao nhất" was remembered as the table beside it (live 22/12).
+    const queries = [...toolCalls].reverse().filter(call => ['execute_sql_query', 'query_sql_metric'].includes(call.toolName)
       && call.success && Array.isArray(call.result?.rows));
+    const source = queries.find(call => call.answersTurn) || queries[0];
     const rows = turnResult?.rows || source?.result.rows || [];
     const columns = rows.length ? Object.keys(rows[0]).slice(0, 8) : [];
     const cell = value => value instanceof Date ? value.toISOString().slice(0, 10) : typeof value === 'string' ? value.slice(0, 80) : value ?? null;
     // The run a turn started or resumed: its result arrives later and belongs to that turn.
     const started = [...toolCalls].reverse().find(call => ['run_workflow', 'resume_workflow'].includes(call.toolName) && call.success
       && (call.result?.runId || call.result?.execution?.id));
-    const turn = sanitizeObject({ id: crypto.randomUUID(), at: now, question: String(question || '').slice(0, 2000),
+    // "đúng rồi" is logged as the request it confirmed, so the next follow-up finds its words.
+    const turn = sanitizeObject({ id: crypto.randomUUID(), at: now, question: String(currentPlan?.v2?.question || question || '').slice(0, 2000),
       reply: sanitizeMessage({ role: 'assistant', content: reply || '' }, 3000)?.content || '',
       status: String(completionStatus || 'UNKNOWN').slice(0, 40),
       dbSourceId: currentPlan?.v2?.dbSourceId || currentPlan?.dbSourceId || null,
       contract: currentPlan?.v2?.contract || null,
+      ...(currentPlan?.v2?.ask ? { ask: currentPlan.v2.ask } : {}),
       ...(turnResult?.workflow ? { workflow: turnResult.workflow } : {}),
       ...(started && !turnResult?.workflow ? { workflowRunId: started.result.runId || started.result.execution.id } : {}),
       result: source || turnResult?.rows ? { rowCount: rows.length, hasMore: Boolean(source?.result.hasMore), columns,

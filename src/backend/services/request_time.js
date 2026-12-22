@@ -38,13 +38,70 @@ function calendarAround(date) {
   for (let offset = -7; offset <= 14; offset++) { const item = day(offset); days[item.date] = item.weekday; }
   return { yesterday: day(-1), tomorrow: day(1), dayAfterTomorrow: day(2), days };
 }
+// Everyday wordings of the same periods, rewritten to the one the rules below know: "hqua" is
+// "hôm qua", "tuần rồi" / "tuần vừa qua" is "tuần trước". A counted period ("3 tháng vừa qua") is
+// another thing and stays. Works on normalize()d text; the result has another length.
+const SPOKEN = [
+  [/\b(?:hqua|h qua|hom wa|hwa)\b/g, 'hom qua'],
+  [/\b(?:hnay|h nay|bua nay)\b/g, 'hom nay'],
+  [/(?<!\d\s*)(?<!\b(?:may|cac|nhung|nhieu|vai|hai|ba|bon|viet|mien|phia|dong|tay)\s)\b(tuan|thang|quy|nam) (?:vua roi|vua qua|roi)\b/g, '$1 truoc']
+];
+const spoken = text => SPOKEN.reduce((value, [pattern, words]) => value.replace(pattern, words), text);
+
+// The periods the question names relative to today, with their dates worked out here so that the
+// model only copies them: { words (as written), from (inclusive), to (exclusive), exact }.
+// exact: the words name the whole period; "từ tháng trước", "trước hôm nay", "quý 1 năm nay" or
+// "cùng kỳ năm ngoái" use the same words for something else and are not listed at all.
+function periodsOf(question, now) {
+  const raw = String(question || '').normalize('NFC');
+  const text = [...raw].map(char => normalize(char) || ' ').join('');
+  if (text.length !== raw.length) return [];
+  const { resolve } = require('../agent/tools/date_range');
+  const range = (unit, offset = 0, count = 1) => { const { start, end } = resolve({ unit, offset, count, timezone: TIMEZONE }, now); return { from: start, to: end }; };
+  const today = range('day').from, tomorrow = shift(today, 1);
+  const units = { tuan: 'week', thang: 'month', quy: 'quarter', nam: 'year' };
+  const found = [];
+  const add = (match, bounds, exact = true) => {
+    const start = match.index, end = start + match[0].length;
+    if (found.some(item => start < item.end && end > item.start)) return;
+    const before = text.slice(Math.max(0, start - 22), start), after = text.slice(end, end + 14);
+    if (/\b(?:tu|truoc|sau|den|toi|qua|ke tu|cung ky|ky|dau|cuoi|giua|truoc ngay|tinh den|thu (?:\d|hai|ba|tu|nam|sau|bay)|chu nhat|(?:ngay|thang|quy|tuan)(?: thu)? \w+)\s*$/.test(before)) return found.push({ start, end });
+    if (/^\s*(?:den nay|den gio|toi nay|tro di|tro ve|tro lai)\b/.test(after)) return found.push({ start, end });
+    found.push({ start, end, period: { words: raw.slice(start, end), ...bounds, exact } });
+  };
+  const each = (pattern, handle) => { for (const match of text.matchAll(pattern)) handle(match); };
+  each(/\b(?:tu )?dau (tuan|thang|quy|nam)(?: nay)?(?: (?:den|toi) (?:nay|gio|hien tai|hom nay))\b|\btu dau (tuan|thang|quy|nam)(?: nay)?\b(?! (?:truoc|ngoai|roi|sau|toi))/g,
+    match => found.push({ start: match.index, end: match.index + match[0].length, period: { words: raw.slice(match.index, match.index + match[0].length), from: range(units[match[1] || match[2]]).from, to: tomorrow, exact: true } }));
+  each(/\b(\d{1,4}) ngay (?:vua qua|vua roi|qua|gan day|gan nhat|tro lai day)\b/g, match => Number(match[1]) > 0 && add(match, { from: shift(today, 1 - Number(match[1])), to: tomorrow }));
+  each(/\b(\d{1,4}) ngay (?:toi|sap toi|tiep theo)\b/g, match => Number(match[1]) > 0 && add(match, { from: today, to: shift(today, Number(match[1])) }));
+  each(/\b(?:hom nay|hnay|h nay|bua nay|today)\b/g, match => add(match, { from: today, to: tomorrow }));
+  each(/\b(?:hom qua|hqua|h qua|hom wa|hwa|yesterday)\b/g, match => add(match, { from: shift(today, -1), to: today }));
+  each(/\bhom kia\b/g, match => { const back = /kìa/i.test(raw.slice(match.index, match.index + match[0].length)) ? -3 : -2; add(match, { from: shift(today, back), to: shift(today, back + 1) }); });
+  each(/\b(?:ngay mai|tomorrow)\b/g, match => add(match, { from: tomorrow, to: shift(today, 2) }));
+  each(/(?<!\d\s*)(?<!\b(?:may|cac|nhung|nhieu|vai|hai|ba|bon|viet|mien|phia|dong|tay)\s)\b(tuan|thang|quy|nam) (nay|truoc|ngoai|vua roi|vua qua|roi)\b/g,
+    match => add(match, range(units[match[1]], match[2] === 'nay' ? 0 : -1)));
+  return found.filter(item => item.period).sort((a, b) => a.start - b.start).map(item => item.period);
+}
+
 function hasExplicitScope(question) {
-  const text = normalize(question);
+  const text = spoken(normalize(question));
   return /\b\d+\s*(?:ngay|days?|thang|months?|nam|years?)\b|\b\d{4}[-/]\d{1,2}\b|\b\d{1,2}\/\d{1,2}\/\d{4}\b|\b(?:nam|year)\s+\d{4}\b|\b(hien tai|hom nay|hom qua|ngay mai|thang nay|thang truoc|nam nay|nam truoc|today|yesterday|tomorrow|this month|last month)\b/.test(text);
 }
-function create(question, now = new Date(), upcomingDays = process.env.AI_UPCOMING_WINDOW_DAYS) {
+// Benchmarks compare two harnesses on the same questions on different days: "tháng này" must
+// mean the same month in both runs. Only measurement scripts call pinNow (scripts/bench);
+// nothing in the server does, and no environment variable can switch it on.
+let pinned = null;
+function pinNow(value) {
+  if (value === null || value === undefined) { pinned = null; return null; }
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) throw error('TEMPORAL_DATE_INVALID');
+  pinned = date.getTime();
+  return new Date(pinned);
+}
+const currentNow = () => (pinned === null ? new Date() : new Date(pinned));
+function create(question, now = currentNow(), upcomingDays = process.env.AI_UPCOMING_WINDOW_DAYS) {
   const today = require('../agent/tools/date_range').resolve({ unit: 'day', timezone: TIMEZONE }, now).start;
-  const text = normalize(question);
+  const text = spoken(normalize(question));
   const current = /\b(hien tai|hom nay|bay gio|hnay|h nay|today|currently|now)\b/.test(text);
   const due = /\b(het han|qua han|sap den han|sap het han|den han|expired|overdue|expiring|due soon)\b/.test(text);
   const soon = /\b(sap|soon|upcoming|expiring)\b/.test(text);
@@ -52,7 +109,8 @@ function create(question, now = new Date(), upcomingDays = process.env.AI_UPCOMI
   const configured = Number(upcomingDays);
   const horizon = duration.length ? duration.length === 1 && duration[0] > 0 && duration[0] <= 36600 ? duration[0] : null
     : Number.isInteger(configured) && configured > 0 && configured <= 36600 ? configured : null;
-  const relativePeriod = /\b(hom qua|ngay mai|yesterday|tomorrow|(?:tuan|thang|quy|nam) (?:nay|truoc)|nam ngoai|this (?:week|month|quarter|year)|last (?:week|month|quarter|year)|next \d+ days?)\b/.test(text);
+  const sinceStart = text.match(/\bdau (tuan|thang|quy|nam)(?: nay)?(?: (?:den|toi) (?:nay|gio|hien tai|hom nay))\b|\btu dau (tuan|thang|quy|nam)(?: nay)?\b(?! (?:truoc|ngoai|sau|toi))/);
+  const relativePeriod = Boolean(sinceStart) || /\b(hom qua|hom kia|ngay mai|yesterday|tomorrow|(?:tuan|thang|quy|nam) (?:nay|truoc)|nam ngoai|this (?:week|month|quarter|year)|last (?:week|month|quarter|year)|next \d+ days?)\b/.test(text);
   const relativeDays = duration.length > 0 && /\b(toi|tiep|qua|gan|truoc|next|last|ago)\b/.test(text);
   const explicitOnly = !current && !relativePeriod && !relativeDays && /\b\d{4}[-/]\d{1,2}|\b\d{1,2}\/\d{1,2}\/\d{4}\b|\b(?:nam|year|truoc|sau|before|after)\s+\d{4}\b/.test(text);
   const monthCount = Number(text.match(/\b(\d+)\s*(?:thang|months?)\b/)?.[1]) || null;
@@ -69,7 +127,8 @@ function create(question, now = new Date(), upcomingDays = process.env.AI_UPCOMI
   const add = days => dates.add(shift(today, days));
   if (/\b(ngay mai|tomorrow)\b/.test(text)) { add(1); add(2); }
   if (/\b(hom qua|yesterday)\b/.test(text)) add(-1);
-  if (/\b(hom nay|today)\b/.test(text)) add(1);
+  if (/\bhom kia\b/.test(text)) { add(-3); add(-2); add(-1); }
+  if (/\b(hom nay|today)\b/.test(text) || sinceStart) add(1);
   for (const days of duration.filter(days => days <= 36600)) {
     if (/\b(truoc|ago)\b/.test(text)) { add(-days); add(1-days); }
     else if (/\b(qua|gan|last)\b/.test(text)) { add(1-days); add(1); }
@@ -83,6 +142,9 @@ function create(question, now = new Date(), upcomingDays = process.env.AI_UPCOMI
     const range = require('../agent/tools/date_range').resolve({ unit, offset }, now);
     dates.add(range.start); dates.add(range.end);
   }
+  // The range offered for each named period is always an accepted one.
+  const periods = periodsOf(question, now);
+  for (const period of periods) { dates.add(period.from); dates.add(period.to); }
   // Explicit dates remain valid alongside relative predicates. Never replace
   // an explicitly requested historical date with today's date.
   for (const match of String(question).matchAll(/\b(\d{4})-(\d{2})-(\d{2})\b/g)) {
@@ -115,15 +177,32 @@ function create(question, now = new Date(), upcomingDays = process.env.AI_UPCOMI
     periodScoped: Boolean(relativePeriod || relativeDays || monthWindow || upcomingMonths || /\b(hom nay|today|hom qua|yesterday|ngay mai|tomorrow)\b/.test(text)),
     ...(monthWindow ? { monthWindow: { start: monthWindow.start, end: monthWindow.end, count: monthCount, includesCurrentMonth: true } } : {}),
     ...(upcomingMonths ? { upcomingMonths } : {}),
+    ...(periods.length ? { periods } : {}),
     horizonDays: soon ? horizon : null, horizonSource: soon && horizon ? duration.length === 1 ? 'user' : 'configuration' : null,
     needsHorizon: relative && soon && !horizon, allowedDates: [...dates] };
 }
 // `resolvedAt` (UTC) stays in the request for code; the model sees only the local date and time.
 function instruction(time) {
-  const { resolvedAt, ...shown } = time || {};
+  const { resolvedAt, periods, ...shown } = time || {};
   const now = shown.localTime ? `Current local time: ${shown.today} ${shown.localTime} (${shown.timezone}, UTC${shown.utcOffset}). State times to the user in this local time; never present a UTC time as local time. ` : '';
   return `Authoritative backend request clock: ${JSON.stringify(shown)}. ${now}This clock is fixed for this entire request. Never infer today's date from training data, conversation history, database MAX dates, examples or metadata. For a current/relative date question use only these grounded dates. The weekday of a date is the one listed in "weekdays" for that exact date: never work a weekday out yourself, and never reuse today's weekday for another date. In dataQuery calendar offsets use {anchorDate:"today",offsetDays:N}; backend resolves today. Use the business date actually requested (expiry versus invoice/document versus service period), not a convenient unrelated date. Filtering stored future dates is a record lookup, not a forecast: use analysis=none unless the user actually requests inference/prediction or analysis. Expired means date < today; ending today belongs to the not-yet-expired group. Upcoming N calendar days means date >= today AND date < today+N. Past N calendar days includes today: date >= today-(N-1) AND date < tomorrow. NULL date is unknown, not expired. If needsHorizon=true, do not invent a window: query the expired group if requested, omit the unsupported upcoming query and backend asks for the number of days. Do not guess status IDs or exclude renewed/terminated records without verified metadata. If monthWindow is supplied, use its start inclusive/end exclusive as direct date literals on the requested business date. It represents N calendar months including the current month; disclose this range and the current partial month. Do not query all history or replace this with latest available data. For an explicit historical question retain its explicit dates.`;
 }
+
+// The clock for the steps that only plan a query: today and the rules for relative dates. The full
+// text above also carries the time of day, a weekday table and rules for writing SQL, none of
+// which a query contract can use (about 480 tokens on every call).
+function planningInstruction(time = {}) {
+  const lines = [`Backend clock, fixed for this request: today is ${time.today}${time.weekday ? ` (${time.weekday})` : ''}. Never take today's date from anywhere else.`,
+    'Relative dates: N ngày tới = from today, before today+N; N ngày qua includes today = from today-(N-1), before tomorrow; N tháng = N calendar months including the current one. Expired = date before today; ending today is not expired. A NULL date is unknown, not expired. Stored future dates are looked up, not forecast.'];
+  if (time.monthWindow) lines.push(`The ${time.monthWindow.count} months asked for: from ${time.monthWindow.start}, before ${time.monthWindow.end} (the current month is partial).`);
+  if (time.upcomingMonths) lines.push(`The ${time.upcomingMonths.count} months ahead: from ${time.upcomingMonths.start}, before ${time.upcomingMonths.end}.`);
+  if (time.horizonDays) lines.push(`"sắp" means within ${time.horizonDays} days.`);
+  if (time.needsHorizon) lines.push('No length is given for "sắp": do not invent one.');
+  if (time.periods?.length) lines.push(`Periods in the question, already worked out: ${time.periods.map(item => `"${item.words}" = from ${item.from}, before ${item.to}`).join('; ')}. Filter them with gte and lt on the business date using exactly these dates, evidence = the quoted words.`);
+  return lines.join(' ');
+}
+// The clock text one model call gets.
+const stageInstruction = (time, stage) => (/^v2_contract/.test(String(stage || '')) ? planningInstruction(time) : instruction(time));
 
 function validateSql(sql, time, tables = []) {
   if (!time?.relative) return { valid: true, violations: [] };
@@ -176,4 +255,4 @@ function validateSql(sql, time, tables = []) {
   if (time.monthWindow && (!monthBounds.start || !monthBounds.end)) violations.add('TEMPORAL_MONTH_WINDOW_REQUIRED');
   return { valid: violations.size === 0, violations: [...violations] };
 }
-module.exports = { create, instruction, validateSql, shift, TIMEZONE, hasExplicitScope, weekdayOf, calendarAround, localClock };
+module.exports = { create, instruction, planningInstruction, stageInstruction, periodsOf, validateSql, shift, TIMEZONE, hasExplicitScope, weekdayOf, calendarAround, localClock, pinNow, currentNow };

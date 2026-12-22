@@ -6,16 +6,28 @@
 
 /* Providers: a quieter configuration form and a clearly separated routing summary. */
 .provider-config-card, .provider-router-card { padding: 24px; }
-.provider-config-card .ai-report-section-title { margin-bottom: 5px; font-size: 16px; font-weight: 650; }
-.provider-form-grid { gap: 20px 24px; margin-top: 22px; align-items: end; }
+.provider-config-card { padding: 18px 20px; }
+.provider-config-card .ai-report-section-title { margin-bottom: 2px; font-size: 15px; font-weight: 650; }
+.provider-config-card .module-section-description { margin-top: 2px; line-height: 1.45; }
+/* Four columns when wide, two below 1050px, one below 760px (see the @container rules below). */
+.provider-form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 16px; margin-top: 14px; align-items: end; }
 .provider-form-grid > div { min-width: 0; }
-.provider-form-grid .form-label { font-size: 12px; color: #53617a; font-weight: 600; }
-.provider-form-grid .form-control { min-height: 42px; background: #fbfcfe; border-color: #d6dfec; }
+.provider-form-grid .form-label { margin-bottom: 4px; font-size: 11.5px; color: #53617a; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.provider-form-grid .form-control { min-height: 36px; height: 36px; padding-block: 6px; font-size: 13px; background: #fbfcfe; border-color: #d6dfec; }
+.provider-form-grid textarea.form-control { height: auto; }
 .provider-form-grid .form-control:focus { background: #fff; }
-.provider-label-row { min-height: 28px; }
-.provider-label-row .btn-secondary-sm { min-height: 27px; padding: 4px 9px; font-size: 11px; }
-.provider-form-actions { border-top: 1px solid #e7ecf3; padding-top: 18px; margin-top: 2px; }
-.provider-form-actions button { min-height: 38px; padding-inline: 16px; }
+.provider-label-row { min-height: 0; margin-bottom: 4px; }
+.provider-label-row .btn-secondary-sm { min-height: 22px; padding: 2px 8px; font-size: 10.5px; }
+.provider-advanced-grid { margin-top: 12px; padding-top: 12px; border-top: 1px dashed #e2e8f0; }
+.provider-advanced-grid[hidden] { display: none; }
+.provider-form-actions { align-items: center; border-top: 1px solid #eef2f7; padding-top: 12px; margin-top: 14px; }
+.provider-form-actions button { min-height: 34px; padding-inline: 14px; }
+.provider-form-actions-spacer { flex: 1; }
+.provider-advanced-toggle { display: inline-flex; align-items: center; gap: 7px; border: 0; background: none; color: #4f46e5; font-size: 12.5px; font-weight: 650; cursor: pointer; padding-inline: 4px !important; }
+.provider-advanced-toggle:hover { text-decoration: underline; }
+.provider-advanced-caret { font-size: 10px; transition: transform .15s ease; }
+.provider-advanced-toggle[aria-expanded="true"] .provider-advanced-caret { transform: rotate(180deg); }
+@container main-content (max-width: 1050px) { .provider-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .provider-router-card .card-header { margin-bottom: 18px; }
 .provider-router-card .card-title { font-size: 16px; font-weight: 650; }
 .active-provider-box { padding: 20px; border-color: #dcd6f4; background: #f6f4fd; border-radius: 13px; gap: 20px; }
@@ -55,9 +67,6 @@
 .audit-page .custom-table thead th { padding: 15px 18px; font-size: 11px; font-weight: 600; color: #53627b; background: #eaf0f7; border-bottom: 1px solid #d8e1ed; }
 .audit-page .custom-table td { padding: 15px 18px; font-size: 12px; line-height: 1.6; }
 .audit-page .pagination-wrapper { margin: 0; padding: 14px 18px; background: #fff; border: 1px solid #dce3ee; border-radius: 11px; }
-.audit-page .feedback-toolbar { display: grid; grid-template-columns: minmax(200px, 1fr) auto auto; gap: 12px; padding: 16px; box-shadow: var(--shadow-md); }
-.feedback-toolbar input, .feedback-toolbar select { width: 100%; min-width: 0; min-height: 40px; border: 1px solid #d6dfec; border-radius: 9px; background: #fbfcfe; padding-inline: 12px; color: #53617a; font-size: 12px; }
-.audit-page .feedback-table-wrap { min-height: 320px; }
 .audit-page .system-tools-card.data-table-container:has(tbody > tr:only-child > td[colspan]) { height: auto; min-height: 230px; }
 .audit-page .module-section-heading {
   margin: 0;
@@ -73,7 +82,6 @@
 /* One outer surface for the heading, controls, scrollable data, and footer. */
 .audit-data-panel { min-width: 0; max-width: 100%; overflow: hidden; background: #fff; border: 1px solid #d4deeb; border-radius: 14px; box-shadow: var(--shadow-md); }
 .audit-page .audit-data-panel > .module-section-heading { margin: 0; padding: 20px; border: 0; border-bottom: 1px solid #e2e8f1; border-radius: 0; box-shadow: none; }
-.audit-page .audit-data-panel > .feedback-toolbar { margin: 0; padding: 14px 20px; border: 0; border-bottom: 1px solid #e2e8f1; border-radius: 0; box-shadow: none; background: #f8fafd; }
 .audit-page .audit-data-panel > .system-tools-card.data-table-container { width: 100%; margin: 0; padding: 0; height: clamp(300px, calc(100dvh - 390px), 520px); min-height: 300px; max-height: 520px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; border: 0; border-radius: 0; box-shadow: none; }
 .audit-page .audit-data-panel > .data-table-container:has(tbody > tr:only-child > td[colspan]) { height: auto; min-height: 200px; }
 .audit-page .audit-data-panel > .pagination-wrapper { margin: 0; padding: 14px 20px; border: 0; border-top: 1px solid #e2e8f1; border-radius: 0; box-shadow: none; }
@@ -106,13 +114,11 @@
 }
 
 /* Search controls remain distinct from the toolbar surface. */
-.audit-page .feedback-toolbar input, .audit-page .feedback-toolbar select,
 .training-filters label, .training-filters select {
   background: #fff; border: 1px solid #b8c5d9; box-shadow: 0 2px 4px #26385909;
   color: #34445e; transition: border-color .16s, box-shadow .16s;
 }
-.audit-page .feedback-toolbar input::placeholder, .training-filters input::placeholder { color: #68768b; opacity: 1; }
-.audit-page .feedback-toolbar input:focus, .audit-page .feedback-toolbar select:focus,
+.training-filters input::placeholder { color: #68768b; opacity: 1; }
 .training-filters label:focus-within, .training-filters select:focus {
   border-color: #8275d4; box-shadow: 0 0 0 3px #7060cb18; outline: none;
 }
@@ -314,7 +320,6 @@
   .provider-config-card, .provider-router-card, .mcp-page-card, .mcp-form-card { padding: 18px; }
   .provider-form-grid, .mcp-form-grid, .active-provider-meta, .training-layout { grid-template-columns: minmax(0,1fr); }
   .audit-page .log-summary-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .audit-page .feedback-toolbar { grid-template-columns: minmax(0,1fr); }
   .training-page .training-hero { grid-template-columns: 44px minmax(0,1fr); }
   .training-page .training-hero > button { grid-column: 1/-1; }
   .training-summary { grid-template-columns: repeat(2,minmax(0,1fr)); }
@@ -322,7 +327,7 @@
   .training-filters label, .training-filters select { width: 100%; min-width: 0; }
   .training-issues { display: block; max-height: 260px; overflow-y: auto; }
   .training-layout.audit-data-panel > .training-issues { border-right: 0; border-bottom: 1px solid #e2e8f1; }
-  .audit-page .audit-data-panel > .module-section-heading, .audit-page .audit-data-panel > .feedback-toolbar, .audit-page .audit-data-panel > .pagination-wrapper { padding: 16px; }
+  .audit-page .audit-data-panel > .module-section-heading, .audit-page .audit-data-panel > .pagination-wrapper { padding: 16px; }
   .workflow-list-card, .workflow-runs-card, #view-system-tools > .system-tools-card { padding: 16px; }
   .workflow-manager .system-tools-toolbar { gap: 12px; }
   .api-section-heading { flex-wrap: wrap; }

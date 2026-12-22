@@ -65,7 +65,7 @@ test('LIBRARY lists the documents the model may receive, best match first, only 
 const table = { tableId: 's::testrows', tableName: 'TestRows', schemaName: 'dbo', dbSourceId: 's', isActive: true,
   columns: [{ columnName: 'ID', dataType: 'INT', isPrimaryKey: true, displayName: 'ID' }, { columnName: 'Qty', dataType: 'FLOAT', displayName: 'Sản lượng' }] };
 
-async function route(t, { gate, strength, kind = 'chat', blocked = null }) {
+async function route(t, { gate, strength, kind = 'chat', blocked = null, notFound = false }) {
   t.mock.method(require('../src/backend/services/dictionary_service'), 'getGroupedTables', () => [table]);
   t.mock.method(require('../src/backend/services/relationship_service'), 'verifiedRelationships', () => []);
   t.mock.method(signal, 'documentSignal', async () => ({ strength, reason: strength === 'strong' ? 'score' : 'below_threshold', score: strength === 'strong' ? 0.7 : 0.4, threshold: 0.6, documentId: 'guide', blocked }));
@@ -77,6 +77,7 @@ async function route(t, { gate, strength, kind = 'chat', blocked = null }) {
     if (name === 'search_schema') return { success: true, result: gate === 'data'
       ? { mode: 'data', dbSourceId: 's', selectedTables: ['TestRows'], tableDirectory: [{ tableName: 'TestRows' }], intentCatalog: [{ tableName: 'TestRows', columns: [] }], tables: [] }
       : { mode: 'general' } };
+    if (name === 'search_knowledge_base' && notFound) return { success: true, result: { retrieval: { mode: 'not_found', found: 0, notFound: true, topScore: 0.42, coverage: 0.5 }, totalResults: 0, documents: [] } };
     if (name === 'search_knowledge_base') return { success: true, result: { retrieval: { mode: 'hybrid' }, documents: [
       { documentId: 'guide', chunkIndex: 13, source: guide.title, text: 'Từ màn hình trang chủ → Cài đặt → Thay đổi mật khẩu.' }] } };
     return { success: false, error: `unexpected ${name} ${JSON.stringify(args)}` };
@@ -188,6 +189,14 @@ test('the notice names the document and the model, never a restricted title', t 
   const restricted = blockedNotice({ reason: 'score', score: 0.7, documents: [{ documentId: 'x', title: 'Bí mật.docx', sensitivity: 'restricted' }] }, { id: 'cloud', local: false });
   assert.doesNotMatch(restricted, /Bí mật|chạy trên máy/);
   assert.match(restricted, /tài liệu trong thư viện/);
+});
+
+test('a question the documents do not address is answered "not in the documents" without a model call', async t => {
+  const { result, stages, calls } = await route(t, { gate: 'general', strength: 'strong', notFound: true });
+  assert.equal(result.status, 'NOT_IN_DOCUMENTS');
+  assert.match(result.reply, /không đề cập/);
+  assert.ok(calls.includes('search_knowledge_base'));
+  assert.ok(!stages.some(stage => stage.startsWith('v2_document')));
 });
 
 test('when only withheld documents match, the user gets the notice without a model call', async t => {

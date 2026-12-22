@@ -38,11 +38,6 @@
   box-shadow: 0 9px 20px rgba(37, 99, 235, .22);
 }
 
-.audit-chat-feedback-icon {
-  background: linear-gradient(135deg, #059669, #0d9488);
-  box-shadow: 0 9px 20px rgba(5, 150, 105, .22);
-}
-
 .audit-training-icon {
   background: #4b3fd6;
   box-shadow: 0 9px 20px rgba(124, 58, 237, .22);
@@ -64,20 +59,6 @@
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-}
-
-.audit-page > .feedback-table-wrap {
-  height: clamp(300px, calc(100vh - 440px), 500px);
-  min-height: 300px;
-  max-height: 500px;
-}
-
-.audit-page > .feedback-toolbar {
-  margin: 0;
-  padding: 14px 16px;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  background: #fff;
 }
 
 .chat-history-card {
@@ -334,92 +315,6 @@
   min-height: 0;
   border-radius: 10px;
 }
-
-.feedback-toolbar { display:flex; gap:10px; margin-bottom:14px; }
-.feedback-toolbar input, .feedback-toolbar select { min-height:38px; padding:8px 11px; border:1px solid #dbe3ef; border-radius:9px; background:#fff; color:#334155; }
-.feedback-toolbar input { flex:1; }
-.feedback-table-wrap { max-height:min(570px, calc(100vh - 370px)); }
-.feedback-table th:nth-child(1) { width:11%; }
-.feedback-table th:nth-child(2) { width:10%; }
-.feedback-table th:nth-child(3) { width:39%; }
-.feedback-table th:nth-child(4) { width:17%; }
-.feedback-table th:nth-child(5) { width:23%; }
-.feedback-answer { margin-top:8px; color:#475569; font-size:12px; }
-.feedback-answer summary { color:#4f46e5; cursor:pointer; font-weight:700; }
-.feedback-answer div { margin-top:8px; white-space:pre-wrap; line-height:1.5; }
-.feedback-answer pre { max-height:100px; overflow:auto; padding:8px; border-radius:7px; background:#0f172a; color:#bae6fd; white-space:pre-wrap; }
-.feedback-token { display:block; margin-top:8px; color:#64748b; line-height:1.4; }
-.feedback-review-status { display:inline-block; margin-bottom:7px; padding:4px 8px; border-radius:999px; font-size:11px; font-weight:700; }
-.feedback-review-status.pending { color:#a16207; background:#fef9c3; }
-.feedback-review-status.approved { color:#15803d; background:#dcfce7; }
-.feedback-review-status.needs_review { color:#b91c1c; background:#fee2e2; }
-.feedback-table textarea { width:100%; min-height:52px; resize:vertical; padding:7px; border:1px solid #dbe3ef; border-radius:7px; font:inherit; font-size:11px; }
-.feedback-review-actions { display:flex; gap:6px; margin-top:6px; }
-.feedback-review-actions button { padding:5px 8px; border:1px solid #dbe3ef; border-radius:7px; background:#fff; color:#475569; cursor:pointer; font-size:11px; font-weight:700; }
-.feedback-review-actions button:hover { color:#4f46e5; border-color:#a5b4fc; background:#eef2ff; }
-@media (max-width:900px) { .feedback-toolbar { flex-wrap:wrap; } .feedback-toolbar input { flex-basis:100%; } }
-
-/* Feedback review panel */
-.feedback-table td:last-child {
-  padding: 14px;
-  background: #f8fafc;
-  vertical-align: top;
-}
-
-.feedback-review-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  margin: 0 0 10px;
-  padding: 5px 10px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  line-height: 1.2;
-}
-
-.feedback-review-status::before {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  content: '';
-}
-
-.feedback-review-status.pending { color:#9a6700; border-color:#f5d67a; background:#fff7d6; }
-.feedback-review-status.approved { color:#087a55; border-color:#9ee1c6; background:#e8faf2; }
-.feedback-review-status.needs_review { color:#b5473c; border-color:#f3b7b0; background:#fff0ee; }
-
-.feedback-table textarea {
-  display:block;
-  box-sizing:border-box;
-  min-height:72px;
-  padding:10px 11px;
-  border-color:#cbd6e5;
-  border-radius:9px;
-  color:#25344b;
-  background:#fff;
-  line-height:1.45;
-  transition:border-color .18s ease, box-shadow .18s ease;
-}
-
-.feedback-table textarea:focus { border-color:#8176df; outline:0; box-shadow:0 0 0 3px #7568dc18; }
-.feedback-review-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:9px; }
-.feedback-review-actions button { min-height:34px; padding:7px 10px; border-radius:8px; transition:.18s ease; }
-.feedback-review-actions button:first-child { color:#087a55; border-color:#aadfca; background:#edf9f4; }
-.feedback-review-actions button:first-child:hover { color:#066447; border-color:#69c5a2; background:#dcf5e9; }
-.feedback-review-actions button:last-child { color:#a85b12; border-color:#efd09b; background:#fff8e8; }
-.feedback-review-actions button:last-child:hover { color:#884608; border-color:#dfa954; background:#ffefc8; }
-
-:root[data-theme="dark"] .feedback-table td:last-child { background:#152033; }
-:root[data-theme="dark"] .feedback-review-status.pending { color:#f1c76b; border-color:#66542d; background:#332d1d; }
-:root[data-theme="dark"] .feedback-review-status.approved { color:#70d8b0; border-color:#326653; background:#19382f; }
-:root[data-theme="dark"] .feedback-review-status.needs_review { color:#f19b92; border-color:#75443f; background:#3d2527; }
-:root[data-theme="dark"] .feedback-table textarea { color:#e5ecf7 !important; border-color:#42536d !important; background:#0f1928 !important; }
-:root[data-theme="dark"] .feedback-table textarea:focus { border-color:#9386dc !important; box-shadow:0 0 0 3px #9c8bee20 !important; }
-:root[data-theme="dark"] .feedback-review-actions button:first-child { color:#79dcb7; border-color:#356c58; background:#193a30; }
-:root[data-theme="dark"] .feedback-review-actions button:first-child:hover { color:#a3efd2; border-color:#4c997c; background:#214b3e; }
-:root[data-theme="dark"] .feedback-review-actions button:last-child { color:#efc071; border-color:#725b32; background:#392f20; }
-:root[data-theme="dark"] .feedback-review-actions button:last-child:hover { color:#ffda91; border-color:#9a783c; background:#493b26; }
 
 .system-logs-table th {
   padding: 11px 12px;

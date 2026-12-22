@@ -1,0 +1,227 @@
+{
+ "source": "RFTPMS. Câu từng làm model sai hoặc phải sửa (nhật ký 1–21/12/2026). Đáp án từ SQL đọc trực tiếp ngày 22/12/2026, với \"hôm nay\" = 22/12/2026.",
+ "cases": [
+  {
+   "id": "rh-week-all",
+   "group": "hard",
+   "note": "Câu gộp, \"tuần vừa rồi\", ngày model tự tính sai",
+   "turns": [
+    "tuần vừa rồi có giấy phép nào đc cấp ko"
+   ],
+   "must": [
+    {
+     "re": "nội bộ[^\\d]{0,8}22(?!\\d)"
+    },
+    {
+     "re": "đài tàu[^\\d]{0,8}34(?!\\d)"
+    }
+   ]
+  },
+  {
+   "id": "rh-week-roi",
+   "group": "hard",
+   "note": "\"tuần rồi\", bảy loại, ngày model tự tính sai",
+   "turns": [
+    "tuần rồi có bao nhiêu giấy phép (tất cả các loại) được cấp"
+   ],
+   "must": [
+    {
+     "re": "nội bộ[^\\d]{0,8}22(?!\\d)"
+    },
+    {
+     "re": "đài tàu[^\\d]{0,8}34(?!\\d)"
+    }
+   ]
+  },
+  {
+   "id": "rh-day-all",
+   "group": "hard",
+   "note": "Câu gộp bảy loại, ngày cụ thể",
+   "turns": [
+    "giấy phép cấp ngày 7/12/2026"
+   ],
+   "must": [
+    {
+     "re": "nội bộ[^\\d]{0,8}7(?!\\d)"
+    }
+   ]
+  },
+  {
+   "id": "rh-homkia-all",
+   "group": "hard",
+   "note": "\"hôm kia\", bảy loại",
+   "turns": [
+    "hôm kia có bn giấy phép đc cấp"
+   ],
+   "must": [
+    {
+     "re": "đài tàu[^\\d]{0,8}8(?!\\d)"
+    }
+   ]
+  },
+  {
+   "id": "rh-lastmonth-all",
+   "group": "hard",
+   "note": "\"tháng rồi\", năm loại",
+   "turns": [
+    "tháng rồi cấp bao nhiêu giấy phép"
+   ],
+   "must": [
+    {
+     "re": "nội bộ[^\\d]{0,8}81(?!\\d)"
+    },
+    {
+     "re": "đài tàu[^\\d]{0,8}95(?!\\d)"
+    }
+   ]
+  },
+  {
+   "id": "rh-day-rootless-part",
+   "group": "hard",
+   "note": "Một phần also[] quên root",
+   "turns": [
+    "giấy phép cấp ngày 7/12/2026 có bao nhiêu"
+   ],
+   "must": [
+    {
+     "re": "nội bộ[^\\d]{0,8}7(?!\\d)"
+    }
+   ]
+  },
+  {
+   "id": "rh-7days",
+   "group": "hard",
+   "note": "\"7 ngày qua\", lệch một ngày",
+   "turns": [
+    "7 ngày qua có bao nhiêu giấy phép đài tàu được cấp"
+   ],
+   "must": [
+    {
+     "re": "\\*\\*23\\*\\*"
+    }
+   ]
+  },
+  {
+   "id": "rh-month-to-date",
+   "group": "hard",
+   "note": "\"từ đầu tháng đến nay\"",
+   "turns": [
+    "từ đầu tháng đến nay cấp bao nhiêu giấy phép mạng nội bộ"
+   ],
+   "must": [
+    {
+     "re": "\\*\\*91\\*\\*"
+    }
+   ]
+  },
+  {
+   "id": "rh-rootless",
+   "group": "hard",
+   "note": "Quên root ở bảng có bảng chi tiết: máy không đoán, vẫn hỏi lại một vòng",
+   "turns": [
+    "có bao nhiêu giấy phép đài tàu cấp tháng 11/2026"
+   ],
+   "must": [
+    {
+     "re": "\\*\\*95\\*\\*"
+    }
+   ]
+  },
+  {
+   "id": "rh-wrapped",
+   "group": "hard",
+   "note": "Bọc thừa một lớp plan_query",
+   "turns": [
+    "có bn trạm wifi"
+   ],
+   "must": [
+    {
+     "re": "\\*\\*432\\*\\*"
+    }
+   ]
+  },
+  {
+   "id": "rh-enum",
+   "group": "hard",
+   "note": "aggregate2 và operation_type",
+   "turns": [
+    "phường nào có nhiều trạm wifi nhất"
+   ],
+   "must": [
+    "Phú Nhuận",
+    {
+     "num": 30
+    }
+   ]
+  },
+  {
+   "id": "rh-followup-mno",
+   "group": "hard",
+   "note": "Câu nối tiếp đổi nhà mạng, khác đường nối",
+   "turns": [
+    "chia trạm BTS theo công nghệ của Viettel",
+    "còn Mobifone thì có tổng cộng bao nhiêu trạm BTS"
+   ],
+   "must": [
+    {
+     "num": 5328
+    }
+   ]
+  },
+  {
+   "id": "rh-two-mno",
+   "group": "hard",
+   "note": "Hai giá trị trên một cột",
+   "turns": [
+    "số trạm BTS của Viettel và Mobifone"
+   ],
+   "must": [
+    {
+     "re": "14\\.772|9\\.444[\\s\\S]*5\\.328|5\\.328[\\s\\S]*9\\.444"
+    }
+   ]
+  },
+  {
+   "id": "rh-tech-split",
+   "group": "hard",
+   "note": "\"chia theo\" là đếm theo nhóm, không phải danh sách",
+   "turns": [
+    "chia trạm BTS theo công nghệ của Viettel"
+   ],
+   "must": [
+    {
+     "num": 9444
+    }
+   ]
+  },
+  {
+   "id": "rh-control-year",
+   "group": "hard",
+   "note": "Đối chứng: đã đúng từ trước",
+   "turns": [
+    "năm ngoái cấp bao nhiêu giấy phép mạng nội bộ"
+   ],
+   "must": [
+    {
+     "re": "\\*\\*227\\*\\*"
+    }
+   ]
+  },
+  {
+   "id": "rh-control-mno",
+   "group": "hard",
+   "note": "Đối chứng: đã đúng từ trước",
+   "turns": [
+    "có bao nhiêu trạm BTS theo nhà mạng"
+   ],
+   "must": [
+    {
+     "num": 9444
+    },
+    {
+     "num": 6700
+    }
+   ]
+  }
+ ]
+}

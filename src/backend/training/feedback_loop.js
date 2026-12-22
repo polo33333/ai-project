@@ -19,8 +19,11 @@ const BAD = new Set(['dislike']), GOOD = new Set(['like']);
 
 // Words of a question without values: codes, numbers and dates differ between
 // questions of the same shape ("của KA0021 tháng 2024-02").
+// Chat shorthand counts as the words it stands for ("có bn trạm" = "có bao nhiêu trạm").
+const SHORTHAND = { bn: 'bao nhiêu', bnh: 'bao nhiêu', đc: 'được', dc: 'được', ko: 'không', ds: 'danh sách', dn: 'doanh nghiệp', nv: 'nhân viên' };
 function words(text) {
-  return new Set(fold(text).split(/[^\p{L}\p{N}]+/u).filter(word => word.length > 1 && !/\d/.test(word)));
+  return new Set(fold(text).split(/[^\p{L}\p{N}]+/u).flatMap(word => (Object.hasOwn(SHORTHAND, word) ? SHORTHAND[word].split(' ') : [word]))
+    .filter(word => word.length > 1 && !/\d/.test(word)));
 }
 function similarity(a, b) {
   const left = words(a), right = words(b);
@@ -112,7 +115,7 @@ function sourceExamples(dbSourceId) {
   try {
     const source = require('../governance/context').current()?.resources.get(`sql:${dbSourceId}`)?.resource
       || require('../services/sql_connector').dbSources.find(item => item.id === dbSourceId);
-    return source?.learnedExamples || [];
+    return (source?.learnedExamples || []).filter(item => item.disabled !== true);
   } catch { return []; }
 }
 
@@ -120,8 +123,10 @@ function sourceExamples(dbSourceId) {
 // catalog of this request (tables, columns and relationships may have changed).
 function selectExamples(examples, question, catalog, { limit = 3, minScore = 0.3 } = {}) {
   const { compile } = require('../agent/pipeline/query_compiler');
-  return examples.map(item => ({ item, score: similarity(item.question, question) }))
-    .filter(({ score }) => score >= minScore).sort((a, b) => b.score - a.score)
+  const scored = examples.map(item => ({ item, score: similarity(item.question, question) }))
+    .filter(({ score }) => score >= minScore).sort((a, b) => b.score - a.score);
+  // Next to a close example a distant one only costs tokens and suggests another table.
+  return scored.filter(({ score }) => score >= scored[0].score * 0.75)
     .filter(({ item }) => { try { compile(item.contract, catalog, { question: item.question }); return true; } catch { return false; } })
     .slice(0, limit).map(({ item, score }) => ({ id: item.id, question: item.question, contract: item.contract, score: +score.toFixed(2) }));
 }

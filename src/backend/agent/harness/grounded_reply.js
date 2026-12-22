@@ -141,32 +141,50 @@ function buildSqlRowsFallbackReply(sqlCall, displayNames = {}, options = {}) {
     }
   } catch { /* Never infer ordering from prose when SQL cannot be inspected. */ }
   const rankingConclusion=ageRankingConclusion(sqlCall, rows);
+  const spoken = options.scope || { subject: '', rest: '', after: () => '' };
   if(rankingConclusion) { introduction=rankingConclusion; orderingNotice=''; }
   // options.natural: the answer opens with what was found, in a sentence, and the
-  // table's own header names the fields. options.scope: ", tính với …" from the caller.
+  // table's own header names the fields. options.scope: the conditions in words (pipeline/scope_words.js); options.title: what a breakdown shows.
   else if(options.natural) {
     // Only an order on a shown number column is worth saying ("xếp theo số trạm từ cao xuống thấp"); an
     // alphabetical order, or one on a column the table does not show, is not.
     const numeric=column=>columns.includes(column) && rows.every(row=>row[column]===null || typeof row[column]==='number');
     const order=orderBy.filter(item=>numeric(item.column)).map(item=>`${lowerFirst(item.label)} ${item.desc?'từ cao xuống thấp':'từ thấp lên cao'}`).join(', ');
-    introduction=`Có **${rows.length}** kết quả${options.scope || ''}${order ? `, xếp theo ${order}` : ''}:`;
+    introduction=options.title ? `${options.title}${order ? `, xếp theo ${order}` : ''}:`
+      : `${spoken.subject ? `**${spoken.subject}** có` : 'Có'} **${rows.length}** kết quả${spoken.rest}${order ? `, xếp theo ${order}` : ''}:`;
     orderingNotice='';
   }
   const missing=columns.map((column,index)=>({label:uniqueLabels[index],count:rows.filter(row=>row[column]===null || row[column]==='').length}))
     .filter(item=>item.count>0).slice(0,2);
   const missingNotice=missing.length ? '\n\nTrong các dòng trả về, dữ liệu còn thiếu ở '+missing.map(item=>`**${markdownCell(item.label)}** (${item.count}/${rows.length} dòng)`).join(', ')+'.' : '';
-  const table = tableRows => {
+  // total: how many rows there are of this kind, when that is known to be more than the rows returned.
+  const table = (tableRows, total = tableRows.length) => {
     const shown = tableRows.slice(0, PAGE_ROWS);
     const header = `| ${uniqueLabels.map(markdownCell).join(' | ')} |`;
     const separator = `| ${columns.map(() => '---').join(' | ')} |`;
     const body = shown.map(row => `| ${columns.map(column => valueCell(column, row?.[column])).join(' | ')} |`).join('\n');
-    const remainder = tableRows.length > shown.length ? `\n\nHiển thị ${shown.length}/${tableRows.length} kết quả.` : '';
+    const remainder = total > shown.length ? `\n\nHiển thị ${shown.length}/${total} kết quả.` : '';
     return `${header}\n${separator}\n${body}${remainder}`;
   };
   // One introduction for all rows, then a heading and a table per group.
   if (groups) {
     const groupLabel = options.resultGroupBy.map(field => `**${markdownCell(displayNames[field] || field)}**`).join(', ');
-    const sections = groups.map(group => `**${group.values.map(value => markdownCell(value == null || value === '' ? 'Chưa xác định' : value)).join(' · ')} (${group.rows.length})**\n\n${table(group.rows)}`);
+    const heading = values => values.map(value => markdownCell(value == null || value === '' ? 'Chưa xác định' : value)).join(' · ');
+    if (options.natural) {
+      // options.groupTotals: [{ values, count }] counted over every matching record. Without them, a list that was
+      // cut says nothing of how large its groups are: the rows returned are only the first ones.
+      const totals = options.groupTotals, number = value => new Intl.NumberFormat('vi-VN').format(value);
+      const cut = Boolean(sqlCall.result.hasMore || sqlCall.result.truncated), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      const parts = groups.map(group => {
+        const count = totals ? totals.find(item => same(item.values, group.values))?.count : cut ? undefined : group.rows.length;
+        return `**${heading(group.values)}${count === undefined ? '' : ` (${number(count)})`}**\n\n${table(group.rows, Math.max(count || 0, group.rows.length))}`;
+      });
+      const others = (totals || []).filter(item => !groups.some(group => same(group.values, item.values)));
+      const found = totals ? totals.reduce((sum, item) => sum + item.count, 0) : cut ? null : rows.length;
+      return `${found === null ? `Đây là **${rows.length}** kết quả đầu tiên${spoken.after('với')}` : `${spoken.subject ? `**${spoken.subject}** có` : 'Có'} **${number(found)}** kết quả${spoken.rest}`}, chia theo ${groupLabel}${found === null ? '' : ` thành **${totals?.length || groups.length}** nhóm`}:\n\n${parts.join('\n\n')}`
+        + `${others.length ? `\n\nCác nhóm khác: ${others.slice(0, 20).map(item => `**${heading(item.values)}** (${number(item.count)})`).join(', ')}${others.length > 20 ? ', …' : ''}.` : ''}${missingNotice}${columnNotice}`;
+    }
+    const sections = groups.map(group => `**${heading(group.values)} (${group.rows.length})**\n\n${table(group.rows)}`);
     return `${introduction} Chia theo ${groupLabel} thành **${groups.length}** nhóm.${orderingNotice}\n\n${sections.join('\n\n')}${missingNotice}${columnNotice}${scopeNotice}`;
   }
   if (rows.length === 1 && !options.forceTable) {
@@ -175,9 +193,9 @@ function buildSqlRowsFallbackReply(sqlCall, displayNames = {}, options = {}) {
       const top = orderBy[0], others = columns.filter(column => column !== top?.column);
       if (options.ranked && top && columns.includes(top.column) && others.length === 1 && columns.length === 2) {
         const label = uniqueLabels[columns.indexOf(top.column)];
-        return `**${valueCell(others[0], rows[0][others[0]])}** có ${lowerFirst(label)} ${top.desc ? 'cao nhất' : 'thấp nhất'}${options.scope || ''}: **${valueCell(top.column, rows[0][top.column])}**.${missingNotice}${scopeNotice}`;
+        return `**${valueCell(others[0], rows[0][others[0]])}** có ${lowerFirst(label)}${spoken.after('với', label)} ${top.desc ? 'cao nhất' : 'thấp nhất'}: **${valueCell(top.column, rows[0][top.column])}**.${missingNotice}${scopeNotice}`;
       }
-      introduction = `Kết quả${options.scope || ''}:`; orderingNotice = '';
+      introduction = `Kết quả${spoken.after('với')}:`; orderingNotice = '';
     }
     const details = columns.map((column, index) => `- **${markdownCell(uniqueLabels[index])}:** ${valueCell(column, rows[0]?.[column])}`).join('\n');
     return `${introduction}${orderingNotice}\n\n${details}${missingNotice}${columnNotice}${scopeNotice}`;

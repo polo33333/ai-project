@@ -37,10 +37,15 @@ function build(selection, { include = [], policy = null, dictionary = require('.
     .filter(relation => relation.columnPairs?.length && ['many-to-one', 'one-to-one'].includes(relation.cardinality || relation.relationType));
   const byName = new Map(all.filter(table => !isHidden(table)).map(table => [key(table.tableName), table]));
   // `include` adds tables of the previous contract; they must still be authorized.
-  const selected = [...new Set([...(selection.selectedTables || []), ...include].map(key))].filter(name => byName.has(name));
-  const names = new Set(selected);
-  for (const name of selected) {
-    for (const relation of verified) if (key(relation.sourceTable) === name && byName.has(key(relation.targetTable)) && names.size < MAX_TABLES) names.add(key(relation.targetTable));
+  // Each group has its own room: the seven license tables of the previous question must not push
+  // out the lookups of this one (live 22/12: "chia trạm BTS theo công nghệ của Viettel" lost T_Organization).
+  const names = new Set();
+  for (const tables of [selection.selectedTables || [], include]) {
+    const group = new Set(tables.map(key).filter(name => byName.has(name)));
+    for (const name of [...group]) {
+      for (const relation of verified) if (key(relation.sourceTable) === name && byName.has(key(relation.targetTable)) && group.size < MAX_TABLES) group.add(key(relation.targetTable));
+    }
+    group.forEach(name => names.add(name));
   }
   const tables = new Map();
   for (const name of names) {
@@ -61,7 +66,7 @@ function build(selection, { include = [], policy = null, dictionary = require('.
       .filter(column => column.pk || /(code|name|no)$/i.test(column.name)).map(column => column.name)).filter(field => columns.has(key(field))).slice(0, 8);
     tables.set(name, { tableId: table.tableId, tableName: table.tableName, schemaName: table.schemaName || 'dbo',
       label: model.entity || String(table.tableDescription || '').split(/[.\n]/)[0].slice(0, 80), columns, defaults,
-      grain: model.grain || '', money: (model.monetaryFields || []).filter(field => columns.has(key(field))),
+      grain: model.grain || '', aliases: model.aliases || [], money: (model.monetaryFields || []).filter(field => columns.has(key(field))),
       defaultMeasure: columns.has(key(table.defaultMetric)) ? table.defaultMetric : '',
       dateColumn: columns.has(key(table.defaultTimeColumn)) ? table.defaultTimeColumn : '',
       // Named date conditions whose columns are all visible here (a hidden or blocked column drops the rule).
@@ -75,12 +80,17 @@ function build(selection, { include = [], policy = null, dictionary = require('.
           return group.columns.map(name => [key(name), group]);
         })) });
   }
+  // A table that many different keys lead to (wards, technologies, statuses in one table) holds kinds of things; one
+  // that is mostly reached by one key holds things that own records (a company, a customer). Its parent is no other kind.
+  const keysTo = new Map();
+  for (const relation of verified) if (key(relation.sourceTable) !== key(relation.targetTable)) keysTo.set(key(relation.targetTable), [...(keysTo.get(key(relation.targetTable)) || []), relation.columnPairs.map(pair => key(pair.sourceColumn)).join('+')]);
+  const isShared = table => { const keys = keysTo.get(key(table)) || []; return new Set(keys).size > 1 && Math.max(...keys.map(name => keys.filter(item => item === name).length)) * 2 <= keys.length; };
   const relations = verified.filter(relation => tables.has(key(relation.sourceTable)) && tables.has(key(relation.targetTable))
     && relation.columnPairs.every(pair => tables.get(key(relation.sourceTable)).columns.has(key(pair.sourceColumn))
       && tables.get(key(relation.targetTable)).columns.has(key(pair.targetColumn))))
     .map(relation => ({ id: relation.id, revision: relation.revision, fromTable: tables.get(key(relation.sourceTable)).tableName,
       toTable: tables.get(key(relation.targetTable)).tableName, pairs: relation.columnPairs.map(pair => ({ source: pair.sourceColumn, target: pair.targetColumn })),
-      role: relation.businessRole || '', display: tables.get(key(relation.targetTable)).columns.has(key(relation.displayColumn)) ? relation.displayColumn : '' }));
+      shared: isShared(relation.targetTable), role: relation.businessRole || '', display: tables.get(key(relation.targetTable)).columns.has(key(relation.displayColumn)) ? relation.displayColumn : '' }));
   // A metric is offered when its table, measure and date are in the catalog;
   // its fixed conditions may use columns not shown to the model, never blocked ones.
   const offered = (metrics || approvedMetrics(dbSourceId)).flatMap(metric => {
@@ -97,6 +107,18 @@ function build(selection, { include = [], policy = null, dictionary = require('.
   return { dbSourceId, tables, relations, metrics: offered };
 }
 
+// One table in a few words for OTHER TABLES: its default list and its dates, with their labels.
+function brief(catalog, tableName) {
+  const entry = table(catalog, tableName);
+  if (!entry) return '';
+  const named = item => `${item.name}${item.label ? ` "${item.label}"` : ''}`;
+  const dates = [...entry.columns.values()].filter(item => /^(date|datetime|datetime2|smalldatetime|datetimeoffset)$/.test(item.type)
+    && !/^(created|updated|modified|deleted|inserted)/i.test(item.name) && !/^(ngày|thời gian) (tạo|cập nhật|sửa|xóa)/i.test(item.label));
+  const shown = entry.defaults.map(name => entry.columns.get(key(name))).filter(item => item && !item.pk && !dates.includes(item)).slice(0, 3);
+  return [shown.length && shown.map(named).join(', '), dates.length && `dates: ${dates.slice(0, 3).map(named).join(', ')}`,
+    entry.dateColumn && `business date: ${entry.dateColumn}`].filter(Boolean).join('; ');
+}
+
 function metric(catalog, id) { return (catalog.metrics || []).find(item => key(item.id) === key(id)) || null; }
 
 function table(catalog, name) { return catalog.tables.get(key(name)) || null; }
@@ -105,6 +127,15 @@ function column(catalog, tableName, columnName) { return table(catalog, tableNam
 function foreignKey(catalog, tableName, columnName) {
   const matches = catalog.relations.filter(relation => key(relation.fromTable) === key(tableName) && key(relation.pairs[0].source) === key(columnName));
   return matches.length === 1 ? matches[0] : null;
+}
+
+// The table a verified foreign key leads to, whether or not this catalog loaded it.
+function lookupTarget(dbSourceId, tableName, columnName, { relationships = require('../../services/relationship_service') } = {}) {
+  const targets = new Set(relationships.verifiedRelationships({ dbSourceId })
+    .filter(relation => ['many-to-one', 'one-to-one'].includes(relation.cardinality || relation.relationType) && relation.columnPairs?.length
+      && key(relation.sourceTable) === key(tableName) && key(relation.columnPairs[0].sourceColumn) === key(columnName))
+    .map(relation => relation.targetTable));
+  return targets.size === 1 ? [...targets][0] : null;
 }
 
 // Compact text for the contract prompt: one line per column, foreign keys
@@ -141,4 +172,4 @@ function describe(catalog) {
   return lines.join('\n');
 }
 
-module.exports = { build, table, column, foreignKey, metric, describe, key };
+module.exports = { lookupTarget, build, table, column, foreignKey, metric, describe, brief, key };

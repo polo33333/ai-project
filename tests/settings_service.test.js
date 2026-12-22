@@ -120,3 +120,31 @@ test('settings expose safe env options with example defaults and preserve CORS l
   assert.equal(byKey('APP_STORAGE_BACKEND').type, 'select');
   assert.equal(byKey('AI_DOCUMENT_CONTEXT_CHARS'), undefined);
 });
+
+test('harness settings kept after Phase 8 are listed with their choices; removed switches are not', t => {
+  const { service, file } = fixture(t, 'ROUTER_MODE=shadow\nTOKEN_CALIBRATION=log\nCONTRACT_SCHEMA=static\nAI_TTFT_TIMEOUT_MS=20000\nAI_GEMINI_THINKING_BUDGET=1024\nHARNESS_RUNTIME=v3\n');
+  const before = service.get();
+  const field = key => before.fields.find(item => item.key === key);
+  assert.deepEqual(field('ROUTER_MODE').options, ['off', 'shadow', 'active']);
+  assert.deepEqual(field('TOKEN_CALIBRATION').options, ['off', 'log', 'on']);
+  assert.deepEqual(field('CONTRACT_SCHEMA').options, ['static', 'dynamic', 'staged']);
+  for (const key of ['ROUTER_MODE', 'TOKEN_CALIBRATION', 'CONTRACT_SCHEMA']) assert.equal(field(key).group, 'Điều phối agent và giới hạn');
+  assert.equal(field('AI_TTFT_TIMEOUT_MS').type, 'number');
+  assert.equal(field('HARNESS_RUNTIME'), undefined);
+  assert.throws(() => service.save({ revision: before.revision, values: { ROUTER_MODE: 'on' } }), error => error.statusCode === 400);
+  service.save({ revision: before.revision, values: { AI_GEMINI_THINKING_BUDGET: '0', TOKEN_CALIBRATION: 'on' } });
+  const text = fs.readFileSync(file, 'utf8');
+  assert.match(text, /^AI_GEMINI_THINKING_BUDGET=0$/m);
+  assert.match(text, /^TOKEN_CALIBRATION=on$/m);
+});
+
+test('the running harness version is shown read-only and cannot be saved', t => {
+  const { service } = fixture(t, 'HARNESS_PIPELINE=v2\n');
+  const before = service.get();
+  const field = before.fields.find(item => item.key === 'HARNESS_VERSION');
+  assert.equal(field.readOnly, true);
+  assert.equal(field.group, 'Điều phối agent và giới hạn');
+  assert.match(field.value, /^v3 · pipeline dữ liệu v[12]$/);
+  assert.equal(field.source, 'Tiến trình đang chạy');
+  assert.throws(() => service.save({ revision: before.revision, values: { HARNESS_VERSION: 'v2' } }), error => error.statusCode === 400);
+});

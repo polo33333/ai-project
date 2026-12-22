@@ -67,6 +67,10 @@ function rankResultsForTemporalGrounding(results = [], grounding = {}) {
     .map(entry => entry.item);
 }
 
+function isBlockedPage(status, html = '') {
+  return status === 202 || /anomaly-modal|challenge-form/i.test(String(html));
+}
+
 function parseResults(html = '', limit = 5) {
   return String(html).split(/class="result\s+results_links[^\"]*"/i).slice(1).map(block => {
     const link = block.match(/class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i)
@@ -77,23 +81,87 @@ function parseResults(html = '', limit = 5) {
   }).filter(item => item?.title && /^https?:\/\//i.test(item.url)).slice(0, limit);
 }
 
+// ── Search services ────────────────────────────────────────────────────────────────
+// WEB_SEARCH_PROVIDER picks the service. duckduckgo reads its HTML result page and needs no key, but it
+// refuses automated queries it distrusts. brave and tavily are search APIs with a key (WEB_SEARCH_API_KEY,
+// sent in a header, never in the address). searxng is a self-hosted instance with JSON output turned on.
+// WEB_SEARCH_ENDPOINT overrides the address; brave and tavily ignore the old DuckDuckGo address.
+const PROVIDERS = {
+  duckduckgo: { endpoint: 'https://html.duckduckgo.com/html/', key: false },
+  brave: { endpoint: 'https://api.search.brave.com/res/v1/web/search', key: true },
+  tavily: { endpoint: 'https://api.tavily.com/search', key: true },
+  searxng: { endpoint: '', key: false }
+};
+const PROVIDER_NAMES = { duckduckgo: 'DuckDuckGo', brave: 'Brave Search', tavily: 'Tavily', searxng: 'SearXNG' };
+
+function searchSettings(env = process.env) {
+  const provider = String(env.WEB_SEARCH_PROVIDER || 'duckduckgo').trim().toLowerCase();
+  const service = PROVIDERS[provider];
+  if (!service) throw new Error(`WEB_SEARCH_PROVIDER không hợp lệ: ${provider}. Chọn ${Object.keys(PROVIDERS).join(', ')}.`);
+  const configured = String(env.WEB_SEARCH_ENDPOINT || '').trim();
+  const endpoint = configured && !(service.key && /duckduckgo\.com/i.test(configured)) ? configured : service.endpoint;
+  if (!endpoint) throw new Error(`WEB_SEARCH_ENDPOINT chưa được cấu hình cho ${PROVIDER_NAMES[provider]}.`);
+  const apiKey = String(env.WEB_SEARCH_API_KEY || '').trim();
+  if (service.key && !apiKey) throw Object.assign(new Error(`Chưa có khóa API tìm kiếm (WEB_SEARCH_API_KEY) cho ${PROVIDER_NAMES[provider]}.`), { code: 'WEB_SEARCH_NOT_CONFIGURED' });
+  return { provider, name: PROVIDER_NAMES[provider], endpoint, apiKey };
+}
+
+function withQuery(endpoint, params) {
+  const url = new URL(endpoint);
+  Object.entries(params).forEach(([key, value]) => url.searchParams.set(key, String(value)));
+  return url.href;
+}
+
+// One request per service, and the results in one shape: { title, url, snippet }.
+function requestFor({ provider, endpoint, apiKey }, query, limit) {
+  const agent = { 'User-Agent': 'Mozilla/5.0 (compatible; KnowledgeHub/1.0)' };
+  if (provider === 'brave') return { url: withQuery(endpoint, { q: query, count: limit }), init: { headers: { ...agent, Accept: 'application/json', 'X-Subscription-Token': apiKey } } };
+  if (provider === 'tavily') return { url: endpoint, init: { method: 'POST', headers: { ...agent, 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({ query, max_results: limit, search_depth: 'basic' }) } };
+  if (provider === 'searxng') return { url: withQuery(new URL('search', endpoint.endsWith('/') ? endpoint : `${endpoint}/`).href, { q: query, format: 'json' }), init: { headers: { ...agent, Accept: 'application/json' } } };
+  const separator = endpoint.includes('?') ? '&' : '?';
+  return { url: `${endpoint}${separator}q=${encodeURIComponent(query)}`, init: { headers: agent } };
+}
+
+function parseJsonResults(provider, body, limit) {
+  const items = provider === 'brave' ? body?.web?.results : body?.results;
+  return (Array.isArray(items) ? items : []).map(item => ({
+    title: decodeHtml(item?.title || ''), url: String(item?.url || ''),
+    snippet: decodeHtml(item?.description || item?.content || '')
+  })).filter(item => item.title && /^https?:\/\//i.test(item.url)).slice(0, limit);
+}
+
+function httpError(name, status) {
+  const reason = status === 401 || status === 403 ? 'khóa API không hợp lệ hoặc không có quyền'
+    : status === 429 ? 'đã hết hạn mức hoặc gọi quá nhanh' : `lỗi HTTP ${status}`;
+  return Object.assign(new Error(`${name} từ chối tìm kiếm: ${reason}.`), { code: 'WEB_SEARCH_HTTP', status });
+}
+
 async function search(query, { signal = null } = {}) {
-  const endpoint = process.env.WEB_SEARCH_ENDPOINT;
+  const settings = searchSettings();
   const timeoutMs = Number(process.env.WEB_SEARCH_TIMEOUT_MS || process.env.AI_DEFAULT_TIMEOUT_MS);
   const limit = Math.max(1, Math.min(10, Number(process.env.WEB_SEARCH_MAX_RESULTS) || 5));
-  if (!endpoint) throw new Error('WEB_SEARCH_ENDPOINT chưa được cấu hình.');
-  await require('../governance/context').refresh(`web:${new URL(endpoint).origin}`);
+  await require('../governance/context').refresh(`web:${new URL(settings.endpoint).origin}`);
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) controller.abort(); else signal?.addEventListener('abort', abort, { once: true });
   const timer = Number.isFinite(timeoutMs) && timeoutMs > 0 ? setTimeout(abort, timeoutMs) : null;
   try {
-    const separator = endpoint.includes('?') ? '&' : '?';
-    const response = await fetch(`${endpoint}${separator}q=${encodeURIComponent(query)}`, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; KnowledgeHub/1.0)' }, signal: controller.signal
-    });
-    if (!response.ok) throw new Error(`Web search HTTP ${response.status}`);
-    return parseResults(await response.text(), limit);
+    const request = requestFor(settings, query, limit);
+    const response = await fetch(request.url, { ...request.init, signal: controller.signal });
+    if (!response.ok) throw httpError(settings.name, response.status);
+    if (settings.provider !== 'duckduckgo') {
+      let body;
+      try { body = await response.json(); } catch (_) { throw new Error(`${settings.name} trả về dữ liệu không đọc được.`); }
+      return parseJsonResults(settings.provider, body, limit);
+    }
+    const html = await response.text(), results = parseResults(html, limit);
+    // DuckDuckGo answers automated queries it distrusts with a check page (HTTP 202, no results): say so,
+    // instead of "nothing found", so the cause is visible in the chat and the flow diagram.
+    if (!results.length && isBlockedPage(response.status, html)) {
+      throw Object.assign(new Error('Dịch vụ tìm kiếm đang chặn truy vấn tự động (trả trang xác minh), chưa lấy được kết quả.'), { code: 'WEB_SEARCH_BLOCKED' });
+    }
+    return results;
   } finally {
     if (timer) clearTimeout(timer);
     signal?.removeEventListener('abort', abort);
@@ -184,6 +252,6 @@ async function readPages(results = [], { signal = null, fetchImpl, lookup } = {}
 
 module.exports = {
   readPages, readPage, publicUrl, privateAddress, pageText,
-  search, parseResults, buildContextualQuery, getVietnamDateContext,
+  search, searchSettings, parseResults, parseJsonResults, isBlockedPage, buildContextualQuery, getVietnamDateContext,
   getTemporalGrounding, groundTemporalQuery, rankResultsForTemporalGrounding
 };

@@ -27,7 +27,8 @@
 
     <div class="ai-report-section-title"><i class="fa-solid fa-sliders"></i> Khai báo hoặc cập nhật Provider</div>
     <p class="module-section-description">Thiết lập kết nối, chọn model và xác định độ ưu tiên khi hệ thống xử lý yêu cầu.</p>
-    <form onsubmit="return false;" class="provider-form-grid" id="page-provider-form">
+    <form onsubmit="return false;" class="provider-form" id="page-provider-form">
+      <div class="provider-form-grid">
       <div>
         <label class="form-label">Tên AI Provider</label>
         <input type="text" class="form-control" id="page-new-prov-name" placeholder="VD: Google Gemini 2.5 Flash">
@@ -77,6 +78,8 @@
         <label class="form-label">Giá token đầu ra, gồm suy luận (USD / 1 triệu)</label>
         <input type="number" class="form-control" id="page-new-prov-output-cost" min="0" step="0.0001" placeholder="Để trống: bằng giá đầu vào">
       </div>
+      </div>
+      <div class="provider-form-grid provider-advanced-grid" id="page-provider-advanced" hidden>
       <div>
         <label class="form-label">Giá token đầu vào đã lưu đệm (USD / 1 triệu)</label>
         <input type="number" class="form-control" id="page-new-prov-cached-cost" min="0" step="0.0001" placeholder="Để trống: bằng giá đầu vào">
@@ -112,6 +115,27 @@
           <option value="reject">Không nhận dữ liệu nội bộ</option>
         </select>
       </div>
+      <div>
+        <label class="form-label" for="page-new-prov-deployment">Nơi chạy model</label>
+        <select class="form-control" id="page-new-prov-deployment" title="Để “Tự suy ra” thì hệ thống xét theo địa chỉ: máy này hoặc mạng nội bộ là cục bộ, còn lại là đám mây.">
+          <option value="">Tự suy ra theo địa chỉ</option>
+          <option value="local">Chạy cục bộ</option>
+          <option value="private">Mạng nội bộ</option>
+          <option value="cloud">Đám mây</option>
+        </select>
+      </div>
+      <div>
+        <label class="form-label" for="page-new-prov-group">Nhóm model</label>
+        <input type="text" class="form-control" id="page-new-prov-group" maxlength="64" placeholder="Không thuộc nhóm" title="Khi người dùng khóa một provider, hệ thống chỉ được chuyển sang provider cùng nhóm.">
+      </div>
+      <div>
+        <label class="form-label" for="page-new-prov-concurrency">Số lời gọi đồng thời</label>
+        <input type="number" class="form-control" id="page-new-prov-concurrency" min="1" max="64" step="1" placeholder="Theo họ model" title="Từ 1 đến 64. Để trống để dùng giá trị theo họ model.">
+      </div>
+      <div class="provider-profile-overrides">
+        <label class="form-label" for="page-new-prov-overrides">Ghi đè hồ sơ năng lực (JSON, tùy chọn)</label>
+        <textarea class="form-control" id="page-new-prov-overrides" rows="3" spellcheck="false" placeholder='Ví dụ: {"vision": false, "tools": {"native": true}}' title="Chỉ nhận các trường: contextWindow, maxOutputTokens, tools, structured, reasoning, streaming, vision, caching, limits, promptPack. Để trống để bỏ ghi đè."></textarea>
+      </div>
       <div class="provider-ollama-only" style="display: none;">
         <label class="form-label" for="page-new-prov-temperature">Độ ngẫu nhiên (Ollama)</label>
         <input type="number" class="form-control" id="page-new-prov-temperature" min="0" max="2" step="0.05" placeholder="Theo cài đặt chung" title="Từ 0 đến 2. Để trống để dùng cài đặt chung LOCAL_MODEL_TEMPERATURE.">
@@ -128,7 +152,12 @@
         <label class="form-label" for="page-new-prov-keepalive">Thời gian giữ model (Ollama)</label>
         <input type="text" class="form-control" id="page-new-prov-keepalive" placeholder="Theo cài đặt chung, ví dụ 10m" title="Ví dụ 10m, 1h; -1m giữ model trong bộ nhớ mãi. Để trống để dùng LOCAL_MODEL_KEEP_ALIVE.">
       </div>
+      </div>
       <div class="provider-form-actions">
+        <button type="button" class="provider-advanced-toggle" id="page-provider-advanced-toggle" aria-expanded="false" aria-controls="page-provider-advanced" onclick="toggleProviderAdvanced()">
+          <i class="fa-solid fa-gear"></i> Tùy chọn nâng cao <i class="fa-solid fa-chevron-down provider-advanced-caret"></i>
+        </button>
+        <span class="provider-form-actions-spacer"></span>
         <button class="btn-primary" id="page-provider-save-btn" onclick="savePageNewAiProvider()">
           <i class="fa-solid fa-floppy-disk"></i> <span id="page-provider-save-label">Lưu provider</span>
         </button>

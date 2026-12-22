@@ -859,6 +859,7 @@ class ToolRegistry {
           query,
           retrieval: rag.summarize(retrieval),
           totalResults: results.length,
+          ...(retrieval.mode === 'not_found' ? { message: 'Không có đoạn tài liệu nào đủ liên quan: các tài liệu được phép truy cập không đề cập nội dung này.' } : {}),
           documents: results.map(r => ({
             score: Math.round((r.score || 0) * 100) / 100,
             text: r.payload?.fullText || r.payload?.text || r.payload?.content || '',

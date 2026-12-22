@@ -57,6 +57,7 @@ function ragRow(payload, diagnostics, usage) {
   return { mode, method: retrieval.method || null,
     degraded: Boolean(retrieval.degraded || /degraded/.test(mode || '')),
     empty: (v2 ? v2.found : retrieval.found ?? selection.citationEvidence?.length) === 0,
+    notFound: mode === 'not_found',
     citationRepair: usage.some(step => step.stage === 'v2_document_repair') || Number(diagnostics.executionBudget?.repairAttempts) > 0,
     unsupportedClaims: claims ? Number(claims.unsupported) || 0 : (payload.citationValidation?.unsupportedClaims || []).length,
     claimsChecked: Boolean(claims || payload.citationValidation?.unsupportedClaims) };
@@ -88,9 +89,98 @@ function toRow(record) {
     metrics: compiled?.operation === 'aggregate' ? compiled.metrics || [] : null,
     rag: ragRow(payload, diagnostics, usage),
     routing: (diagnostics.steps || []).filter(step => step.type === 'ROUTING_DECISION').at(-1) || null,
+    calls: usage.map(step => ({ providerId: step.providerId || null, model: step.model || null, stage: step.stage || 'unknown',
+      durationMs: number(step.durationMs), ttftMs: number(step.ttftMs), outputTokens: number(step.outputTokens),
+      inputTokens: step.usageAvailable === false ? null : number(step.inputTokens), estimated: number(step.inputTokensEstimated), repair: /_repair$/.test(step.stage || '') || Number(step.repairAttempt) > 0 })),
+    retries: (diagnostics.steps || []).filter(step => step.type === 'PROVIDER_RETRY').map(step => ({ providerId: step.providerId || null, errorClass: step.errorClass || classOfStatus(step.status) })),
+    gaveUp: (diagnostics.steps || []).filter(step => step.type === 'PROVIDER_GAVE_UP').map(step => ({ providerId: step.providerId || null, errorClass: step.errorClass || 'unknown', reason: step.reason || null, code: step.code || null })),
+    switches: (payload.providerFallbacks || []).map(item => item.fromProviderId || null),
+    outputModes: (diagnostics.steps || []).filter(step => step.type === 'STRUCTURED_OUTPUT' || step.type === 'TOOL_MODE').map(step => ({ stage: step.stage || 'unknown', mode: `${step.type === 'TOOL_MODE' ? 'tool:' : ''}${step.mode || 'unknown'}` })),
+    tools: (payload.toolCalls || []).map(call => ({ name: call.name || call.toolName || 'unknown', success: call.success !== false, durationMs: number(call.durationMs),
+      timeout: /timeout|timed out|hết thời gian/i.test(String(call.error?.code || call.error?.message || call.error || '')) })),
+    contractCache: { hit: (diagnostics.steps || []).some(step => step.type === 'V2_CONTRACT_CACHE'), asked: usage.some(step => step.stage === 'v2_contract') },
     failures, stages: usage.map(step => ({ stage: step.stage || 'unknown', inputTokens: Number(step.inputTokens) || 0, calls: Number(step.calls) || 1,
       cachedInputTokens: Number(step.cachedInputTokens) || 0, reasoningTokens: Number(step.reasoningTokens) || 0, outputTokens: Number(step.outputTokens) || 0 }))
   };
+}
+
+const number = value => (value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value));
+const classOfStatus = status => (Number(status) === 429 ? 'rate_limit' : Number(status) >= 500 ? 'overloaded' : status ? 'invalid_request' : 'unknown');
+
+// Phase 6.7 (04 §H.7): per model, per tool, per purpose, the harness's own time, the token
+// estimate error and the contract cache. Fields a trace does not carry (older audit records,
+// calls recorded before the gateway, without its timings) count as missing, never as zero.
+function modelMetrics(rows) {
+  const calls = rows.flatMap(row => row.calls || []);
+  const keys = [...new Set([...calls.map(call => call.providerId), ...rows.flatMap(row => [...(row.retries || []), ...(row.gaveUp || [])].map(item => item.providerId))].filter(Boolean))];
+  return keys.map(providerId => {
+    const own = calls.filter(call => call.providerId === providerId);
+    const failed = rows.flatMap(row => row.gaveUp || []).filter(item => item.providerId === providerId);
+    const speeds = own.filter(call => call.outputTokens > 0 && call.durationMs > (call.ttftMs || 0) && call.ttftMs !== null)
+      .map(call => call.outputTokens / ((call.durationMs - call.ttftMs) / 1000));
+    const errors = Object.fromEntries(countBy(failed, item => item.errorClass).map(item => [item.name, item.count]));
+    return { providerId, model: own.find(call => call.model)?.model || null, calls: own.length, failedCalls: failed.length,
+      errorRate: share(failed.length, own.length + failed.length), errors,
+      latencyMs: { p50: quantile(own.map(call => call.durationMs), 0.5), p95: quantile(own.map(call => call.durationMs), 0.95) },
+      ttftMs: { p50: quantile(own.map(call => call.ttftMs), 0.5), measured: own.filter(call => call.ttftMs !== null).length },
+      outputTokensPerSecond: speeds.length ? +quantile(speeds, 0.5).toFixed(1) : null,
+      retries: rows.flatMap(row => row.retries || []).filter(item => item.providerId === providerId).length,
+      switchesAway: rows.flatMap(row => row.switches || []).filter(id => id === providerId).length,
+      circuitRejections: failed.filter(item => item.code === 'CIRCUIT_OPEN' || item.reason === 'circuit_open').length };
+  }).sort((a, b) => b.calls - a.calls);
+}
+
+function toolMetrics(rows) {
+  const calls = rows.flatMap(row => row.tools || []);
+  return countBy(calls, call => call.name).map(({ name, count }) => {
+    const own = calls.filter(call => call.name === name);
+    return { name, calls: count, successRate: share(own.filter(call => call.success).length, count),
+      p95Ms: quantile(own.map(call => call.durationMs), 0.95), timeouts: own.filter(call => call.timeout).length };
+  });
+}
+
+function purposeMetrics(rows) {
+  const calls = rows.flatMap(row => row.calls || []);
+  const modes = rows.flatMap(row => row.outputModes || []);
+  return countBy(calls, call => call.stage.replace(/_repair$/, '')).map(({ name, count }) => ({ purpose: name, calls: count,
+    repairs: calls.filter(call => call.stage.replace(/_repair$/, '') === name && call.repair).length,
+    // Success per purpose: the requests using it that ended SUCCESS.
+    successRate: share(rows.filter(row => (row.calls || []).some(call => call.stage.replace(/_repair$/, '') === name) && row.status === 'SUCCESS').length,
+      rows.filter(row => (row.calls || []).some(call => call.stage.replace(/_repair$/, '') === name)).length),
+    outputModes: Object.fromEntries(countBy(modes.filter(item => item.stage.replace(/_repair$/, '') === name), item => item.mode).map(item => [item.name, item.count])) }));
+}
+
+// Harness cost = whole request − model time − SQL time − external tool time (04 §H.7). Only
+// requests whose model calls all carry a duration count; parallel SQL can overlap, so a
+// negative remainder is left out rather than shown as zero.
+const EXTERNAL = /^(mcp_|web_|http_|fetch_)/;
+function harnessCost(rows) {
+  const values = rows.filter(row => Number.isFinite(row.latencyMs) && (row.calls || []).length && row.calls.every(call => call.durationMs !== null)).map(row => {
+    const model = row.calls.reduce((sum, call) => sum + call.durationMs, 0);
+    const sql = (row.tools || []).filter(call => call.name === 'execute_sql_query').reduce((sum, call) => sum + (call.durationMs || 0), 0);
+    const external = (row.tools || []).filter(call => EXTERNAL.test(call.name)).reduce((sum, call) => sum + (call.durationMs || 0), 0);
+    return row.latencyMs - model - sql - external;
+  });
+  const kept = values.filter(value => value >= 0);
+  return { ...summary(kept), overlapping: values.length - kept.length };
+}
+
+// (estimate − reported) / reported for calls whose provider reported input tokens.
+function tokenEstimateError(rows) {
+  const calls = rows.flatMap(row => row.calls || []).filter(call => call.inputTokens > 0 && call.estimated !== null);
+  const error = call => (call.estimated - call.inputTokens) / call.inputTokens;
+  const byModel = countBy(calls, call => call.model || call.providerId).map(({ name, count }) => {
+    const own = calls.filter(call => (call.model || call.providerId) === name).map(error);
+    return { model: name, calls: count, medianError: +quantile(own, 0.5).toFixed(3), p90AbsError: +quantile(own.map(Math.abs), 0.9).toFixed(3) };
+  });
+  const all = calls.map(error);
+  return { calls: calls.length, medianError: all.length ? +quantile(all, 0.5).toFixed(3) : null, p90AbsError: all.length ? +quantile(all.map(Math.abs), 0.9).toFixed(3) : null, byModel };
+}
+
+function contractCacheMetrics(rows) {
+  const asked = rows.filter(row => row.contractCache && (row.contractCache.hit || row.contractCache.asked));
+  const hits = asked.filter(row => row.contractCache.hit).length;
+  return { requests: asked.length, hits, hitRate: share(hits, asked.length) };
 }
 
 function aggregate(rows) {
@@ -112,6 +202,8 @@ function ragMetrics(rows) {
     partialRate: share(turns.filter(row => row.status === 'PARTIAL').length, turns.length),
     citationRepairRate: share(turns.filter(row => row.rag.citationRepair).length, turns.length),
     emptyRetrievalRate: share(turns.filter(row => row.rag.empty).length, turns.length),
+    // Answered "not in the documents" by the evidence check (knowledge/rag/evidence.js), no model call in v2.
+    notFoundRate: share(turns.filter(row => row.rag.notFound).length, turns.length),
     degradedRate: share(turns.filter(row => row.rag.degraded).length, turns.length),
     // Share of checked answers with a cited number, date, code or link missing from its passage.
     unsupportedClaimRate: share(checked.filter(row => row.rag.unsupportedClaims > 0).length, checked.length), claimsChecked: checked.length,
@@ -158,6 +250,9 @@ function computeMetrics(records = [], { since = null, until = null, excludeSessi
       metricShare: share(rows.filter(row => row.metrics?.length).length, rows.filter(row => row.metrics).length) },
     rag: ragMetrics(rows),
     routing: routingMetrics(rows),
+    // Phase 6.7.
+    models: modelMetrics(rows), tools: toolMetrics(rows), purposes: purposeMetrics(rows),
+    harnessCostMs: harnessCost(rows), tokenEstimate: tokenEstimateError(rows), contractCache: contractCacheMetrics(rows),
     metrics: countBy(rows.filter(row => row.metrics), row => row.metrics.length ? row.metrics : '(không qua chỉ tiêu)'),
     routes: countBy(rows, row => row.route).map(item => ({ ...item, ...aggregate(rows.filter(row => row.route === item.name)) })),
     fallbackCodes: countBy(rows.filter(row => row.fallbackCode), row => row.fallbackCode),
@@ -184,4 +279,4 @@ function computeMetrics(records = [], { since = null, until = null, excludeSessi
   };
 }
 
-module.exports = { computeMetrics, parseTime, route, toRow, quantile, ragMetrics, routingMetrics };
+module.exports = { computeMetrics, parseTime, route, toRow, quantile, ragMetrics, routingMetrics, modelMetrics, toolMetrics, purposeMetrics, harnessCost, tokenEstimateError, contractCacheMetrics };

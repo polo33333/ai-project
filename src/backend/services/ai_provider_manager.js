@@ -52,6 +52,61 @@ function optionalPrices(data = {}) {
   return result;
 }
 
+// Profile fields of a provider record (docs/harness-upgrade/04 §A.3, checklist 4.8). Old records
+// have none: deployment and protocol are then worked out when the record is read
+// (llm/profiles/registry.js) and nothing is written back. An empty value removes a field, so it
+// is derived again.
+const PROTOCOLS = ['openai_chat', 'openai_responses', 'gemini', 'anthropic', 'ollama'];
+const OVERRIDE_KEYS = ['contextWindow', 'maxOutputTokens', 'tools', 'structured', 'reasoning', 'streaming', 'vision', 'caching', 'limits', 'promptPack'];
+function applyProfileFields(target, data) {
+  const clear = value => value === null || value === '';
+  if (data.deployment !== undefined) {
+    if (clear(data.deployment)) delete target.deployment;
+    else if (['local', 'private', 'cloud'].includes(data.deployment)) target.deployment = data.deployment;
+    else throw new Error('Nơi chạy model chỉ nhận local, private hoặc cloud.');
+  }
+  if (data.protocol !== undefined) {
+    if (clear(data.protocol)) delete target.protocol;
+    else if (PROTOCOLS.includes(data.protocol)) target.protocol = data.protocol;
+    else throw new Error(`Giao thức chỉ nhận: ${PROTOCOLS.join(', ')}.`);
+  }
+  if (data.modelGroup !== undefined) {
+    const value = String(data.modelGroup ?? '').trim();
+    if (!value) delete target.modelGroup;
+    else if (value.length > 64) throw new Error('Tên nhóm model tối đa 64 ký tự.');
+    else target.modelGroup = value;
+  }
+  if (data.concurrency !== undefined) {
+    if (clear(data.concurrency)) delete target.concurrency;
+    else {
+      const value = Number(data.concurrency);
+      if (!Number.isInteger(value) || value < 1 || value > 64) throw new Error('Số lời gọi đồng thời phải là số nguyên từ 1 đến 64.');
+      target.concurrency = value;
+    }
+  }
+  if (data.profileOverrides !== undefined) {
+    if (clear(data.profileOverrides)) { delete target.profileOverrides; return; }
+    let value = data.profileOverrides;
+    if (typeof value === 'string') { try { value = JSON.parse(value); } catch { throw new Error('Ghi đè hồ sơ phải là JSON hợp lệ.'); } }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Ghi đè hồ sơ phải là một đối tượng JSON.');
+    const unknown = Object.keys(value).filter(key => !OVERRIDE_KEYS.includes(key));
+    if (unknown.length) throw new Error(`Ghi đè hồ sơ có trường không hỗ trợ: ${unknown.join(', ')}.`);
+    if (JSON.stringify(value).length > 4000) throw new Error('Ghi đè hồ sơ quá dài.');
+    target.profileOverrides = value;
+  }
+}
+
+// The merged profile in a form the admin page shows: each field with the layer it came from.
+function profileSummary(provider) {
+  try {
+    const profile = require('../llm/profiles/registry').profileOf(provider);
+    const { sources, fingerprint, ...fields } = profile;
+    return { ...fields, sources, fingerprint, detectedAt: provider.profileDetected?.at || null, detectProbes: provider.profileDetected?.probes || null };
+  } catch (error) {
+    return { error: String(error.message).slice(0, 200) };
+  }
+}
+
 class AiProviderManager {
   constructor() {
     const defaultProviders = [
@@ -113,9 +168,16 @@ class AiProviderManager {
     if (!provider) return null;
     const allowed = ['id', 'name', 'type', 'apiFormat', 'executionClass', 'baseUrl', 'model',
       'supportsToolCalling', 'supportsJsonToolCalling', 'useForAttachments', 'contextWindow', 'outputReserve', 'priority', 'isActive', 'status', 'tokenCost', 'outputCost', 'cachedInputCost',
-      'temperature', 'think', 'keepAlive', 'rejectInternalData'];
+      'temperature', 'think', 'keepAlive', 'rejectInternalData', 'modelGroup', 'concurrency', 'profileOverrides'];
     const result = {};
     for (const key of allowed) result[key] = provider[key];
+    // Stored when the administrator set them, otherwise worked out from the record.
+    const registry = require('../llm/profiles/registry');
+    result.deployment = registry.deploymentOf(provider);
+    result.deploymentSource = provider.deployment ? 'admin' : 'derived';
+    try { result.protocol = registry.protocolOf(provider); } catch { result.protocol = provider.protocol || null; }
+    result.protocolSource = provider.protocol ? 'admin' : 'derived';
+    result.profile = profileSummary(provider);
     result.hasApiKey = Boolean(provider.apiKey);
     result.apiKeyMasked = provider.apiKey ? `${String(provider.apiKey).slice(0, 4)}••••••••` : 'Không cần API Key';
     return result;
@@ -190,6 +252,7 @@ class AiProviderManager {
     };
 
     applyLocalOptions(newProvider, data);
+    applyProfileFields(newProvider, data);
     validateContextLimits(newProvider);
     this.providers.push(newProvider);
     this.persist();
@@ -213,9 +276,22 @@ class AiProviderManager {
       }
     }
     applyLocalOptions(pending, data);
+    applyProfileFields(pending, data);
     if (data.contextWindow !== undefined || data.outputReserve !== undefined) validateContextLimits(pending);
     Object.assign(target, pending);
-    for (const key of ['temperature', 'think', 'keepAlive']) if (!(key in pending)) delete target[key];
+    for (const key of ['temperature', 'think', 'keepAlive', 'deployment', 'protocol', 'modelGroup', 'concurrency', 'profileOverrides']) if (!(key in pending)) delete target[key];
+    this.persist();
+    return this.publicProvider(target);
+  }
+
+  // "Dò lại" on the admin page: asks the model server what it can do (llm/profiles/detect.js)
+  // and keeps the answer on the record as the "detected" layer. A failed probe is stored too,
+  // so the page can say what could not be learned; it never blocks the provider.
+  async detectCapabilities(providerId, options = {}) {
+    const target = this.providers.find(p => p.id === providerId);
+    if (!target) throw new Error('Provider không tồn tại!');
+    const result = await require('../llm/profiles/detect').detect(target, options);
+    target.profileDetected = result;
     this.persist();
     return this.publicProvider(target);
   }

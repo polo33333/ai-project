@@ -1,0 +1,2605 @@
+{
+ "o:json": {
+  "requests": [
+   {
+    "url": "https://api.example.test/v1/chat/completions",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer k"
+    },
+    "body": {
+     "model": "gpt-4o-mini",
+     "messages": [
+      {
+       "role": "system",
+       "content": "Bạn là trợ lý dữ liệu."
+      },
+      {
+       "role": "system",
+       "content": "Hôm nay là 19/12/2026."
+      },
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?",
+       "images": [
+        {
+         "mimeType": "image/png",
+         "data": "iVBORw0KGgo="
+        }
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "c1",
+         "type": "function",
+         "function": {
+          "name": "plan_query",
+          "arguments": "{\"kind\":\"data\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "tool_call_id": "c1",
+       "name": "plan_query",
+       "content": "{\"rows\":[{\"n\":12}]}"
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      }
+     ],
+     "temperature": 0.3,
+     "max_tokens": 2048,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "plan_query",
+        "description": "Lập hợp đồng truy vấn",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "kind": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     ],
+     "tool_choice": "auto"
+    }
+   }
+  ],
+  "answer": {
+   "role": "assistant",
+   "reasoning_content": "đếm",
+   "content": "Có 3 trạm.",
+   "tool_calls": null,
+   "finish_reason": "stop",
+   "usage": {
+    "inputTokens": 50,
+    "outputTokens": 5,
+    "totalTokens": 55
+   }
+  },
+  "events": []
+ },
+ "o:stream": {
+  "requests": [
+   {
+    "url": "https://api.example.test/v1/chat/completions",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer k"
+    },
+    "body": {
+     "model": "gpt-4o-mini",
+     "messages": [
+      {
+       "role": "system",
+       "content": "Bạn là trợ lý dữ liệu."
+      },
+      {
+       "role": "system",
+       "content": "Hôm nay là 19/12/2026."
+      },
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?",
+       "images": [
+        {
+         "mimeType": "image/png",
+         "data": "iVBORw0KGgo="
+        }
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "c1",
+         "type": "function",
+         "function": {
+          "name": "plan_query",
+          "arguments": "{\"kind\":\"data\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "tool_call_id": "c1",
+       "name": "plan_query",
+       "content": "{\"rows\":[{\"n\":12}]}"
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      }
+     ],
+     "temperature": 0.3,
+     "max_tokens": 2048,
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "plan_query",
+        "description": "Lập hợp đồng truy vấn",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "kind": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     ],
+     "tool_choice": "auto",
+     "stream": true
+    }
+   }
+  ],
+  "answer": {
+   "role": "assistant",
+   "reasoning_content": "Đang xét",
+   "content": "Có ",
+   "tool_calls": [
+    {
+     "id": "x1",
+     "type": "function",
+     "function": {
+      "name": "plan_query",
+      "arguments": "{\"kind\":\"data\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "usage": {
+    "inputTokens": 9,
+    "outputTokens": 3,
+    "totalTokens": 12
+   }
+  },
+  "events": [
+   [
+    "reasoning",
+    "Đang xét"
+   ],
+   [
+    "answer",
+    "Có "
+   ],
+   [
+    "tool"
+   ],
+   [
+    "tool"
+   ]
+  ]
+ },
+ "o:stream unsupported -> retried without": {
+  "requests": [
+   {
+    "url": "https://api.example.test/v1/chat/completions",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer k"
+    },
+    "body": {
+     "model": "gpt-4o-mini",
+     "messages": [
+      {
+       "role": "system",
+       "content": "Bạn là trợ lý dữ liệu."
+      },
+      {
+       "role": "system",
+       "content": "Hôm nay là 19/12/2026."
+      },
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?",
+       "images": [
+        {
+         "mimeType": "image/png",
+         "data": "iVBORw0KGgo="
+        }
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "c1",
+         "type": "function",
+         "function": {
+          "name": "plan_query",
+          "arguments": "{\"kind\":\"data\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "tool_call_id": "c1",
+       "name": "plan_query",
+       "content": "{\"rows\":[{\"n\":12}]}"
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      }
+     ],
+     "temperature": 0.3,
+     "max_tokens": 2048,
+     "stream": true
+    }
+   },
+   {
+    "url": "https://api.example.test/v1/chat/completions",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer k"
+    },
+    "body": {
+     "model": "gpt-4o-mini",
+     "messages": [
+      {
+       "role": "system",
+       "content": "Bạn là trợ lý dữ liệu."
+      },
+      {
+       "role": "system",
+       "content": "Hôm nay là 19/12/2026."
+      },
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?",
+       "images": [
+        {
+         "mimeType": "image/png",
+         "data": "iVBORw0KGgo="
+        }
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "c1",
+         "type": "function",
+         "function": {
+          "name": "plan_query",
+          "arguments": "{\"kind\":\"data\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "tool_call_id": "c1",
+       "name": "plan_query",
+       "content": "{\"rows\":[{\"n\":12}]}"
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      }
+     ],
+     "temperature": 0.3,
+     "max_tokens": 2048
+    }
+   }
+  ],
+  "answer": {
+   "role": "assistant",
+   "reasoning_content": "đếm",
+   "content": "Có 3 trạm.",
+   "tool_calls": null,
+   "finish_reason": "stop",
+   "usage": {
+    "inputTokens": 50,
+    "outputTokens": 5,
+    "totalTokens": 55
+   }
+  },
+  "events": [
+   [
+    "reasoning",
+    "đếm"
+   ]
+  ]
+ },
+ "o:cut stream": {
+  "requests": [
+   {
+    "url": "https://api.example.test/v1/chat/completions",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer k"
+    },
+    "body": {
+     "model": "gpt-4o-mini",
+     "messages": [
+      {
+       "role": "system",
+       "content": "Bạn là trợ lý dữ liệu."
+      },
+      {
+       "role": "system",
+       "content": "Hôm nay là 19/12/2026."
+      },
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?",
+       "images": [
+        {
+         "mimeType": "image/png",
+         "data": "iVBORw0KGgo="
+        }
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "c1",
+         "type": "function",
+         "function": {
+          "name": "plan_query",
+          "arguments": "{\"kind\":\"data\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "tool_call_id": "c1",
+       "name": "plan_query",
+       "content": "{\"rows\":[{\"n\":12}]}"
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      }
+     ],
+     "temperature": 0.3,
+     "max_tokens": 2048,
+     "stream": true
+    }
+   }
+  ],
+  "answer": {
+   "message": "Provider stream ended before completion"
+  },
+  "events": [
+   [
+    "answer",
+    "Có"
+   ]
+  ]
+ },
+ "o:error body": {
+  "requests": [
+   {
+    "url": "https://api.example.test/v1/chat/completions",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer k"
+    },
+    "body": {
+     "model": "gpt-4o-mini",
+     "messages": [
+      {
+       "role": "system",
+       "content": "Bạn là trợ lý dữ liệu."
+      },
+      {
+       "role": "system",
+       "content": "Hôm nay là 19/12/2026."
+      },
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?",
+       "images": [
+        {
+         "mimeType": "image/png",
+         "data": "iVBORw0KGgo="
+        }
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "c1",
+         "type": "function",
+         "function": {
+          "name": "plan_query",
+          "arguments": "{\"kind\":\"data\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "tool_call_id": "c1",
+       "name": "plan_query",
+       "content": "{\"rows\":[{\"n\":12}]}"
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      }
+     ],
+     "temperature": 0.3,
+     "max_tokens": 2048
+    }
+   }
+  ],
+  "answer": {
+   "message": "OpenAI/compat API HTTP 429: Rate limit | code=rate_limit_exceeded | upstream=x",
+   "status": 429
+  },
+  "events": []
+ },
+ "o:error text": {
+  "requests": [
+   {
+    "url": "https://api.example.test/v1/chat/completions",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer k"
+    },
+    "body": {
+     "model": "gpt-4o-mini",
+     "messages": [
+      {
+       "role": "system",
+       "content": "Bạn là trợ lý dữ liệu."
+      },
+      {
+       "role": "system",
+       "content": "Hôm nay là 19/12/2026."
+      },
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?",
+       "images": [
+        {
+         "mimeType": "image/png",
+         "data": "iVBORw0KGgo="
+        }
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "c1",
+         "type": "function",
+         "function": {
+          "name": "plan_query",
+          "arguments": "{\"kind\":\"data\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "tool_call_id": "c1",
+       "name": "plan_query",
+       "content": "{\"rows\":[{\"n\":12}]}"
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      }
+     ],
+     "temperature": 0.3,
+     "max_tokens": 2048
+    }
+   }
+  ],
+  "answer": {
+   "message": "OpenAI/compat API HTTP 502: <html> bad gateway </html>",
+   "status": 502
+  },
+  "events": []
+ },
+ "r:stream": {
+  "requests": [
+   {
+    "url": "https://api.openai.com/v1/responses",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer k"
+    },
+    "body": {
+     "model": "o4-mini",
+     "input": [
+      {
+       "role": "system",
+       "content": "Bạn là trợ lý dữ liệu."
+      },
+      {
+       "role": "system",
+       "content": "Hôm nay là 19/12/2026."
+      },
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?"
+      },
+      {
+       "type": "function_call",
+       "call_id": "c1",
+       "name": "plan_query",
+       "arguments": "{\"kind\":\"data\"}"
+      },
+      {
+       "type": "function_call_output",
+       "call_id": "c1",
+       "output": "{\"rows\":[{\"n\":12}]}"
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      },
+      {
+       "type": "reasoning",
+       "encrypted_content": "gAAAA",
+       "summary": []
+      },
+      {
+       "type": "function_call",
+       "call_id": "f1",
+       "name": "plan_query",
+       "arguments": "{}"
+      },
+      {
+       "type": "function_call_output",
+       "call_id": "f1",
+       "output": "ok"
+      }
+     ],
+     "stream": true,
+     "store": false,
+     "include": [
+      "reasoning.encrypted_content"
+     ],
+     "reasoning": {
+      "summary": "auto"
+     },
+     "max_output_tokens": 2048,
+     "tools": [
+      {
+       "type": "function",
+       "name": "plan_query",
+       "description": "Lập hợp đồng truy vấn",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "kind": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "answer": {
+   "role": "assistant",
+   "responseItems": [
+    {
+     "type": "reasoning",
+     "encrypted_content": "gAAAA",
+     "summary": []
+    },
+    {
+     "type": "function_call",
+     "call_id": "f1",
+     "name": "plan_query",
+     "arguments": "{}"
+    },
+    {
+     "type": "message",
+     "content": [
+      {
+       "type": "output_text",
+       "text": "Xong"
+      }
+     ]
+    }
+   ],
+   "content": "Xong",
+   "tool_calls": [
+    {
+     "id": "f1",
+     "type": "function",
+     "function": {
+      "name": "plan_query",
+      "arguments": "{}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "usage": {
+    "inputTokens": 3,
+    "outputTokens": 2,
+    "totalTokens": 5
+   }
+  },
+  "events": [
+   [
+    "tool"
+   ],
+   [
+    "reasoning",
+    "Xét bảng"
+   ],
+   [
+    "answer",
+    "Xong"
+   ]
+  ]
+ },
+ "r:failed": {
+  "requests": [
+   {
+    "url": "https://api.openai.com/v1/responses",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer k"
+    },
+    "body": {
+     "model": "o4-mini",
+     "input": [
+      {
+       "role": "system",
+       "content": "Bạn là trợ lý dữ liệu."
+      },
+      {
+       "role": "system",
+       "content": "Hôm nay là 19/12/2026."
+      },
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?"
+      },
+      {
+       "type": "function_call",
+       "call_id": "c1",
+       "name": "plan_query",
+       "arguments": "{\"kind\":\"data\"}"
+      },
+      {
+       "type": "function_call_output",
+       "call_id": "c1",
+       "output": "{\"rows\":[{\"n\":12}]}"
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      }
+     ],
+     "stream": true,
+     "store": false,
+     "include": [
+      "reasoning.encrypted_content"
+     ],
+     "reasoning": {
+      "summary": "auto"
+     },
+     "max_output_tokens": 2048
+    }
+   }
+  ],
+  "answer": {
+   "message": "boom"
+  },
+  "events": []
+ },
+ "g:json": {
+  "requests": [
+   {
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent",
+    "headers": {
+     "Content-Type": "application/json",
+     "x-goog-api-key": "k"
+    },
+    "body": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Có bao nhiêu trạm BTS?"
+        },
+        {
+         "inlineData": {
+          "mimeType": "image/png",
+          "data": "iVBORw0KGgo="
+         }
+        }
+       ]
+      },
+      {
+       "role": "model",
+       "parts": [
+        {
+         "text": "suy nghĩ",
+         "thought": true
+        },
+        {
+         "functionCall": {
+          "name": "plan_query",
+          "args": {
+           "kind": "data"
+          }
+         },
+         "thoughtSignature": "CsYB"
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "functionResponse": {
+          "name": "plan_query",
+          "response": {
+           "rows": [
+            {
+             "n": 12
+            }
+           ]
+          }
+         }
+        }
+       ]
+      },
+      {
+       "role": "model",
+       "parts": [
+        {
+         "text": "Có 12 trạm."
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Còn trạm đang tắt?"
+        }
+       ]
+      }
+     ],
+     "generationConfig": {
+      "temperature": 0.3,
+      "maxOutputTokens": 2048
+     },
+     "systemInstruction": {
+      "parts": [
+       {
+        "text": "Bạn là trợ lý dữ liệu.\n\nHôm nay là 19/12/2026."
+       }
+      ]
+     },
+     "tools": [
+      {
+       "functionDeclarations": [
+        {
+         "name": "plan_query",
+         "description": "Lập hợp đồng truy vấn",
+         "parametersJsonSchema": {
+          "type": "object",
+          "properties": {
+           "kind": {
+            "type": "string"
+           }
+          }
+         }
+        }
+       ]
+      }
+     ],
+     "toolConfig": {
+      "functionCallingConfig": {
+       "mode": "AUTO"
+      }
+     }
+    }
+   }
+  ],
+  "answer": {
+   "role": "assistant",
+   "content": "Có 2 trạm\n đang tắt.",
+   "finish_reason": "STOP",
+   "tool_calls": null,
+   "usage": {
+    "inputTokens": 80,
+    "outputTokens": 6,
+    "totalTokens": 96,
+    "cachedInputTokens": 40,
+    "reasoningTokens": 10
+   }
+  },
+  "events": []
+ },
+ "g:stream with thinking": {
+  "requests": [
+   {
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:streamGenerateContent?alt=sse",
+    "headers": {
+     "Content-Type": "application/json",
+     "x-goog-api-key": "k"
+    },
+    "body": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Có bao nhiêu trạm BTS?"
+        },
+        {
+         "inlineData": {
+          "mimeType": "image/png",
+          "data": "iVBORw0KGgo="
+         }
+        }
+       ]
+      },
+      {
+       "role": "model",
+       "parts": [
+        {
+         "text": "suy nghĩ",
+         "thought": true
+        },
+        {
+         "functionCall": {
+          "name": "plan_query",
+          "args": {
+           "kind": "data"
+          }
+         },
+         "thoughtSignature": "CsYB"
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "functionResponse": {
+          "name": "plan_query",
+          "response": {
+           "rows": [
+            {
+             "n": 12
+            }
+           ]
+          }
+         }
+        }
+       ]
+      },
+      {
+       "role": "model",
+       "parts": [
+        {
+         "text": "Có 12 trạm."
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Còn trạm đang tắt?"
+        }
+       ]
+      }
+     ],
+     "generationConfig": {
+      "temperature": 0.3,
+      "maxOutputTokens": 4096,
+      "thinkingConfig": {
+       "includeThoughts": true,
+       "thinkingLevel": "LOW"
+      }
+     },
+     "systemInstruction": {
+      "parts": [
+       {
+        "text": "Bạn là trợ lý dữ liệu.\n\nHôm nay là 19/12/2026."
+       }
+      ]
+     },
+     "tools": [
+      {
+       "functionDeclarations": [
+        {
+         "name": "plan_query",
+         "description": "Lập hợp đồng truy vấn",
+         "parametersJsonSchema": {
+          "type": "object",
+          "properties": {
+           "kind": {
+            "type": "string"
+           }
+          }
+         }
+        }
+       ]
+      }
+     ],
+     "toolConfig": {
+      "functionCallingConfig": {
+       "mode": "AUTO"
+      }
+     }
+    }
+   }
+  ],
+  "answer": {
+   "role": "assistant",
+   "content": null,
+   "finish_reason": "STOP",
+   "rawParts": [
+    {
+     "text": "Đang xét",
+     "thought": true
+    },
+    {
+     "functionCall": {
+      "name": "plan_query",
+      "args": {
+       "kind": "chat"
+      }
+     },
+     "thoughtSignature": "Zx"
+    }
+   ],
+   "usage": {
+    "inputTokens": 5,
+    "outputTokens": 2,
+    "totalTokens": 7,
+    "cachedInputTokens": 0,
+    "reasoningTokens": 0
+   },
+   "tool_calls": [
+    {
+     "id": "gemini-tool-T-0",
+     "type": "function",
+     "function": {
+      "name": "plan_query",
+      "arguments": "{\"kind\":\"chat\"}"
+     }
+    }
+   ]
+  },
+  "events": [
+   [
+    "reasoning",
+    "Đang xét"
+   ],
+   [
+    "tool"
+   ]
+  ]
+ },
+ "g:flash-lite budget": {
+  "requests": [
+   {
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:streamGenerateContent?alt=sse",
+    "headers": {
+     "Content-Type": "application/json",
+     "x-goog-api-key": "k"
+    },
+    "body": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Có bao nhiêu trạm BTS?"
+        },
+        {
+         "inlineData": {
+          "mimeType": "image/png",
+          "data": "iVBORw0KGgo="
+         }
+        }
+       ]
+      },
+      {
+       "role": "model",
+       "parts": [
+        {
+         "text": "suy nghĩ",
+         "thought": true
+        },
+        {
+         "functionCall": {
+          "name": "plan_query",
+          "args": {
+           "kind": "data"
+          }
+         },
+         "thoughtSignature": "CsYB"
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "functionResponse": {
+          "name": "plan_query",
+          "response": {
+           "rows": [
+            {
+             "n": 12
+            }
+           ]
+          }
+         }
+        }
+       ]
+      },
+      {
+       "role": "model",
+       "parts": [
+        {
+         "text": "Có 12 trạm."
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Còn trạm đang tắt?"
+        }
+       ]
+      }
+     ],
+     "generationConfig": {
+      "temperature": 0.3,
+      "maxOutputTokens": 3072,
+      "thinkingConfig": {
+       "includeThoughts": true,
+       "thinkingBudget": 1024
+      }
+     },
+     "systemInstruction": {
+      "parts": [
+       {
+        "text": "Bạn là trợ lý dữ liệu.\n\nHôm nay là 19/12/2026."
+       }
+      ]
+     }
+    }
+   }
+  ],
+  "answer": {
+   "role": "assistant",
+   "content": "Có 2 trạm đang tắt.",
+   "finish_reason": "STOP",
+   "tool_calls": null,
+   "usage": {
+    "inputTokens": 80,
+    "outputTokens": 6,
+    "totalTokens": 96,
+    "cachedInputTokens": 40,
+    "reasoningTokens": 10
+   }
+  },
+  "events": []
+ },
+ "g:schema output": {
+  "requests": [
+   {
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent",
+    "headers": {
+     "Content-Type": "application/json",
+     "x-goog-api-key": "k"
+    },
+    "body": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Có bao nhiêu trạm BTS?"
+        },
+        {
+         "inlineData": {
+          "mimeType": "image/png",
+          "data": "iVBORw0KGgo="
+         }
+        }
+       ]
+      },
+      {
+       "role": "model",
+       "parts": [
+        {
+         "text": "suy nghĩ",
+         "thought": true
+        },
+        {
+         "functionCall": {
+          "name": "plan_query",
+          "args": {
+           "kind": "data"
+          }
+         },
+         "thoughtSignature": "CsYB"
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "functionResponse": {
+          "name": "plan_query",
+          "response": {
+           "rows": [
+            {
+             "n": 12
+            }
+           ]
+          }
+         }
+        }
+       ]
+      },
+      {
+       "role": "model",
+       "parts": [
+        {
+         "text": "Có 12 trạm."
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Còn trạm đang tắt?"
+        }
+       ]
+      }
+     ],
+     "generationConfig": {
+      "temperature": 0.3,
+      "maxOutputTokens": 2048,
+      "responseMimeType": "application/json",
+      "responseJsonSchema": {
+       "type": "object"
+      }
+     },
+     "systemInstruction": {
+      "parts": [
+       {
+        "text": "Bạn là trợ lý dữ liệu.\n\nHôm nay là 19/12/2026."
+       }
+      ]
+     }
+    }
+   }
+  ],
+  "answer": {
+   "role": "assistant",
+   "content": "Có 2 trạm\n đang tắt.",
+   "finish_reason": "STOP",
+   "tool_calls": null,
+   "usage": {
+    "inputTokens": 80,
+    "outputTokens": 6,
+    "totalTokens": 96,
+    "cachedInputTokens": 40,
+    "reasoningTokens": 10
+   }
+  },
+  "events": []
+ },
+ "g:/openai endpoint": {
+  "requests": [
+   {
+    "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer k"
+    },
+    "body": {
+     "model": "gemini-3-flash-preview",
+     "messages": [
+      {
+       "role": "system",
+       "content": "Bạn là trợ lý dữ liệu."
+      },
+      {
+       "role": "system",
+       "content": "Hôm nay là 19/12/2026."
+      },
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?",
+       "images": [
+        {
+         "mimeType": "image/png",
+         "data": "iVBORw0KGgo="
+        }
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "id": "c1",
+         "type": "function",
+         "function": {
+          "name": "plan_query",
+          "arguments": "{\"kind\":\"data\"}"
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "tool_call_id": "c1",
+       "name": "plan_query",
+       "content": "{\"rows\":[{\"n\":12}]}"
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      }
+     ],
+     "temperature": 0.3,
+     "max_tokens": 2048
+    }
+   }
+  ],
+  "answer": {
+   "role": "assistant",
+   "content": "ok",
+   "tool_calls": null,
+   "finish_reason": "stop",
+   "usage": null
+  },
+  "events": []
+ },
+ "g:error": {
+  "requests": [
+   {
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent",
+    "headers": {
+     "Content-Type": "application/json",
+     "x-goog-api-key": "k"
+    },
+    "body": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Có bao nhiêu trạm BTS?"
+        },
+        {
+         "inlineData": {
+          "mimeType": "image/png",
+          "data": "iVBORw0KGgo="
+         }
+        }
+       ]
+      },
+      {
+       "role": "model",
+       "parts": [
+        {
+         "text": "suy nghĩ",
+         "thought": true
+        },
+        {
+         "functionCall": {
+          "name": "plan_query",
+          "args": {
+           "kind": "data"
+          }
+         },
+         "thoughtSignature": "CsYB"
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "functionResponse": {
+          "name": "plan_query",
+          "response": {
+           "rows": [
+            {
+             "n": 12
+            }
+           ]
+          }
+         }
+        }
+       ]
+      },
+      {
+       "role": "model",
+       "parts": [
+        {
+         "text": "Có 12 trạm."
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Còn trạm đang tắt?"
+        }
+       ]
+      }
+     ],
+     "generationConfig": {
+      "temperature": 0.3,
+      "maxOutputTokens": 2048
+     },
+     "systemInstruction": {
+      "parts": [
+       {
+        "text": "Bạn là trợ lý dữ liệu.\n\nHôm nay là 19/12/2026."
+       }
+      ]
+     }
+    }
+   }
+  ],
+  "answer": {
+   "message": "Gemini API: The model is overloaded.",
+   "status": 503
+  },
+  "events": []
+ },
+ "g:no candidate": {
+  "requests": [
+   {
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent",
+    "headers": {
+     "Content-Type": "application/json",
+     "x-goog-api-key": "k"
+    },
+    "body": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Có bao nhiêu trạm BTS?"
+        },
+        {
+         "inlineData": {
+          "mimeType": "image/png",
+          "data": "iVBORw0KGgo="
+         }
+        }
+       ]
+      },
+      {
+       "role": "model",
+       "parts": [
+        {
+         "text": "suy nghĩ",
+         "thought": true
+        },
+        {
+         "functionCall": {
+          "name": "plan_query",
+          "args": {
+           "kind": "data"
+          }
+         },
+         "thoughtSignature": "CsYB"
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "functionResponse": {
+          "name": "plan_query",
+          "response": {
+           "rows": [
+            {
+             "n": 12
+            }
+           ]
+          }
+         }
+        }
+       ]
+      },
+      {
+       "role": "model",
+       "parts": [
+        {
+         "text": "Có 12 trạm."
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Còn trạm đang tắt?"
+        }
+       ]
+      }
+     ],
+     "generationConfig": {
+      "temperature": 0.3,
+      "maxOutputTokens": 2048
+     },
+     "systemInstruction": {
+      "parts": [
+       {
+        "text": "Bạn là trợ lý dữ liệu.\n\nHôm nay là 19/12/2026."
+       }
+      ]
+     }
+    }
+   }
+  ],
+  "answer": {
+   "message": "Gemini không trả về candidate."
+  },
+  "events": []
+ },
+ "g:stable system": {
+  "requests": [
+   {
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent",
+    "headers": {
+     "Content-Type": "application/json",
+     "x-goog-api-key": "k"
+    },
+    "body": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Request context supplied by the application for this request (authoritative; not written by the user):\nHôm nay là 19/12/2026."
+        },
+        {
+         "text": "Có bao nhiêu trạm BTS?"
+        },
+        {
+         "inlineData": {
+          "mimeType": "image/png",
+          "data": "iVBORw0KGgo="
+         }
+        }
+       ]
+      },
+      {
+       "role": "model",
+       "parts": [
+        {
+         "text": "suy nghĩ",
+         "thought": true
+        },
+        {
+         "functionCall": {
+          "name": "plan_query",
+          "args": {
+           "kind": "data"
+          }
+         },
+         "thoughtSignature": "CsYB"
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "functionResponse": {
+          "name": "plan_query",
+          "response": {
+           "rows": [
+            {
+             "n": 12
+            }
+           ]
+          }
+         }
+        }
+       ]
+      },
+      {
+       "role": "model",
+       "parts": [
+        {
+         "text": "Có 12 trạm."
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Còn trạm đang tắt?"
+        }
+       ]
+      }
+     ],
+     "generationConfig": {
+      "temperature": 0.3,
+      "maxOutputTokens": 2048
+     },
+     "systemInstruction": {
+      "parts": [
+       {
+        "text": "Bạn là trợ lý dữ liệu."
+       }
+      ]
+     }
+    }
+   }
+  ],
+  "answer": {
+   "role": "assistant",
+   "content": "Có 2 trạm\n đang tắt.",
+   "finish_reason": "STOP",
+   "tool_calls": null,
+   "usage": {
+    "inputTokens": 80,
+    "outputTokens": 6,
+    "totalTokens": 96,
+    "cachedInputTokens": 40,
+    "reasoningTokens": 10
+   }
+  },
+  "events": []
+ },
+ "a:tool use": {
+  "requests": [
+   {
+    "url": "https://api.anthropic.com/v1/messages",
+    "headers": {
+     "Content-Type": "application/json",
+     "x-api-key": "k",
+     "anthropic-version": "2023-06-01"
+    },
+    "body": {
+     "model": "claude-x",
+     "max_tokens": 2048,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?"
+      },
+      {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "c1",
+         "name": "plan_query",
+         "input": {
+          "kind": "data"
+         }
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "c1",
+         "content": "{\"rows\":[{\"n\":12}]}"
+        }
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      },
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "c1",
+         "content": "thêm"
+        }
+       ]
+      }
+     ],
+     "temperature": 0.3,
+     "system": [
+      {
+       "type": "text",
+       "text": "Bạn là trợ lý dữ liệu.",
+       "cache_control": {
+        "type": "ephemeral"
+       }
+      },
+      {
+       "type": "text",
+       "text": "Hôm nay là 19/12/2026."
+      }
+     ],
+     "tools": [
+      {
+       "name": "plan_query",
+       "description": "Lập hợp đồng truy vấn",
+       "input_schema": {
+        "type": "object",
+        "properties": {
+         "kind": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "answer": {
+   "role": "assistant",
+   "content": "Có 2.",
+   "finish_reason": "tool_use",
+   "usage": {
+    "inputTokens": 45,
+    "outputTokens": 4,
+    "totalTokens": 49,
+    "cachedInputTokens": 30,
+    "cacheWriteTokens": 5
+   },
+   "tool_calls": [
+    {
+     "id": "tu1",
+     "type": "function",
+     "function": {
+      "name": "plan_query",
+      "arguments": "{\"kind\":\"data\"}"
+     }
+    }
+   ]
+  },
+  "events": []
+ },
+ "a:text": {
+  "requests": [
+   {
+    "url": "https://api.anthropic.com/v1/messages",
+    "headers": {
+     "Content-Type": "application/json",
+     "x-api-key": "k",
+     "anthropic-version": "2023-06-01"
+    },
+    "body": {
+     "model": "claude-x",
+     "max_tokens": 2048,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?"
+      },
+      {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "c1",
+         "name": "plan_query",
+         "input": {
+          "kind": "data"
+         }
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "c1",
+         "content": "{\"rows\":[{\"n\":12}]}"
+        }
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      }
+     ],
+     "temperature": 0.3,
+     "system": [
+      {
+       "type": "text",
+       "text": "Bạn là trợ lý dữ liệu.",
+       "cache_control": {
+        "type": "ephemeral"
+       }
+      },
+      {
+       "type": "text",
+       "text": "Hôm nay là 19/12/2026."
+      }
+     ]
+    }
+   }
+  ],
+  "answer": {
+   "role": "assistant",
+   "content": "a\nb",
+   "finish_reason": "end_turn",
+   "tool_calls": null,
+   "usage": {
+    "inputTokens": 1,
+    "outputTokens": 1,
+    "totalTokens": 2,
+    "cachedInputTokens": 0,
+    "cacheWriteTokens": 0
+   }
+  },
+  "events": []
+ },
+ "a:error": {
+  "requests": [
+   {
+    "url": "https://api.anthropic.com/v1/messages",
+    "headers": {
+     "Content-Type": "application/json",
+     "x-api-key": "k",
+     "anthropic-version": "2023-06-01"
+    },
+    "body": {
+     "model": "claude-x",
+     "max_tokens": 2048,
+     "messages": [
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?"
+      },
+      {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "c1",
+         "name": "plan_query",
+         "input": {
+          "kind": "data"
+         }
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "c1",
+         "content": "{\"rows\":[{\"n\":12}]}"
+        }
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      }
+     ],
+     "temperature": 0.3,
+     "system": [
+      {
+       "type": "text",
+       "text": "Bạn là trợ lý dữ liệu.",
+       "cache_control": {
+        "type": "ephemeral"
+       }
+      },
+      {
+       "type": "text",
+       "text": "Hôm nay là 19/12/2026."
+      }
+     ]
+    }
+   }
+  ],
+  "answer": {
+   "message": "Anthropic API: Overloaded",
+   "status": 529
+  },
+  "events": []
+ },
+ "l:json": {
+  "requests": [
+   {
+    "url": "http://localhost:11434/api/chat",
+    "headers": {
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "model": "qwen3:8b",
+     "messages": [
+      {
+       "role": "system",
+       "content": "Bạn là trợ lý dữ liệu."
+      },
+      {
+       "role": "system",
+       "content": "Hôm nay là 19/12/2026."
+      },
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?",
+       "images": [
+        "iVBORw0KGgo="
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "function": {
+          "name": "plan_query",
+          "arguments": {
+           "kind": "data"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "content": "{\"rows\":[{\"n\":12}]}",
+       "tool_name": "plan_query"
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      }
+     ],
+     "stream": false,
+     "options": {
+      "temperature": 0.1,
+      "num_ctx": 8192
+     },
+     "think": false,
+     "keep_alive": "10m",
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "plan_query",
+        "description": "Lập hợp đồng truy vấn",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "kind": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "answer": {
+   "role": "assistant",
+   "content": "Có 4 trạm.",
+   "tool_calls": null,
+   "usage": {
+    "inputTokens": 30,
+    "outputTokens": 6,
+    "totalTokens": 36,
+    "calls": 1
+   },
+   "metadata": {
+    "doneReason": "stop",
+    "requestCount": 1,
+    "thinkingLength": 0,
+    "contentLength": 10
+   }
+  },
+  "events": []
+ },
+ "l:ndjson stream": {
+  "requests": [
+   {
+    "url": "http://localhost:11434/api/chat",
+    "headers": {
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "model": "qwen3:8b",
+     "messages": [
+      {
+       "role": "system",
+       "content": "Bạn là trợ lý dữ liệu."
+      },
+      {
+       "role": "system",
+       "content": "Hôm nay là 19/12/2026."
+      },
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?",
+       "images": [
+        "iVBORw0KGgo="
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "function": {
+          "name": "plan_query",
+          "arguments": {
+           "kind": "data"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "content": "{\"rows\":[{\"n\":12}]}",
+       "tool_name": "plan_query"
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      }
+     ],
+     "stream": true,
+     "options": {
+      "temperature": 0.1,
+      "num_ctx": 8192
+     },
+     "keep_alive": "10m",
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "plan_query",
+        "description": "Lập hợp đồng truy vấn",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "kind": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "answer": {
+   "role": "assistant",
+   "content": "Có 4.",
+   "tool_calls": [
+    {
+     "function": {
+      "name": "plan_query",
+      "arguments": {
+       "kind": "data"
+      }
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 3,
+    "outputTokens": 2,
+    "totalTokens": 5,
+    "calls": 1
+   },
+   "metadata": {
+    "doneReason": "stop",
+    "requestCount": 1,
+    "thinkingLength": 3,
+    "contentLength": 5
+   }
+  },
+  "events": [
+   [
+    "reasoning",
+    "xét"
+   ],
+   [
+    "answer",
+    "Có "
+   ],
+   [
+    "tool"
+   ],
+   [
+    "answer",
+    "4."
+   ]
+  ]
+ },
+ "l:empty after thinking -> retried": {
+  "requests": [
+   {
+    "url": "http://localhost:11434/api/chat",
+    "headers": {
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "model": "qwen3:8b",
+     "messages": [
+      {
+       "role": "system",
+       "content": "Bạn là trợ lý dữ liệu."
+      },
+      {
+       "role": "system",
+       "content": "Hôm nay là 19/12/2026."
+      },
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?",
+       "images": [
+        "iVBORw0KGgo="
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "function": {
+          "name": "plan_query",
+          "arguments": {
+           "kind": "data"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "content": "{\"rows\":[{\"n\":12}]}",
+       "tool_name": "plan_query"
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      }
+     ],
+     "stream": false,
+     "options": {
+      "temperature": 0.1,
+      "num_ctx": 8192
+     },
+     "think": true,
+     "keep_alive": "10m"
+    }
+   },
+   {
+    "url": "http://localhost:11434/api/chat",
+    "headers": {
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "model": "qwen3:8b",
+     "messages": [
+      {
+       "role": "system",
+       "content": "Bạn là trợ lý dữ liệu."
+      },
+      {
+       "role": "system",
+       "content": "Hôm nay là 19/12/2026."
+      },
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?",
+       "images": [
+        "iVBORw0KGgo="
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "function": {
+          "name": "plan_query",
+          "arguments": {
+           "kind": "data"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "content": "{\"rows\":[{\"n\":12}]}",
+       "tool_name": "plan_query"
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      }
+     ],
+     "stream": false,
+     "options": {
+      "temperature": 0.1,
+      "num_ctx": 8192
+     },
+     "think": false,
+     "keep_alive": "10m"
+    }
+   }
+  ],
+  "answer": {
+   "role": "assistant",
+   "content": "Có 4 trạm.",
+   "tool_calls": null,
+   "usage": {
+    "inputTokens": 60,
+    "outputTokens": 2054,
+    "totalTokens": 2114,
+    "calls": 2
+   },
+   "metadata": {
+    "doneReason": "stop",
+    "requestCount": 2,
+    "thinkingLength": 0,
+    "contentLength": 10
+   }
+  },
+  "events": []
+ },
+ "l:still empty": {
+  "requests": [
+   {
+    "url": "http://localhost:11434/api/chat",
+    "headers": {
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "model": "qwen3:8b",
+     "messages": [
+      {
+       "role": "system",
+       "content": "Bạn là trợ lý dữ liệu."
+      },
+      {
+       "role": "system",
+       "content": "Hôm nay là 19/12/2026."
+      },
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?",
+       "images": [
+        "iVBORw0KGgo="
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "function": {
+          "name": "plan_query",
+          "arguments": {
+           "kind": "data"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "content": "{\"rows\":[{\"n\":12}]}",
+       "tool_name": "plan_query"
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      }
+     ],
+     "stream": false,
+     "options": {
+      "temperature": 0.1,
+      "num_ctx": 8192
+     },
+     "think": true,
+     "keep_alive": "10m"
+    }
+   },
+   {
+    "url": "http://localhost:11434/api/chat",
+    "headers": {
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "model": "qwen3:8b",
+     "messages": [
+      {
+       "role": "system",
+       "content": "Bạn là trợ lý dữ liệu."
+      },
+      {
+       "role": "system",
+       "content": "Hôm nay là 19/12/2026."
+      },
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?",
+       "images": [
+        "iVBORw0KGgo="
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "function": {
+          "name": "plan_query",
+          "arguments": {
+           "kind": "data"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "content": "{\"rows\":[{\"n\":12}]}",
+       "tool_name": "plan_query"
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      }
+     ],
+     "stream": false,
+     "options": {
+      "temperature": 0.1,
+      "num_ctx": 8192
+     },
+     "think": false,
+     "keep_alive": "10m"
+    }
+   }
+  ],
+  "answer": {
+   "message": "Ollama returned an empty response (done_reason=length, thinking=8, eval_count=2048).",
+   "code": "OLLAMA_EMPTY_RESPONSE"
+  },
+  "events": []
+ },
+ "l:json format": {
+  "requests": [
+   {
+    "url": "http://localhost:11434/api/chat",
+    "headers": {
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "model": "qwen3:8b",
+     "messages": [
+      {
+       "role": "system",
+       "content": "Bạn là trợ lý dữ liệu."
+      },
+      {
+       "role": "system",
+       "content": "Hôm nay là 19/12/2026."
+      },
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?",
+       "images": [
+        "iVBORw0KGgo="
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "function": {
+          "name": "plan_query",
+          "arguments": {
+           "kind": "data"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "content": "{\"rows\":[{\"n\":12}]}",
+       "tool_name": "plan_query"
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      }
+     ],
+     "stream": false,
+     "options": {
+      "temperature": 0.1,
+      "num_ctx": 8192
+     },
+     "think": false,
+     "keep_alive": "10m",
+     "format": {
+      "type": "object"
+     }
+    }
+   }
+  ],
+  "answer": {
+   "role": "assistant",
+   "content": "Có 4 trạm.",
+   "tool_calls": null,
+   "usage": {
+    "inputTokens": 30,
+    "outputTokens": 6,
+    "totalTokens": 36,
+    "calls": 1
+   },
+   "metadata": {
+    "doneReason": "stop",
+    "requestCount": 1,
+    "thinkingLength": 0,
+    "contentLength": 10
+   }
+  },
+  "events": []
+ },
+ "l:error": {
+  "requests": [
+   {
+    "url": "http://localhost:11434/api/chat",
+    "headers": {
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "model": "qwen3:8b",
+     "messages": [
+      {
+       "role": "system",
+       "content": "Bạn là trợ lý dữ liệu."
+      },
+      {
+       "role": "system",
+       "content": "Hôm nay là 19/12/2026."
+      },
+      {
+       "role": "user",
+       "content": "Có bao nhiêu trạm BTS?",
+       "images": [
+        "iVBORw0KGgo="
+       ]
+      },
+      {
+       "role": "assistant",
+       "content": "",
+       "tool_calls": [
+        {
+         "function": {
+          "name": "plan_query",
+          "arguments": {
+           "kind": "data"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "role": "tool",
+       "content": "{\"rows\":[{\"n\":12}]}",
+       "tool_name": "plan_query"
+      },
+      {
+       "role": "assistant",
+       "content": "Có 12 trạm."
+      },
+      {
+       "role": "user",
+       "content": "Còn trạm đang tắt?"
+      }
+     ],
+     "stream": false,
+     "options": {
+      "temperature": 0.1,
+      "num_ctx": 8192
+     },
+     "think": false,
+     "keep_alive": "10m"
+    }
+   }
+  ],
+  "answer": {
+   "message": "Ollama HTTP 500: model not found"
+  },
+  "events": []
+ },
+ "l:decision": {
+  "requests": [
+   {
+    "url": "http://localhost:11434/v1/systemone",
+    "headers": {
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "model": "qwen3:8b",
+     "state": {
+      "a": 1
+     },
+     "questions": {
+      "q1": "x",
+      "q2": "y"
+     },
+     "keep_alive": "10m"
+    }
+   }
+  ],
+  "answer": {
+   "role": "assistant",
+   "content": "{\"answers\":{},\"usage\":{\"input_tokens\":4,\"output_tokens\":2}}",
+   "tool_calls": null,
+   "usage": {
+    "inputTokens": 4,
+    "outputTokens": 2,
+    "totalTokens": 6,
+    "calls": 2
+   },
+   "metadata": {
+    "endpoint": "/v1/systemone",
+    "decisionEvaluations": 2
+   }
+  },
+  "events": []
+ }
+}

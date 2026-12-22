@@ -6,17 +6,20 @@ const {
   validateCallAgainstPolicy, buildSqlRowsFallbackReply, ensureDownloadLink, resolvePlan, blockingSqlViolation, qualifiedSql,
   evaluateCompletion, stableFingerprint, validateOutputData, estimateTokens, emitProgress, toolLabel, createRequestContract,
   assessRequestContract, createMetricContract, decodeIntent, buildEnrichedListSql, contextualLookupQuestion,
-  isSimpleEntityListRequest, positive, aborted, withToolProgress, createProviderBudget, recoverable, boundedCall, wireMessages
+  isSimpleEntityListRequest, positive, aborted, withToolProgress, createProviderBudget, boundedCall, wireMessages
 } = require('./common');
 
 async function prepare(harness, { userMessage = '', messages = [], provider, enabledToolNames = null, context = {}, onProgress } = {}) {
   if (context.signal?.aborted) throw aborted();
   const budget = context.executionBudget || createProviderBudget();
   let activeProvider = provider || providers.getActiveProvider();
-  const candidates = context.lockProvider ? [activeProvider] : [activeProvider, ...providers.getProvidersForExecution()
+  let candidates = context.lockProvider ? [activeProvider] : [activeProvider, ...providers.getProvidersForExecution()
     .filter(item => item.id !== activeProvider?.id && item.baseUrl && item.model && item.status !== 'unconfigured')
     .filter(item => !isLocalProvider(activeProvider) || process.env.LOCAL_MODEL_ALLOW_CLOUD_FALLBACK === 'true' || isLocalProvider(item))
     .sort((a, b) => (Number(a.priority) || 999) - (Number(b.priority) || 999))].filter(Boolean);
+  // ROUTER_MODE=active, or a locked provider with a model group: the fallback chain comes from the router (llm/router/chain.js).
+  const routeChain = require('../../../llm/router/chain').build({ primary: activeProvider, locked: Boolean(context.lockProvider) });
+  if (routeChain) candidates = routeChain.candidates;
   const question = userMessage || [...messages].reverse().find(item => item.role === 'user')?.content || '';
   const plan = resolvePlan(question, context.requestPlan || trainingService.plan({ question, selectedTables: context.selectedTables || [] }), context);
   plan.exportRequest = require('../output_request').resolve(question);
@@ -71,9 +74,13 @@ async function prepare(harness, { userMessage = '', messages = [], provider, ena
     + (!context.resolutionContext && context.memoryDecision?.reference ? '\nThe supplied verified memory reference identifies the prior entity; missing fields do not erase that reference.' : '');
   // The request clock changes on every request, so it goes last: providers
   // cache the unchanged beginning of the prompt.
-  const conversation = [{ role: 'system', content: [...messages.filter(item => item.role === 'system').map(item => item.content), instruction,
-    require('../../tools/join_path').instruction, require('../page_context').note(context.pageContext),
-    require('../../../services/request_time').instruction(requestTime)].filter(Boolean).join('\n\n') },
+  // By named parts (agent/context/sections.js), joined as before; the tokens of each part go to the trace.
+  const systemParts = require('../../context/sections').joinParts([
+    ...messages.filter(item => item.role === 'system').map((item, index) => ({ id: index ? `caller_${index}` : 'caller', text: item.content })),
+    { id: 'agent_rules', text: instruction }, { id: 'join_path', text: require('../../tools/join_path').instruction },
+    { id: 'page', text: require('../page_context').note(context.pageContext) },
+    { id: 'clock', text: require('../../../services/request_time').instruction(requestTime) }], '\n\n');
+  const conversation = [{ role: 'system', content: systemParts.content },
     ...messages.filter(item => item.role !== 'system')];
   if (!conversation.some(item => item.role === 'user')) conversation.push({ role: 'user', content: question });
   if (cachedCatalog) conversation[0].content += `\nAuthorized workflow catalog revalidated for this conversation: ${JSON.stringify(cachedCatalog)}. Discovery is complete; do not call list_workflows again unless pending-run status or additional details are needed.`;
@@ -82,6 +89,10 @@ async function prepare(harness, { userMessage = '', messages = [], provider, ena
   const toolCalls = [];
   trace.untrustedContent = toolContext.untrustedContent;
   if (cachedCatalog) trace.steps.push({ type: 'WORKFLOW_CATALOG_REUSED', count: cachedCatalog.length });
+  if (routeChain) trace.steps.push(routeChain.step);
+  // Tokens of each part of the agent's system message; the caller's own parts when it sent them (core.js).
+  trace.systemSections = { ...(context.systemSections ? { caller: context.systemSections } : {}), agent: systemParts.footprint,
+    ...(cachedCatalog ? { workflow_catalog: require('../../../llm/tokens').estimateTokens(conversation[0].content) - require('../../../llm/tokens').estimateTokens(systemParts.content) } : {}) };
   const providerFallbacks = [];
   const seen = new Set();
   let reply = '';

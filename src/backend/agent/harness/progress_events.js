@@ -18,6 +18,8 @@ function sanitizeProgressEvent(event = {}) {
   if (event.durationMs != null) clean.durationMs = Math.max(0, Number(event.durationMs) || 0);
   // Short names of what a step picked (skills, memory items, kinds of masked values); never business values.
   if (Array.isArray(event.items)) clean.items = event.items.filter(item => typeof item === 'string' && item).slice(0, 20).map(item => item.slice(0, 160));
+  // The harness stage a model call belongs to (v2_contract, v2_narration, …), for the chat flow page.
+  if (event.stage) clean.stage = String(event.stage).replace(/[^a-z0-9_]/gi, '').slice(0, 40);
   if (event.providerName) clean.providerName = String(event.providerName).slice(0, 100);
   if (clean.type === 'reasoning_delta' && typeof event.delta === 'string') clean.delta = event.delta.slice(0, 8192);
   if (clean.type === 'reasoning_delta' && event.reasoningId) clean.reasoningId = String(event.reasoningId).slice(0, 100);

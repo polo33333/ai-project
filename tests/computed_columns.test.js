@@ -3,6 +3,7 @@
 // catalog offers the value like a column, the compiler reads the source
 // columns, and computed_rows computes, filters, aggregates and sorts it.
 const test = require('node:test');
+process.env.V2_DATA_LOOKUP = 'off'; // looking words up in the data is tested in data_lookup.test.js
 const assert = require('node:assert/strict');
 const computed = require('../src/backend/services/computed_columns');
 const semantic = require('../src/backend/services/semantic_model');

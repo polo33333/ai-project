@@ -92,7 +92,13 @@ function buildChatDiagnostics(trace) {
         outputTokens: step.outputTokens, cachedInputTokens: step.cachedInputTokens, reasoningTokens: step.reasoningTokens, totalTokens: step.totalTokens, inputTokensEstimated: step.inputTokensEstimated,
         usageAvailable: step.usageAvailable, messageTokensEstimated: step.messageTokensEstimated,
         toolDefinitionsTokensEstimated: step.toolDefinitionsTokensEstimated, toolResultTokensEstimated: step.toolResultTokensEstimated,
-        contextFootprint: step.contextFootprint } : {}) }))
+        contextFootprint: step.contextFootprint, ttftMs: step.ttftMs, queueMs: step.queueMs, tier: step.tier, profileFingerprint: step.profileFingerprint } : {}),
+      // Phase 6: retries, model changes, the fallback chain and the output/tool mode of a call.
+      ...(['PROVIDER_RETRY', 'PROVIDER_GAVE_UP'].includes(step.type) ? { stage: step.stage, providerId: step.providerId, errorClass: step.errorClass, status: step.status,
+        attempt: step.attempt, waitMs: step.waitMs, reason: step.reason, code: step.code, policy: step.policy } : {}),
+      ...(step.type === 'ROUTE_CHAIN' ? { mode: step.mode, chain: step.chain, group: step.group } : {}),
+      ...(['STRUCTURED_OUTPUT', 'TOOL_MODE'].includes(step.type) ? { stage: step.stage, providerId: step.providerId, mode: step.mode } : {}),
+      ...(step.type === 'V2_CONTRACT_CACHE' ? { hit: step.hit } : {}) }))
   };
 }
 

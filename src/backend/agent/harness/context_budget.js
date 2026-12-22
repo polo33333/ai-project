@@ -5,10 +5,7 @@ function positive(value, fallback) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-function estimateTokens(value) {
-  const text = typeof value === 'string' ? value : JSON.stringify(value ?? '');
-  return Math.ceil(text.length / positive(process.env.MEMORY_TOKEN_CHARS_PER_TOKEN, 3.2));
-}
+const { estimateTokens } = require('../../llm/tokens');
 
 function measureMessages(messages = []) {
   return messages.reduce((sum, message) => sum + 4 + estimateTokens(message?.content || ''), 0);
@@ -61,4 +58,4 @@ function referenceTokens(provider, base, cap) {
   return Math.max(base, Math.min(cap, Math.floor((contextWindow - outputReserve) * 0.25)));
 }
 
-module.exports = { estimateTokens, fitOptionalMessages, measureMessages, limits, referenceTokens };
+module.exports = { fitOptionalMessages, measureMessages, limits, referenceTokens };

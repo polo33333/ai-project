@@ -1,0 +1,23 @@
+# SearXNG for the chat's web search (WEB_SEARCH_PROVIDER=searxng in .env).
+# Only the changes from SearXNG's defaults are here; the rest comes from the image.
+# The secret is not in this file: compose.docker.yml passes SEARXNG_SECRET from .env.
+use_default_settings: true
+
+general:
+  instance_name: "KnowledgeHub search"
+
+server:
+  # Placeholder; SEARXNG_SECRET overrides it.
+  secret_key: "set-by-SEARXNG_SECRET"
+  # Only this machine calls it (the port is bound to 127.0.0.1), so no limiter or Redis/Valkey.
+  limiter: false
+  image_proxy: false
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: "auto"
+  # The app reads JSON; html keeps the page usable in a browser for checking.
+  formats:
+    - html
+    - json

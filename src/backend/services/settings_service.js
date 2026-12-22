@@ -31,6 +31,11 @@ Object.assign(defaults, {
 });
 const choices = {
   HARNESS_PIPELINE: ['v1', 'v2'],
+  WEB_SEARCH_PROVIDER: ['duckduckgo', 'brave', 'tavily', 'searxng'],
+  ROUTER_MODE: ['off', 'shadow', 'active'],
+  TOKEN_CALIBRATION: ['off', 'log', 'on'],
+  CONTRACT_SCHEMA: ['static', 'dynamic', 'staged'],
+  AI_GEMINI_THINKING_LEVEL: ['LOW', 'MEDIUM', 'HIGH'],
   NODE_ENV: ['production', 'development', 'test'],
   APP_STORAGE_BACKEND: ['postgres', 'json'],
   EMBEDDING_PROVIDER: ['ollama', 'openai'],
@@ -49,10 +54,10 @@ const descriptions = {
 const urlKeys = new Set(['QDRANT_URL', 'EMBEDDING_BASE_URL', 'RERANKER_BASE_URL', 'WEB_SEARCH_ENDPOINT']);
 const schema = Object.entries(defaults).map(([key, value]) => ({
   key, defaultValue: value, label: help[key]?.[0] || key.replace(/_/g, ' '),
-  group: key === 'HARNESS_PIPELINE' || /^(GOVERNED_)/.test(key) ? 'Điều phối agent và giới hạn'
+  group: ['HARNESS_PIPELINE', 'ROUTER_MODE', 'TOKEN_CALIBRATION', 'CONTRACT_SCHEMA', 'CHAT_ANSWER_STREAMING_ENABLED'].includes(key) || /^(GOVERNED_)/.test(key) ? 'Điều phối agent và giới hạn'
     : key === 'WORKFLOW_PLUGINS_ENABLED' ? 'Mẫu nghiệp vụ'
-    : /^(LOCAL_MODEL|LOCAL_AI|MODEL_DATA_INTENT|AI_MAX_TOOL|AI_DEFAULT|AI_LOCAL)/.test(key) ? 'AI và model local'
-    : /^(AI_PROVIDER|AGENT_CORE)/.test(key) ? 'AI provider bên thứ ba'
+    : /^(LOCAL_MODEL|LOCAL_AI|OLLAMA_|MODEL_DATA_INTENT|AI_MAX_TOOL|AI_DEFAULT|AI_LOCAL)/.test(key) ? 'AI và model local'
+    : /^(AI_PROVIDER|AI_TTFT|AI_GEMINI|AGENT_CORE)/.test(key) ? 'AI provider bên thứ ba'
       : /^(AI_MEMORY|MEMORY_|MAX_CHAT_HISTORY)/.test(key) ? 'Bộ nhớ hội thoại'
       : /^(WEB_SEARCH)/.test(key) ? 'Tìm kiếm web'
         : /^(AI_SCHEMA|SQL_)/.test(key) ? 'Ngữ cảnh và quan hệ CSDL'
@@ -66,6 +71,16 @@ const schema = Object.entries(defaults).map(([key, value]) => ({
   description: (help[key]?.[1] || descriptions[key] || 'Áp dụng sau khi khởi động lại máy chủ.')
 }));
 
+// Read-only facts about the running process, shown above the editable settings of their group.
+function runtimeFields() {
+  const harness = require('../agent/runtime/version').describe();
+  return [{
+    key: 'HARNESS_VERSION', label: 'Phiên bản harness', group: 'Điều phối agent và giới hạn', type: 'text', readOnly: true,
+    value: harness.text, defaultValue: harness.text, source: 'Tiến trình đang chạy', environmentOverride: false,
+    description: `Harness ${harness.version} chạy cố định từ ${harness.since.split('-').reverse().join('/')} (Phase 8): ${harness.parts.join(', ')}. Không có cờ để đổi. Pipeline dữ liệu là giá trị HARNESS_PIPELINE lúc máy chủ khởi động; đổi ở mục "Pipeline xử lý dữ liệu" rồi khởi động lại.`
+  }];
+}
+
 function revision(text) { return crypto.createHash('sha256').update(text).digest('hex'); }
 function fail(message, statusCode = 400) { const error = new Error(message); error.statusCode = statusCode; throw error; }
 function validate(field, value) {
@@ -76,7 +91,7 @@ function validate(field, value) {
   if (field.type === 'number') {
     const n = Number(value);
     const fractional = ['LOCAL_MODEL_TEMPERATURE', 'AI_DOCUMENT_MIN_SCORE', 'MEMORY_TOKEN_CHARS_PER_TOKEN'].includes(field.key);
-    const allowZero = fractional || ['AI_PROVIDER_MAX_REPAIRS'].includes(field.key);
+    const allowZero = fractional || ['AI_PROVIDER_MAX_REPAIRS', 'AI_GEMINI_THINKING_BUDGET'].includes(field.key);
     const max = field.key === 'PORT' ? 65535 : ['AI_DOCUMENT_MIN_SCORE'].includes(field.key) ? 1 : field.key === 'LOCAL_MODEL_TEMPERATURE' ? 2 : 1000000000;
     if (!Number.isFinite(n) || n < (allowZero ? 0 : 1) || n > max || (!fractional && !Number.isInteger(n))) fail(`Số ngoài phạm vi: ${field.key}`);
   }
@@ -93,13 +108,13 @@ function createSettingsService(envPath = path.join(root, '.env')) {
   return {
     get() {
       const text = read(); const values = parse(text);
-      return { revision: revision(text), restartRequired: true, fields: schema.map(field => {
+      return { revision: revision(text), restartRequired: true, fields: [...runtimeFields(), ...schema.map(field => {
         const candidate = values[field.key] ?? defaults[field.key];
         // Never expose URL credentials or malformed values from a hand-edited file.
         let value = candidate;
         try { if (!field.readOnly) validate(field, candidate); } catch { value = ''; }
         return { ...field, value, source: field.key in values ? '.env' : 'Mặc định', environmentOverride: Boolean(process.env[field.key] && process.env[field.key] !== candidate) };
-      }) };
+      })] };
     },
     save(body) {
       if (!body || !body.values || typeof body.values !== 'object' || Array.isArray(body.values)) fail('Dữ liệu cấu hình không hợp lệ.');

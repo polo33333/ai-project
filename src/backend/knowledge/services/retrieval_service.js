@@ -2,7 +2,7 @@ const http = require('http');
 const https = require('https');
 const libraryService = require('./library_service');
 const qdrantService = require('../../services/qdrant_service');
-const { estimateTokens } = require('../../agent/harness/context_budget');
+const { estimateTokens } = require('../../llm/tokens');
 
 const normalize = require('../../utils/lexical_normalize');
 // Single digits stay searchable: "phase 4", "bước 2" and "mục 3" differ only by them.
@@ -171,7 +171,9 @@ class RetrievalService {
       const payload = hit.payload || {};
       const location = [payload.page && `trang ${payload.page}`, payload.sheet && `sheet ${payload.sheet}`,
         payload.section, payload.rowStart && `dòng ${payload.rowStart}–${payload.rowEnd}`].filter(Boolean).join(' · ');
-      const marker = `[Tài liệu ${selected.length + 1}: ${payload.title || 'Không tên'} · đoạn ${Number(payload.chunkIndex || 0) + 1}${location ? ` · ${location}` : ''}]`;
+      // A document-map entry (chunkIndex -1) is not a passage of the text: its section says what it is.
+      const where = Number(payload.chunkIndex) < 0 ? '' : ` · đoạn ${Number(payload.chunkIndex || 0) + 1}`;
+      const marker = `[Tài liệu ${selected.length + 1}: ${payload.title || 'Không tên'}${where}${location ? ` · ${location}` : ''}]`;
       const content = `${marker}\n${payload.fullText || ''}`;
       const cost = estimateTokens(content) + 4;
       if (cost > tokenBudget - usedTokens) continue;
@@ -196,6 +198,8 @@ class RetrievalService {
     const dense = (vector.results || []).filter(item => allowed.has(String(item.payload?.documentId))
       && (!revisions.get(String(item.payload?.documentId)) || revisions.get(String(item.payload?.documentId)) === item.payload?.revision))
       .map(item => ({ ...item, id: `${item.payload?.documentId}:${item.payload?.chunkIndex}`, source: 'dense' }));
+    // Best similarity of the question to any passage in scope: how well the library covers it.
+    const topVectorScore = dense.length ? Math.max(...dense.map(item => Number(item.score) || 0)) : null;
     const graph = this.graphSearch(query, corpus, candidateLimit);
     // Heading-only chunks and verbatim repeats (the same API table on two pages) would take result slots.
     const seen = new Set();
@@ -209,7 +213,7 @@ class RetrievalService {
     const degraded = vector.status === 'degraded';
     return { results, candidateIds: fused.map(item => String(item.id)),
       mode: embeddingEnabled && !degraded ? (graph.length ? 'hybrid_graph' : 'hybrid') : `lexical${graph.length ? '_graph' : ''}${degraded ? '_degraded' : ''}`,
-      graphActivated: graph.length > 0, scope,
+      graphActivated: graph.length > 0, scope, topVectorScore,
       vectorStatus: vector.status, ...(vector.errorCode ? { vectorErrorCode: vector.errorCode } : {}),
       rerankFallback: results.some(hit => hit.rerankFallback === true) };
   }
@@ -218,3 +222,4 @@ class RetrievalService {
 module.exports = new RetrievalService();
 module.exports.informative = informative;
 module.exports.textKey = textKey;
+module.exports.tokenize = tokenize;

@@ -13,6 +13,8 @@ const fail = (code, detail) => Object.assign(new Error(detail ? `${code}: ${deta
 const key = catalogApi.key;
 const fold = value => String(value ?? '').normalize('NFC').toLocaleLowerCase('vi').replace(/\s+/g, ' ').trim();
 const DATE_TYPES = new Set(['date', 'datetime', 'datetime2', 'smalldatetime', 'datetimeoffset']);
+// Words that ask for periods ("theo tháng", "từng năm", "hằng ngày"); folded text.
+const PERIOD_WORDS = /(^|[^\p{L}])(ngày|tuần|tháng|quý|năm|kỳ)([^\p{L}]|$)/u;
 const TEXT_TYPES = new Set(['char', 'varchar', 'nchar', 'nvarchar', 'text', 'ntext']);
 const LONG_TEXT_TYPES = new Set(['text', 'ntext']);
 const NUMERIC_TYPES = new Set(['tinyint', 'smallint', 'int', 'bigint', 'decimal', 'numeric', 'float', 'real', 'money', 'smallmoney']);
@@ -95,7 +97,7 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
     if (key(entry.tableName) !== key(root.tableName)) for (const hop of pathTo(entry.tableName)) alias = joinAlias(alias, hop);
     for (const next of rest) {
       const fk = catalogApi.foreignKey(catalog, entry.tableName, name);
-      if (!fk) throw fail('V2_LOOKUP_UNKNOWN', `${entry.tableName}.${name}`);
+      if (!fk) throw Object.assign(fail('V2_LOOKUP_UNKNOWN', `${entry.tableName}.${name}`), { lookup: { table: entry.tableName, column: name } });
       // "FK->LookupTable.Column" names the table the key already points to.
       const nextDot = next.lastIndexOf('.');
       const column = nextDot > 0 && key(next.slice(0, nextDot)) === key(fk.toTable) ? next.slice(nextDot + 1) : next;
@@ -130,7 +132,7 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
   };
   const valueOf = (ref, wrap = expression => expression) => {
     if (!ref.computed) return { raw: rawOf(wrap(ref.expr)) };
-    if (!explained.has(ref.expr)) { explained.add(ref.expr); scope.push(`${ref.label}: ${computedColumns.explain(ref.computed)}`); }
+    if (!explained.has(ref.expr)) { explained.add(ref.expr); say(`${ref.label}: ${computedColumns.explain(ref.computed)}`, { note: true }); }
     return { computed: ref.computed, raws: ref.sources.map(source => rawOf(wrap(source))) };
   };
 
@@ -146,7 +148,12 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
 
   // Filters: grounded in the question (or the previous one for carried scope).
   const where = [], requestFilters = [], scope = [], textFilters = [], exclusions = [];
+  // What each condition is, for the words of the answer (scope_words.js): owner = it names the company, customer or
+  // place the records belong to, reached through its own key; note = a definition, listed under the answer.
+  const scopeInfo = {};
+  const say = (text, info = {}) => { scope.push(text); scopeInfo[text] = info; };
   let dateFiltered = false; // a range or bound on a date column (or a named date rule) limits the rows
+  const dateBounds = []; // gte/gt/lt/lte on a date: a lower and an upper bound are said as one range below
   // A date of the root with same-event dates (issue date OR confirmation date): its conditions are
   // collected per group and written once as (all on column A) OR (all on column B), so a range stays one range.
   const sameEvent = new Map();
@@ -163,15 +170,18 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
     const operator = filter.operator || 'eq';
     const source = fold(filter.inherited ? `${question}\n${previousQuestion}` : question);
     const evidence = fold(filter.evidence);
-    if (!evidence || !source.includes(evidence)) throw fail('V2_FILTER_UNGROUNDED', `${filter.ref} "${filter.evidence}"`);
     const type = ref.column.type, name = ref.label;
+    // A text value may be the question's own word with its spelling corrected: near_values.js checks it in the data.
+    const ungrounded = detail => Object.assign(fail('V2_FILTER_UNGROUNDED', detail), TEXT_TYPES.has(type) && !ref.computed
+      ? { ungrounded: { filter, column: { table: ref.entry.tableName, column: ref.column.name, schemaName: ref.entry.schemaName } } } : {});
+    if (!evidence || !source.includes(evidence)) throw ungrounded(`${filter.ref} "${filter.evidence}"`);
     // A computed value is compared or tested for a value after the read; an exact match on a computed number is never asked.
     if (ref.computed) {
       if (!['gte', 'gt', 'lt', 'lte', 'isNull', 'notNull'].includes(operator)) throw fail('V2_FILTER_TYPE', `${ref.column.name} is computed; use gte, gt, lt, lte, isNull or notNull`);
       const bound = ['isNull', 'notNull'].includes(operator) ? null : Number(filter.value);
       if (bound !== null && (filter.value === null || filter.value === '' || !Number.isFinite(bound))) throw fail('V2_FILTER_TYPE', `${ref.column.name} ${operator} ${filter.value}`);
       post.filters.push({ ...valueOf(ref), operator, value: bound });
-      scope.push(bound === null ? `${name} ${operator === 'isNull' ? 'trống' : 'có giá trị'}` : `${name} ${{ gte: '>=', gt: '>', lt: '<', lte: '<=' }[operator]} ${bound}`);
+      say(bound === null ? `${name} ${operator === 'isNull' ? 'trống' : 'có giá trị'}` : `${name} ${{ gte: '>=', gt: '>', lt: '<', lte: '<=' }[operator]} ${bound}`);
       continue;
     }
     const identity = { table: ref.entry.tableName, column: ref.column.name, schemaName: ref.entry.schemaName };
@@ -182,7 +192,7 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
       if (ranges.some(entry => !entry.range)) throw fail('V2_PERIOD_INVALID', ranges.find(entry => !entry.range).item);
       const shown = dateWhere(ref, expr => `(${ranges.map(({ range }) => `(${expr} >= '${range.from}' AND ${expr} < '${range.to}')`).join(' OR ')})`);
       dateFiltered = true;
-      scope.push(`${shown}: ${ranges.map(({ range }) => `${dmy(range.from)} – trước ${dmy(range.to)}`).join('; ')}`);
+      say(`${shown}: ${ranges.map(({ range }) => `${dmy(range.from)} – trước ${dmy(range.to)}`).join('; ')}`);
       continue;
     }
     if (DATE_TYPES.has(type) && ['eq', 'period'].includes(operator)) {
@@ -192,18 +202,19 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
       dateFiltered = true;
       // An OR over same-event dates is no single-column range for the shared scope check.
       if (!sameEventOf(ref)) requestFilters.push({ ...identity, value, ...range, dateOnly: type === 'date' });
-      scope.push(`${shown}: ${dmy(range.from)} – trước ${dmy(range.to)}`);
+      say(`${shown}: ${dmy(range.from)} – trước ${dmy(range.to)}`);
       continue;
     }
     if (['gte', 'gt', 'lt', 'lte'].includes(operator)) {
       const sign = { gte: '>=', gt: '>', lt: '<', lte: '<=' }[operator];
       if (DATE_TYPES.has(type)) {
         if (!isoDate(value)) throw fail('V2_DATE_INVALID', String(value));
-        const shown = dateWhere(ref, expr => `${expr} ${sign} '${value}'`); scope.push(`${shown} ${sign} ${dmy(value)}`);
+        const shown = dateWhere(ref, expr => `${expr} ${sign} '${value}'`); say(`${shown} ${sign} ${dmy(value)}`);
+        dateBounds.push({ label: shown, operator, value, at: scope.length - 1 });
         dateFiltered = true;
       } else {
         if (!NUMERIC_TYPES.has(type) || !Number.isFinite(Number(value))) throw fail('V2_FILTER_TYPE', ref.column.name);
-        where.push(`${ref.expr} ${sign} ${Number(value)}`); scope.push(`${name} ${sign} ${value}`);
+        where.push(`${ref.expr} ${sign} ${Number(value)}`); say(`${name} ${sign} ${value}`);
       }
       continue;
     }
@@ -214,7 +225,7 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
         const text = LONG_TEXT_TYPES.has(type) ? `CAST(${ref.expr} AS nvarchar(max))` : ref.expr;
         where.push(operator === 'isNull' ? `(${ref.expr} IS NULL OR LTRIM(RTRIM(${text})) = N'')` : `(${ref.expr} IS NOT NULL AND LTRIM(RTRIM(${text})) <> N'')`);
       } else where.push(`${ref.expr} IS ${operator === 'isNull' ? '' : 'NOT '}NULL`);
-      scope.push(`${name} ${operator === 'isNull' ? 'trống' : 'có giá trị'}`);
+      say(`${name} ${operator === 'isNull' ? 'trống' : 'có giá trị'}`);
       continue;
     }
     // A flag ("hiện hữu", "đang hoạt động") only has two values; its grounding
@@ -224,33 +235,35 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
       if (flag === undefined) throw fail('V2_FILTER_TYPE', `${ref.column.name} = ${value}`);
       const on = operator === 'eq' ? flag : 1 - flag;
       where.push(on ? `${ref.expr} = 1` : `(${ref.expr} = 0 OR ${ref.expr} IS NULL)`);
-      scope.push(`${name}: ${on ? 'có' : 'không'} ("${filter.evidence}")`);
+      say(`${name}: ${on ? 'có' : 'không'} ("${filter.evidence}")`, { note: true });
       continue;
     }
     const values = ['in', 'notIn'].includes(operator) ? filter.values || [] : [value];
     if (!values.length || values.some(item => item === undefined || item === null || item === '')) throw fail('V2_FILTER_VALUE_REQUIRED', filter.ref);
     // A code or name never matches a numeric ID column: that needs a lookup.
     if (NUMERIC_TYPES.has(type) && values.some(item => !Number.isFinite(Number(item)))) throw fail('V2_FILTER_TYPE', `${ref.column.name} = ${values.join(',')}`);
-    const asked = filter.resolvedFrom !== undefined ? [filter.resolvedFrom] : values;
+    const asked = filter.resolvedFrom !== undefined ? [].concat(filter.resolvedFrom) : values;
     // A row reference ("người thứ 2 ở trên") is grounded by its quote in the
     // question plus a value the user actually saw in a previous result.
     const grounded = filter.fromResult ? asked.every(item => resultValues.has(fold(item)))
       : asked.every(item => mentions(evidence, item));
-    if (!grounded) throw fail('V2_FILTER_UNGROUNDED', `${filter.ref} = ${values.join(',')}${filter.fromResult ? ' (not in the previous result)' : ''}`);
-    if (operator === 'eq' && !NUMERIC_TYPES.has(type)) textFilters.push({ index: filterIndex, ...identity });
+    if (!grounded) throw ungrounded(`${filter.ref} = ${values.join(',')}${filter.fromResult ? ' (not in the previous result)' : ''}`);
+    if (['eq', 'contains'].includes(operator) && !NUMERIC_TYPES.has(type)) textFilters.push({ index: filterIndex, ...identity, label: name, ...(operator === 'contains' ? { contains: true } : {}) });
     if (['ne', 'notIn'].includes(operator) && !NUMERIC_TYPES.has(type)) exclusions.push({ index: filterIndex, ...identity, values });
+    const through = joins.find(join => join.alias === ref.alias)?.relation;
+    const info = { owner: Boolean(through && !through.shared && TEXT_TYPES.has(type)), named: ref.label !== (ref.column.label || ref.column.name) };
     const sqlValues = values.map(item => NUMERIC_TYPES.has(type) ? String(Number(item)) : text(item));
     if (operator === 'contains') {
       const escaped = String(value).replace(/[%_[]/g, char => `[${char}]`);
-      where.push(`${ref.expr} LIKE ${text(`%${escaped}%`)}`); scope.push(`${name} chứa "${value}"`);
+      where.push(`${ref.expr} LIKE ${text(`%${escaped}%`)}`); say(`${name} chứa "${value}"`, info);
     } else if (operator === 'in') {
-      where.push(`${ref.expr} IN (${sqlValues.join(', ')})`); scope.push(`${name}: ${values.join(', ')}`);
+      where.push(`${ref.expr} IN (${sqlValues.join(', ')})`); say(`${name}: ${values.join(', ')}`, { ...info, values: values.map(String) });
     } else if (operator === 'ne' || operator === 'notIn') {
       // "Không phải X" keeps records whose lookup is empty: NULL is not X.
       const test = operator === 'ne' ? `${ref.expr} <> ${sqlValues[0]}` : `${ref.expr} NOT IN (${sqlValues.join(', ')})`;
-      where.push(`(${test} OR ${ref.expr} IS NULL)`); scope.push(`${name} không phải: ${values.join(', ')}`);
+      where.push(`(${test} OR ${ref.expr} IS NULL)`); say(`${name} không phải: ${values.join(', ')}`);
     } else if (operator === 'eq') {
-      where.push(`${ref.expr} = ${sqlValues[0]}`); scope.push(`${name} = ${value}`);
+      where.push(`${ref.expr} = ${sqlValues[0]}`); say(`${name} = ${value}`, info);
       requestFilters.push({ ...identity, value: NUMERIC_TYPES.has(type) ? Number(value) : value });
     } else throw fail('V2_OPERATOR_UNSUPPORTED', operator);
   }
@@ -259,6 +272,18 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
     const each = group.columns.map(column => conditions.map(condition => condition(`t0.${quote(column)}`)).join(' AND '));
     where.push(`(${each.map(part => `(${part})`).join(' OR ')})`);
   }
+  // One lower and one upper bound on the same date ("tuần vừa rồi": gte + lt) read as one range, written
+  // like a period ("Ngày cấp: 15/12/2026 – trước 22/12/2026"), so flows over the same week share one scope.
+  for (const label of new Set(dateBounds.map(item => item.label))) {
+    const own = dateBounds.filter(item => item.label === label);
+    const lower = own.filter(item => ['gte', 'gt'].includes(item.operator)), upper = own.filter(item => ['lt', 'lte'].includes(item.operator));
+    if (own.length !== 2 || lower.length !== 1 || upper.length !== 1) continue;
+    const from = `${lower[0].operator === 'gt' ? 'sau ' : ''}${dmy(lower[0].value)}`;
+    const to = `${upper[0].operator === 'lt' ? 'trước ' : ''}${dmy(upper[0].value)}`;
+    scope[lower[0].at] = `${label}: ${from} – ${to}`; scopeInfo[scope[lower[0].at]] = {};
+    scope[upper[0].at] = null;
+  }
+  for (let index = scope.length - 1; index >= 0; index--) if (scope[index] === null) scope.splice(index, 1);
 
   // Named conditions of the root ("sắp hết hạn"): applied whenever the question uses their words,
   // whatever the contract says, counted from the request day; inclusive bounds, columns OR-ed.
@@ -269,7 +294,7 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
     const day = offset => new Date(Date.parse(`${today}T00:00:00Z`) + offset * 86400000).toISOString().slice(0, 10);
     const parts = rule.anyOf.map(item => `(t0.${quote(item.column)} >= '${day(item.fromDays)}' AND t0.${quote(item.column)} <= '${day(item.toDays)}')`);
     where.push(parts.length > 1 ? `(${parts.join(' OR ')})` : parts[0]);
-    scope.push(`${rule.label}: ${dmy(day(rule.anyOf[0].fromDays))} – ${dmy(day(rule.anyOf[0].toDays))}`);
+    say(`${rule.label}: ${dmy(day(rule.anyOf[0].fromDays))} – ${dmy(day(rule.anyOf[0].toDays))}`, { note: true });
     namedRules.push(rule.id);
     dateFiltered = true;
   }
@@ -281,7 +306,13 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
   if (contract.operation === 'list' && summarizes) throw fail('V2_OPERATION_MISMATCH', 'operation=list with measures; use operation=aggregate or drop the measures');
   const operation = contract.operation === 'aggregate' || (!contract.operation && summarizes) ? 'aggregate' : 'list';
   if (operation === 'aggregate') {
-    for (const group of contract.groupBy || []) {
+    for (const rawGroup of contract.groupBy || []) {
+      // A period grain on a column that is not a date ("theo phường" with grain=month), in a
+      // question that names no period, is a slip of the model: group by the column itself.
+      // When the question does name a period the contract is still rejected, so the repair
+      // can pick the date column the user meant.
+      const group = rawGroup?.grain && !PERIOD_WORDS.test(fold(question))
+        && !DATE_TYPES.has(resolve(rawGroup.ref).column?.type) ? { ...rawGroup, grain: undefined } : rawGroup;
       const ref = resolve(group.ref, { display: !group.grain });
       if (ref.computed) throw fail('V2_GROUP_COMPUTED', `${group.ref} is computed; group by a stored column`);
       let expression = ref.expr, name = ref.label;
@@ -320,7 +351,7 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
       const metric = metrics[index], conditions = inWhere ? [] : conditionsOf(metric);
       const aggregation = String(metric?.aggregation || measure.aggregation || '').toUpperCase();
       if (!AGGREGATE_LABELS[aggregation]) throw fail('V2_AGGREGATION_INVALID', aggregation);
-      if (metric?.conditions.length) scope.push(`${metric.label}: theo định nghĩa chỉ tiêu (${conditionsOf(metric).join(' AND ').replaceAll('t0.', '')})`);
+      if (metric?.conditions.length) say(`${metric.label}: theo định nghĩa chỉ tiêu (${conditionsOf(metric).join(' AND ').replaceAll('t0.', '')})`, { note: true });
       const lineage = metric ? { metric: metric.id, metricVersion: metric.version, unit: metric.unit } : {};
       if (!metric && measure.ref === '*') {
         if (aggregation !== 'COUNT') throw fail('V2_AGGREGATION_INVALID', `${aggregation}(*)`);
@@ -411,11 +442,12 @@ function compile(contract, catalog, { question = '', previousQuestion = '', resu
   const singleUse = requestFilters.filter(item => joinPlan.tableRefs.filter(ref => key(ref.tableName) === key(item.table)).length === 1);
   if (!require('../harness/schema_scope').matchesScope(sql, singleUse)) throw fail('V2_SELF_CHECK_SCOPE');
   const metrics = outputs.filter(item => item.metric).map(item => ({ id: item.metric, version: item.metricVersion }));
-  return { sql, joinPlan, requestFilters, textFilters, exclusions, outputs, scope, operation, root: root.tableName, analysis: contract.analysis || 'none', metrics, namedRules, dateFiltered,
+  return { sql, joinPlan, requestFilters, textFilters, exclusions, outputs, scope, scopeInfo, operation, root: root.tableName, analysis: contract.analysis || 'none', metrics, namedRules, dateFiltered,
     // The question's own words for each filter ("ngày hôm qua"), to phrase a follow-up with the same scope.
     // The root's business date: a total can be split by month only through it.
     dateColumn: root.dateColumn || '',
-    evidence: [...new Set((contract.filters || []).map(filter => String(filter.evidence || '').trim()).filter(Boolean))],
+    // A name that was matched to a stored value is repeated as stored, not as typed.
+    evidence: [...new Set((contract.filters || []).map(filter => String(filter.resolvedFrom === undefined && !filter.fromResult ? filter.evidence || '' : filter.values?.length ? filter.values.join(', ') : filter.value).trim()).filter(Boolean))],
     ...(usesComputed ? { post: { ...post, mode: operation, limit: top, cap: COMPUTED_ROW_CAP } } : {}) };
 }
 

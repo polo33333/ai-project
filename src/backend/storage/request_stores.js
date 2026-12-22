@@ -8,7 +8,10 @@ const dictionaryFiles=['dictionary.json','table_relationships.json','db_sources.
 // written through the embed chat route, so its small store stays loaded.
 const chatRoutes=new Set(['/api/chat','/api/intelligent-core/chat','/api/intelligent-core/chat/stream','/api/embed/chat','/api/v1/chat/completions']);
 const chatStores=require('./postgres/catalog').sources.map(source=>source.file).filter(file=>file!=='chat_history.json');
+// Example plans: the source, its dictionary, and the ratings; the chat log is read by its own query.
+const exampleStores=[...dictionaryFiles,'chat_feedback.json'];
 const mutations=new Map([
+  ...['test','approve','reject','update','import'].map(action=>[`POST /api/governance/examples/${action}`,exampleStores]),
   ['POST /api/auth/logout',[]],
   // An attachment answer is a chat turn: it picks a model, obeys the admin's tool switches, records its
   // turn in the conversation memory, may read the library and may look up system data for the file.
@@ -24,7 +27,7 @@ const mutations=new Map([
   ['PUT /api/settings',[]],
   ['POST /api/persona',['ai_persona.json','logs.json']],
   ['POST /api/tools/state',['mcp_servers.json','tool_settings.json','logs.json']],
-  ...['add','update','activate','delete','test','fetch-models'].map(action=>[
+  ...['add','update','activate','delete','test','fetch-models','detect'].map(action=>[
     `POST /api/ai-providers/${action}`,['ai_providers.json','logs.json']]),
   ...['toggle-active','update-table','update-column','save-table-configuration','domains/save','domains/delete',
     'relationships/add','relationships/add-many-to-many','relationships/delete','relationships/update',
@@ -59,6 +62,7 @@ const routes=new Map([
   ['/api/governance/function-groups',['db_sources.json','library.json','watchfolders.json']],
   ['/api/governance/metrics',['db_sources.json']],
   ['/api/governance/operations',[]],
+  ['/api/governance/examples',exampleStores], ['/api/governance/examples/export',['db_sources.json']],
   ['/api/library',['library.json','watchfolders.json']],
   ['/api/providers',['ai_providers.json']],
   ['/api/glossary',['glossary.json']],

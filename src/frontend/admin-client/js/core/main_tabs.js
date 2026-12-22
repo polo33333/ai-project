@@ -324,7 +324,7 @@ window.switchMainTab = async function switchMainTab(tabKey) {
       sql: [window.fetchDbSources], sql_connector: [window.fetchDbSources],
       system_logs: [window.fetchLogs],
       chat_history: [window.fetchChatHistory],
-      chat_feedback: [window.fetchChatFeedback],
+      chat_feedback: [window.fetchChatFeedback, window.initFeedbackTabs],
       mcp_sources: [window.fetchMcpServers],
       training_core: [window.fetchTrainingReport],
       system_tools: [window.fetchSystemTools],

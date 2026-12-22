@@ -6,10 +6,11 @@
 // persistence). SQL sources are only read. Each case uses its own "eval-"
 // chat session, so cases never share memory.
 //
-//   node scripts/eval/live_harness_eval.js --label v1 [--cases file.json] [--only id1,id2 | --set local] [--repeat 1] [--provider <providerId> | --provider local]
+//   node scripts/eval/live_harness_eval.js --label v1 [--cases file.json] [--only id1,id2 | --set local] [--repeat 1] [--provider <providerId> | --provider local] [--source IPMS]
 //
 // --set names a case list in the fixture's "sets"; --provider local picks the
-// active local (Ollama) provider, else the first configured one.
+// active local (Ollama) provider, else the first configured one. --source picks the SQL source
+// (id or database name) as the chat page's source selector does; without it the default source.
 //
 // The harness pipeline is chosen by HARNESS_PIPELINE (unset = current loop).
 const fs = require('node:fs');
@@ -21,10 +22,12 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, value, inde
   value.startsWith('--') ? [...pairs, [value.slice(2), list[index + 1]?.startsWith('--') ? true : list[index + 1] ?? true]] : pairs, []));
 const label = String(args.label || process.env.HARNESS_PIPELINE || 'v1');
 // --cases <file> runs another case file (same shape), e.g. questions for a newly added SQL source.
-const fixture = JSON.parse(fs.readFileSync(args.cases ? path.resolve(String(args.cases)) : path.join(root, 'tests/fixtures/live_eval_cases.json'), 'utf8'));
-if (args.set && !fixture.sets?.[args.set]) throw new Error(`Unknown case set: ${args.set}`);
-const only = args.only ? new Set(String(args.only).split(',')) : args.set ? new Set(fixture.sets[args.set]) : null;
-const cases = fixture.cases.filter(item => !only || only.has(item.id));
+function selectCases() {
+  const fixture = JSON.parse(fs.readFileSync(args.cases ? path.resolve(String(args.cases)) : path.join(root, 'tests/fixtures/live_eval_cases.json'), 'utf8'));
+  if (args.set && !fixture.sets?.[args.set]) throw new Error(`Unknown case set: ${args.set}`);
+  const only = args.only ? new Set(String(args.only).split(',')) : args.set ? new Set(fixture.sets[args.set]) : null;
+  return fixture.cases.filter(item => !only || only.has(item.id));
+}
 
 const digits = text => String(text).replace(/(\d)[.,\s](?=\d)/g, '$1');
 const fold = text => String(text).normalize('NFC').toLocaleLowerCase('vi');
@@ -34,7 +37,8 @@ function matches(reply, item) {
   if (item.re) return new RegExp(item.re, 'iu').test(reply);
   if (item.today) {
     // The run date in the server's local time, in the forms answers use.
-    const now = new Date(), day = now.getDate(), month = now.getMonth() + 1, year = now.getFullYear(), pad = value => String(value).padStart(2, '0');
+    const now = require(path.join(root, 'src/backend/services/request_time')).currentNow();
+    const day = now.getDate(), month = now.getMonth() + 1, year = now.getFullYear(), pad = value => String(value).padStart(2, '0');
     return new RegExp(`${pad(day)}/${pad(month)}/${year}|${day}/${month}/${year}|${year}-${pad(month)}-${pad(day)}|${day}\\s+tháng\\s+${month}(?!\\d)`, 'iu').test(reply);
   }
   if (item.tomorrowWeekday) {
@@ -57,7 +61,9 @@ function score(reply, testCase, tools = []) {
   return { passed: !missing.length && !forbidden.length && !missingTools.length, missing, forbidden, ...(missingTools.length ? { missingTools } : {}) };
 }
 
-async function ask(storage, account, sessionId, question, history, testCase = {}) {
+// options: provider (id), stream (collect answer events), signal (cancel the turn). The
+// defaults are this script's own flags; scripts/bench passes its own.
+async function ask(storage, account, sessionId, question, history, testCase = {}, options = { provider: args.provider, stream: args.stream, source: args.source }) {
   const governance = require(path.join(root, 'src/backend/governance/context'));
   return storage.run(() => governance.run(async () => {
     governance.setPrincipal({ subject: `account:${account.id}`, role: account.role, permissions: account.permissions,
@@ -67,14 +73,17 @@ async function ask(storage, account, sessionId, question, history, testCase = {}
     const { core } = require(path.join(root, 'src/backend/assistant'));
     const session = memoryService.normalizeSessionId(sessionId);
     const requestMemory = memoryService.requestView({ sessionId: session, accountId: account.id, question, history });
+    const dbSourceId = options.source ? sourceId(options.source) : null;
     const started = Date.now();
     // --stream: receive the answer as the chat page does, to measure when text first appears
     // and whether the checked answer had to replace what was shown.
     const answerEvents = [];
-    const result = await core.chat(question, { ...(args.provider ? { providerId: String(args.provider) } : {}), history, memoryService: requestMemory, useTools: true,
+    const result = await core.chat(question, { ...(options.provider ? { providerId: String(options.provider) } : {}), history, memoryService: requestMemory, useTools: true,
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(dbSourceId ? { dbSourceId } : {}),
       // A case marked webSearch asks with the web search switch on, as the chat page does.
       ...(testCase.webSearch ? { webSearch: true } : {}),
-      ...(args.stream ? { onAnswer: event => answerEvents.push({ type: event.type, verified: event.verified, atMs: Date.now() - started }) } : {}),
+      ...(options.stream ? { onAnswer: event => answerEvents.push({ type: event.type, verified: event.verified, atMs: Date.now() - started }) } : {}),
       knowledgeSearchEnabled: true, knowledgeSourceIds: [], permissions: account.role === 'admin' ? ['admin'] : account.permissions,
       session: { id: session, accountId: account.id, tenantId: account.tenantId } });
     const latencyMs = Date.now() - started;
@@ -90,19 +99,33 @@ async function ask(storage, account, sessionId, question, history, testCase = {}
       ...(result.success === false ? { error: result.errorCode || result.error || 'ERROR' } : {}),
       stopReason: result.trace?.stopReason || null, modelCalls: result.trace?.executionBudget?.modelCalls ?? usage.length,
       inputTokens: usage.reduce((sum, step) => sum + (step.inputTokens || step.inputTokensEstimated || 0), 0),
-      stages: usage.map(step => step.stage), sql: (result.toolCalls || []).filter(call => call.toolName === 'execute_sql_query').map(call => ({ ok: call.success, sql: call.args?.sql, error: call.error })),
+      stages: usage.map(step => step.stage), sql: (result.toolCalls || []).filter(call => call.toolName === 'execute_sql_query').map(call => ({ ok: call.success, sql: call.args?.sql, error: call.error, ms: call.durationMs ?? null })),
+      // Every tool run with its time, so a benchmark can take tool and SQL time out of the latency.
+      toolRuns: (result.toolCalls || []).map(call => ({ tool: call.toolName, ok: call.success, ms: Number.isFinite(call.durationMs) ? call.durationMs : null })),
       failures: result.trace?.training?.responseEvaluation?.failures || [],
       structuredCalls: usage.filter(step => step.structuredOutput).length,
       // Per model call: what was sent, how much of it came from the provider cache, answer and thinking tokens.
       calls: usage.map(step => ({ stage: step.stage, inputTokens: step.inputTokens || 0, cachedInputTokens: step.cachedInputTokens || 0,
         outputTokens: step.outputTokens || 0, reasoningTokens: step.reasoningTokens || 0, durationMs: step.durationMs })),
       contractCacheHit: steps.some(step => step.type === 'V2_CONTRACT_CACHE' && step.hit),
-      ...(args.stream ? { streaming: { ...(result.trace?.streaming || {}), firstTextMs: answerEvents.find(event => event.type === 'answer_delta')?.atMs ?? null,
+      ...(options.stream ? { streaming: { ...(result.trace?.streaming || {}), firstTextMs: answerEvents.find(event => event.type === 'answer_delta')?.atMs ?? null,
         previewStarts: answerEvents.filter(event => event.type === 'answer_start' && event.verified === false).length,
         resets: answerEvents.filter(event => event.type === 'answer_reset').length } } : {}),
       pipeline: result.trace?.pipeline || 'v1', tools: (result.toolCalls || []).filter(call => call.success).map(call => call.toolName),
-      steps: steps.filter(step => /^V2_|^LOCAL_STRUCTURED_OUTPUT_FAILED$/.test(step.type)) };
-  }), { independent: true });
+      // Phase 5 steps too: which output strategy, tool mode, retry or context rung a call took.
+      steps: steps.filter(step => /^V2_|^LOCAL_STRUCTURED_OUTPUT_FAILED$|^STRUCTURED_OUTPUT$|^TOOL_MODE$|^TOOL_RETRIED$|^TOOL_LOOKUPS_PARALLEL$|^CONTEXT_(FITTED|TOO_LARGE)$|^PROVIDER_(RETRY|GAVE_UP|FALLBACK)$|^ROUTE_CHAIN$|^MODEL_USAGE$/.test(step.type)) };
+  // The stores a chat request loads on the server (storage/request_stores.js): every store but the
+  // chat history. Loading all of them made each turn slower and heavier than in production.
+  }), { independent: true, files: require(path.join(root, 'src/backend/storage/request_stores')).requestStores({ method: 'POST', url: '/api/chat', headers: {} }) });
+}
+
+// A SQL source by id or database name (case-insensitive).
+function sourceId(value) {
+  const wanted = String(value).toLowerCase();
+  const source = require(path.join(root, 'src/backend/services/sql_connector')).getDbSources()
+    .find(item => item.id === String(value) || String(item.dbName || '').toLowerCase() === wanted);
+  if (!source) throw Object.assign(new Error(`Unknown SQL source: ${value}`), { code: 'EVAL_SOURCE_UNKNOWN' });
+  return source.id;
 }
 
 // Remove everything this run created (--keep retains it). The server's
@@ -147,8 +170,11 @@ async function settleWorkflows(storage, sessionId) {
 
 const quantile = (values, q) => { const sorted = values.filter(Number.isFinite).sort((a, b) => a - b); return sorted.length ? sorted[Math.floor((sorted.length - 1) * q)] : null; };
 
-(async () => {
+module.exports = { ask, score, matches, cleanup, settleWorkflows, quantile };
+
+if (require.main === module) (async () => {
   process.chdir(root);
+  const cases = selectCases();
   const storage = require(path.join(root, 'src/backend/storage'));
   storage.loadEnvironment();
   await storage.bootstrapStorage();

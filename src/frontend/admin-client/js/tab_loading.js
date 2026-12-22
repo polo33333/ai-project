@@ -28,7 +28,7 @@
     fetchDbSources: '#db-sources-tbody',
     fetchLogs: '#system-logs-tbody',
     fetchChatHistory: '#chat-history-tbody',
-    fetchChatFeedback: '#chat-feedback-tbody',
+    fetchChatFeedback: '#feedback-body',
     fetchMcpServers: '#mcp-servers-tbody',
     fetchApiKeys: '#api-keys-tbody',
     fetchEmbedConfigs: '#embed-config-list',

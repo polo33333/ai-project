@@ -41,6 +41,8 @@ function fixture(options={}) {
     if(name.endsWith('/crypto')) return {encrypt:value=>structuredClone(value),decrypt:value=>structuredClone(value)};
     if(name==='./ai_provider_manager') return {getActiveProvider:()=>({id:'p',model:'test'}),getProviderForExecution:()=>({id:'p',model:'test'})};
     if(name==='../assistant/adapters') return {dispatchToProvider:options.dispatch || (async()=>({content:'Summary'}))};
+    // The service names its purpose at the gateway door (llm.dispatch); the stub checks it and calls the same fake model.
+    if(name==='../llm') return {dispatch:(purpose,...args)=>{if(purpose!=='page_chat_summary')throw new Error('purpose '+purpose);return (options.dispatch || (async()=>({content:'Summary'})))(...args);}};
     throw new Error(name);
   }});
   return module.exports;

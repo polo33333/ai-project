@@ -26,6 +26,8 @@ async function processOne() {
       const library = require('../../knowledge/services/library_service');
       if (job.kind === 'document.ingest') await library.processQueuedDocument(job.resource_id, payload);
       else if (job.kind === 'document.delete') await library.removeQueuedFiles(job.resource_id, payload);
+      // Statuses such as no_permitted_model end the job; only a failed model call is retried.
+      else if (job.kind === 'document.summarize') await require('../../knowledge/rag/document_map').summarize(job.resource_id, payload);
       else if (job.kind === 'dictionary.sync') {
         const result = await require('../../services/dictionary_service').syncToQdrant({ defer: false });
         if (!result?.success) throw Object.assign(new Error(result?.error || 'VECTOR_SYNC_FAILED'), { code: 'VECTOR_SYNC_FAILED' });

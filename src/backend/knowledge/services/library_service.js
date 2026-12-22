@@ -440,6 +440,7 @@ class LibraryService {
     document.error = null;
     document.updatedAt = new Date().toISOString();
     this.persist();
+    require('../rag/document_map').queue(document);
   }
 
   async removeQueuedFiles(id, { paths = [] } = {}) {

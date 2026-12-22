@@ -1,6 +1,8 @@
 'use strict';
 
-// A passing provider error (rate limit, 5xx) is retried once on the same provider.
+// A passing provider error (rate limit, 5xx) is retried on the same provider: a cloud model at most
+// twice more (llm/reliability/retry.js; its waits are covered by tests/llm_reliability.test.js).
+// The errors here carry a 5 ms Retry-After so the waits stay short.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createDispatch } = require('../src/backend/agent/harness/steps/dispatch');
@@ -16,10 +18,7 @@ function state(dispatch, extra = {}) {
   return s;
 }
 const messages = [{ role: 'system', content: 'rules' }, { role: 'user', content: 'xin chào' }];
-const fail = (status, message = `HTTP ${status}`, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
-
-test.beforeEach(() => { process.env.AI_PROVIDER_RETRY_WAIT_MS = '5'; });
-test.after(() => { delete process.env.AI_PROVIDER_RETRY_WAIT_MS; });
+const fail = (status, message = `HTTP ${status}`, code) => Object.assign(new Error(message), { status, retryAfterMs: 5, ...(code ? { code } : {}) });
 
 for (const status of [429, 500, 503]) test(`HTTP ${status} once: the same provider answers on the second try`, async () => {
   let calls = 0;
@@ -31,11 +30,11 @@ for (const status of [429, 500, 503]) test(`HTTP ${status} once: the same provid
   assert.deepEqual(s.providerFallbacks, []);
 });
 
-test('a provider that keeps failing is retried only once, then the error is reported', async () => {
+test('a provider that keeps failing is tried three times, then the error is reported', async () => {
   let calls = 0;
   const s = state(async () => { calls++; throw fail(429); });
   await assert.rejects(createDispatch(s)([], messages, 'v2_chat'), error => error.status === 429);
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
 });
 
 test('after the retry the next provider is used', async () => {
@@ -44,7 +43,7 @@ test('after the retry the next provider is used', async () => {
   const s = state(async provider => { order.push(provider.id); if (provider.id === 'cloud') throw fail(503); return { content: 'ok' }; });
   s.candidates = [s.provider, backup];
   assert.equal((await createDispatch(s)([], messages, 'v2_chat')).content, 'ok');
-  assert.deepEqual(order, ['cloud', 'cloud', 'backup']);
+  assert.deepEqual(order, ['cloud', 'cloud', 'cloud', 'backup']);
   assert.equal(s.providerFallbacks[0].toProviderId, 'backup');
 });
 
@@ -57,10 +56,3 @@ for (const [name, error] of [['an invalid request (400)', fail(400)], ['a quota 
     assert.equal(s.trace.steps.filter(step => step.type === 'PROVIDER_RETRY').length, 0);
   });
 
-test('AI_PROVIDER_RETRY_WAIT_MS=0 switches the retry off', async () => {
-  process.env.AI_PROVIDER_RETRY_WAIT_MS = '0';
-  let calls = 0;
-  const s = state(async () => { calls++; throw fail(503); });
-  await assert.rejects(createDispatch(s)([], messages, 'v2_chat'));
-  assert.equal(calls, 1);
-});

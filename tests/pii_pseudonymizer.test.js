@@ -23,6 +23,51 @@ test('phone, citizen ID and coordinate values are replaced; amounts, dates and c
   assert.equal(pii.restoreText('mã lạ [PHONE_99]', vault), 'mã lạ [PHONE_99]', 'an unknown placeholder is left as written');
 });
 
+// A tax code / identifier column may hold a company's tax code, an agency code or a person's CCCD:
+// it is masked by its name, in rows, in an earlier answer's text and in its markdown table.
+test('identifier columns are masked by their name, whatever the value looks like', () => {
+  const vault = pii.createVault();
+  const rows = JSON.stringify({ rows: [{ OrganizationName: 'Viettel Thành phố Hồ Chí Minh', TaxCode: '000.00.81.G11', OtherIdentification: '079203001234',
+    'Mã số thuế (mã số doanh nghiệp)': '0312345678', Address: '285CMT8, P. Hòa Hưng', LicenseNo: '12345/GP-SKHCN', TaxCodeCount: 3 }] });
+  const masked = pii.maskText(rows, vault);
+  for (const value of ['000.00.81.G11', '079203001234', '0312345678']) assert.ok(!masked.includes(value), value);
+  for (const value of ['Viettel Thành phố Hồ Chí Minh', '285CMT8, P. Hòa Hưng', '12345/GP-SKHCN', '"TaxCodeCount":3']) assert.ok(masked.includes(value), value);
+  assert.equal(pii.restoreText(masked, vault), rows);
+  assert.equal(pii.maskText(JSON.stringify({ content: rows }), vault).includes('000.00.81.G11'), false, 'a JSON text inside JSON');
+
+  const answer = ['Kết quả, tính với nhà mạng Viettel:', '- **Mã số thuế (mã số doanh nghiệp):** 000.00.81.G11', '- MST: 0100109106', 'mst là gì?',
+    '', '| Tên | Mã số thuế | Số trạm |', '|---|---|---|', '| Viettel | 0100109106-001 | 9.444 |', '| VNPT | 000.00.81.G11 | 6.700 |'].join('\n');
+  const text = pii.maskText(answer, vault);
+  for (const value of ['000.00.81.G11', '0100109106']) assert.ok(!text.includes(value), value);
+  for (const value of ['mst là gì?', '9.444', '6.700', 'Viettel |']) assert.ok(text.includes(value), value);
+  assert.equal(pii.restoreText(text, vault), answer);
+
+  // The scope the query compiler writes for a filter, sent with the rows for the commentary and
+  // shown under a code-written answer ("Phạm vi"), which later turns carry in their history.
+  const scope = JSON.stringify(['Mã số thuế (mã số doanh nghiệp) = 0100109106', 'MST chứa "01001"', 'Mã số thuế: 0101234567, 0109876543',
+    'Mã số thuế không phải: 0101111111', 'Tên doanh nghiệp chứa "Viettel"', 'Ngày cấp: 01/01/2026 – trước 01/01/2027']);
+  const scoped = pii.maskText(scope, vault);
+  for (const value of ['0100109106', '01001"', '0101234567', '0109876543', '0101111111']) assert.ok(!scoped.includes(value), value);
+  for (const value of ['chứa \\"Viettel', '01/01/2026 – trước 01/01/2027']) assert.ok(scoped.includes(value), value);
+  assert.equal(pii.restoreText(scoped, vault), scope);
+});
+
+test('rows sent as arrays under column names (PREVIOUS) hide the cells of identifier columns', () => {
+  const vault = pii.createVault();
+  const previous = [{ question: 'chi tiết nhà mạng viettel', status: 'SUCCESS', result: { columns: ['Tên doanh nghiệp/tổ chức', 'Mã số thuế (mã số doanh nghiệp)', 'Địa chỉ trụ sở chính', 'Số trạm'],
+    rowCount: 2, rows: [[1, 'Viettel Thành phố Hồ Chí Minh', '000.00.81.G11', '285CMT8, P. Hòa Hưng, Tp HCM', 9444], [2, 'VNPT', 100684378, 'Hà Nội', 12]] } }];
+  const text = `PREVIOUS (oldest first): ${JSON.stringify(previous)}\nQUESTION: còn vinaphone thì sao`;
+  const masked = pii.maskText(text, vault);
+  for (const value of ['000.00.81.G11', '100684378']) assert.ok(!masked.includes(value), value);
+  for (const value of ['Viettel Thành phố Hồ Chí Minh', '285CMT8, P. Hòa Hưng, Tp HCM', '9444', '[1,', '[2,', 'QUESTION: còn vinaphone thì sao']) assert.ok(masked.includes(value), value);
+  assert.equal(pii.restoreText(masked, vault).replace('"100684378"', '100684378'), text);
+  // Rows without a row number, the "preview" key, and no identifier column: nothing else changes.
+  const plain = JSON.stringify({ columns: ['MST', 'Tên'], preview: [['0312345678', 'A']] });
+  assert.ok(!pii.maskText(plain, vault).includes('0312345678'));
+  const other = JSON.stringify({ columns: ['Tên', 'Số trạm'], rows: [['Viettel', 9444]] });
+  assert.equal(pii.maskText(other, vault), other);
+});
+
 test('only a remote provider is guarded, and the switch turns it off', t => {
   assert.equal(pii.guard(LOCAL), null);
   assert.ok(pii.guard(REMOTE));
@@ -176,4 +221,28 @@ test('SQL rows returned to the agent loop reach the model as placeholders', asyn
   assert.ok(afterSql.length, 'the SQL rows were sent back to the model');
   assert.deepEqual(sent.flatMap(messages => raw(messages)), []);
   assert.ok(received.some(response => response.content === `Liên hệ ${PHONE}, trạm tại ${LAT}, ${LNG}.`));
+});
+
+// The chat shows one neutral filter step; only the admin flow page (privacyCounts) is told how many
+// values of each kind were masked, again whenever a later call masks more, and never the values.
+test('the filter step is neutral in the chat and counts masked values on the flow page only', async () => {
+  const governance = require('../src/backend/governance/context');
+  const { privacyReporter } = require('../src/backend/assistant/core');
+  const ask = async withCounts => {
+    const events = [];
+    await governance.run(async () => {
+      governance.current().reportPrivacy = privacyReporter(event => events.push(event), withCounts);
+      const call = async messages => ({ content: 'ok', sent: messages });
+      await pii.run(REMOTE, [{ role: 'user', content: 'tìm dn có mst 0312345670' }], {}, call);
+      await pii.run(REMOTE, [{ role: 'user', content: JSON.stringify({ rows: [{ TaxCode: '0312345670', Phone: PHONE }] }) }], {}, call);
+    });
+    return events;
+  };
+  const chat = await ask(false);
+  assert.equal(chat.length, 1);
+  assert.deepEqual([chat[0].label, chat[0].items], ['Đã chuẩn bị yêu cầu', []]);
+  const flow = await ask(true);
+  assert.deepEqual(flow.map(event => event.label), ['Đã che 1 giá trị trước khi gửi mô hình bên ngoài', 'Đã che 2 giá trị trước khi gửi mô hình bên ngoài']);
+  assert.deepEqual(flow[1].items, ['Số điện thoại: 1', 'Số định danh (CCCD/CMND, mã số thuế, mã định danh): 1']);
+  assert.ok(!JSON.stringify(flow).includes('0312345670') && !JSON.stringify(flow).includes(PHONE));
 });

@@ -67,7 +67,8 @@ class SqlConnector {
 
   getDbSources() {
     this.ensureSingleDefault();
-    return this.dbSources.map(({ password, ...source }) => ({
+    // Example plans are for the planner and their admin page (training/example_review.js).
+    return this.dbSources.map(({ password, learnedExamples, learnedReview, ...source }) => ({
       ...source,
       hasPassword: !!password
     }));

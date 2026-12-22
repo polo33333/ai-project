@@ -10,6 +10,7 @@ const METADATA = new Set(['JOIN_RELATIONSHIP_MISSING', 'JOIN_SCOPE_DENIED', 'JOI
 
 function category(stopReason, toolCalls = []) {
   if (stopReason === 'TOOL_CAPABILITY_UNAVAILABLE') return 'UNSUPPORTED';
+  if (stopReason === 'CONTEXT_TOO_LARGE') return 'CONTEXT_TOO_LARGE';   // the prompt did not fit any model (agent/context/overflow.js)
   const lastRejected = [...toolCalls].reverse().find(call => !call.success)?.code;
   if (METADATA.has(lastRejected) && !toolCalls.some(call => call.toolName === 'execute_sql_query' && call.success)) return 'METADATA_REQUIRED';
   if (BUDGET.has(stopReason)) return 'BUDGET_EXHAUSTED';
@@ -22,6 +23,7 @@ const replies = {
   METADATA_REQUIRED: 'Chưa thể hoàn tất yêu cầu: câu hỏi cần kết hợp dữ liệu từ nhiều bảng nhưng chưa có quan hệ đã xác minh phù hợp giữa các bảng này. Thử lại nguyên văn sẽ cho kết quả tương tự; cần khai báo/xác minh quan hệ trong Từ điển dữ liệu, hoặc hỏi trong phạm vi một bảng.',
   BUDGET_EXHAUSTED: 'Chưa thể hoàn tất yêu cầu: đã dùng hết giới hạn xử lý trước khi có kết quả được kiểm chứng. Thử lại nguyên văn thường cho kết quả tương tự; hãy nêu rõ chỉ tiêu, kỳ và điều kiện lọc, hoặc tách thành các câu hỏi nhỏ hơn.',
   RETRYABLE_FAILURE: 'Chưa thể hoàn tất yêu cầu: model hoặc nguồn dữ liệu không phản hồi kịp. Vui lòng thử lại sau ít phút; nếu lặp lại, hãy thu hẹp phạm vi câu hỏi.',
+  CONTEXT_TOO_LARGE: require('../context/overflow').HINT,
   INCOMPLETE: 'Chưa thể hoàn tất yêu cầu. Vui lòng thử lại.'
 };
 

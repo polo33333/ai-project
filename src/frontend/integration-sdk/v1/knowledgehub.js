@@ -34,7 +34,7 @@
   if (window.KnowledgeHub && window.KnowledgeHub.version) return;
   const script = document.currentScript;
   const apiBase = new URL(script ? script.src : location.href).origin;
-  const WIDGET_VERSION = '20261219-tpsoft-brand';
+  const WIDGET_VERSION = '20261222-conversation';
   const listeners = { ready: [], error: [] };
   let loaded = false;
 

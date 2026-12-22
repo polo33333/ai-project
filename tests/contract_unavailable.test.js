@@ -2,6 +2,7 @@
 
 // A measure or ranking basis the catalog does not hold is said plainly, not answered with a broad list.
 const test = require('node:test');
+process.env.V2_DATA_LOOKUP = 'off'; // looking words up in the data is tested in data_lookup.test.js
 const assert = require('node:assert/strict');
 const signal = require('../src/backend/knowledge/rag/signal');
 const pipeline = require('../src/backend/agent/pipeline/contract_pipeline');

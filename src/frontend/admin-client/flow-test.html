@@ -39,7 +39,7 @@
   --user-bg:linear-gradient(135deg,#3b3380,#2f2a66);--user-line:#4a419a;--user-text:#fff;
   --sb-thumb:#2c3a55;--sb-thumb-hover:#3e5073;
   --floor:#17223a;--spot:#4fd1e8;--spot-a:.2;
-  --pipe-base:#050a14;--pipe:#1d2a42;--pipe-lit:#1f5f78;--pipe-hi:#ffffff12;--flow:#b9f7ff;--particle:#e9feff;
+  --pipe-base:#050a14;--pipe:#1b2638;--pipe-lit:#3a4f5c;--pipe-hi:#ffffff0d;--flow:#8fb4bd;--particle:#c9dde2;
   --idle-top:#1b2840;--idle-lf:#111b2d;--idle-rt:#0c1525;--idle-stroke:#2f3f5e;--idle-glyph:#5d6c86;
   --run-top:#0e3d4a;--run-lf:#0a2a33;--run-rt:#072029;--run-stroke:#4fd1e8;--run-glyph:#c8f8ff;
   --done-top:#113a30;--done-lf:#0c2a23;--done-rt:#09201a;--done-stroke:#2c7d63;
@@ -54,12 +54,13 @@
   --bg:#f4f6fb;--panel:#ffffff;--card:#ffffff;--card-2:#f3f5fa;--line:#e1e6ef;--line-2:#cdd5e2;
   --text:#1d2433;--muted:#556076;--hint:#7a8599;
   --violet:#5b4fd6;--cyan:#0e8aa3;--green:#12966a;--amber:#b7791f;--red:#d92d20;
-  --header-bg:#ffffff;--pane-bg:radial-gradient(900px 500px at 50% 30%,#e3f4f81f,transparent 70%),#eef2f8;
+  --header-bg:#ffffff;--pane-bg:radial-gradient(1100px 600px at 50% 40%,#fffdf8,transparent 70%),#f6f1e7;
   --stat-bg:#ffffffe6;--overlay:#ffffffeb;--drawer-bg:#ffffff;--code-bg:#f4f6fb;--composer-bg:#f8fafd;--th-bg:#f1f4f9;
   --user-bg:linear-gradient(135deg,#6a5ee0,#5b4fd6);--user-line:#5b4fd6;--user-text:#fff;
   --sb-thumb:#c4cddb;--sb-thumb-hover:#a6b2c5;
-  --floor:#dbe2ed;--spot:#0e8aa3;--spot-a:.12;
-  --pipe-base:#b8c2d6;--pipe:#e2e8f3;--pipe-lit:#8fd0de;--pipe-hi:#ffffffaa;--flow:#0e8aa3;--particle:#0e8aa3;
+  /* The scene sits on milk-cream; pipes are quiet warm greys, a lit one only a little darker. */
+  --floor:#ece5d7;--spot:#b9a98a;--spot-a:.12;
+  --pipe-base:#e2dacb;--pipe:#f3eee5;--pipe-lit:#b9ae9b;--pipe-hi:#ffffff99;--flow:#8a7f6b;--particle:#7d725f;
   --idle-top:#eef1f7;--idle-lf:#d3dae6;--idle-rt:#c2cad9;--idle-stroke:#b6c0d1;--idle-glyph:#8590a5;
   --run-top:#d8f5fa;--run-lf:#a5dfea;--run-rt:#8ccfdd;--run-stroke:#0e8aa3;--run-glyph:#0b7187;
   --done-top:#dcf4ea;--done-lf:#ace0ca;--done-rt:#93d3b9;--done-stroke:#12966a;
@@ -98,7 +99,7 @@ header .actions{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
 .main{display:grid;grid-template-columns:minmax(0,7fr) minmax(340px,3fr);min-height:0}
 
 /* ── Left: 3D flow ──────────────────────────── */
-.flow-pane{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;min-height:0;min-width:0;border-right:1px solid var(--line);background:var(--pane-bg)}
+.flow-pane{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;min-height:0;min-width:0;border-right:1px solid var(--line);}
 .flow-title{padding:10px 16px 4px;display:flex;align-items:center;gap:10px;min-width:0}
 .flow-title b{font-size:13px;color:var(--muted);font-weight:500;white-space:nowrap}
 .flow-title #flow-question{font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
@@ -109,6 +110,8 @@ header .actions{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
 .scene-scroll{position:relative;overflow-y:auto;overflow-x:hidden;min-height:0;padding:0 10px 24px}
 .scene{position:relative;width:100%;max-width:700px;margin:0 auto;aspect-ratio:640/1060;container-type:inline-size}
 .scene svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+/* The agent walks above the step labels, so a label never hides it. */
+.scene svg.agent-layer{pointer-events:none;z-index:2}
 .legend{position:absolute;top:8px;right:4px;display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--hint);background:var(--overlay);padding:6px 10px;border-radius:8px;border:1px solid var(--line)}
 .legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;transform:rotate(45deg)}
 .st-spot{stop-color:var(--spot)}.st-beam{stop-color:var(--cyan)}
@@ -121,9 +124,18 @@ header .actions{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
 .flow{fill:none;stroke:var(--flow);stroke-width:1.4;stroke-linecap:round;stroke-dasharray:3 13;opacity:0}
 .edge.lit .pipe{stroke:var(--pipe-lit)}
 .edge.flowing .flow{opacity:1;animation:dash .8s linear infinite}
-.edge.bypass .pipe{stroke-width:1.4;stroke-dasharray:5 7}
-.edge.bypass .pipe-base{stroke-width:3}
-.edge.bypass:not(.lit){opacity:.45}
+/* The contract path is the way a turn usually goes: a little wider. A side pipe not taken this turn
+   (fallback branch, optional steps, the straight-on bypass) is thin, dashed and faint. */
+.edge.main .pipe{stroke-width:3.2}.edge.main .pipe-base{stroke-width:5.6}
+.edge:is(.alt,.opt,.bypass):not(.lit){opacity:.45}
+.edge:is(.alt,.opt,.bypass):not(.lit) .pipe{stroke-width:1.6;stroke-dasharray:5 7}
+.edge:is(.alt,.opt,.bypass):not(.lit) :is(.pipe-base,.pipe-hi){stroke-width:3;opacity:.6}
+.edge:is(.alt,.opt,.bypass):not(.lit) .pipe-hi{display:none}
+/* The web search's own pipe to the answer shows only on a web search turn. */
+.edge.direct:not(.lit){display:none}
+/* Direction arrows: quiet on a pipe not taken, a little darker on a lit one. */
+.arrow{fill:var(--pipe-lit);transition:fill .4s}
+.edge.lit .arrow{fill:var(--flow)}
 .particle{fill:var(--particle);display:none}
 .edge.flowing .particle{display:inline}
 @keyframes dash{to{stroke-dashoffset:-16}}
@@ -155,6 +167,17 @@ header .actions{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
 .loop-tag rect{fill:var(--bg);stroke:var(--violet)}
 .loop-tag text{fill:var(--violet);font-size:11px;text-anchor:middle;dominant-baseline:central}
 .loop-tag{opacity:0;transition:opacity .4s}.loop-tag.on{opacity:1}
+/* Named areas grouping the steps; an area with no step run this turn stays faint. */
+.zone{transition:opacity .4s}
+.zone rect{fill:hsl(var(--h) 70% 60% / .05);stroke:hsl(var(--h) 55% 60% / .3);stroke-width:1.2;stroke-dasharray:6 5;transition:fill .4s,stroke .4s}
+.zone text{fill:hsl(var(--h) 35% 62%);font-weight:700;letter-spacing:.3px;opacity:.75}
+.zone.on rect{fill:hsl(var(--h) 70% 60% / .08);stroke:hsl(var(--h) 45% 55% / .5)}.zone.on text{opacity:1}
+/* On cream the areas are soft washes with quiet titles. */
+:root[data-theme="light"] .zone rect{fill:hsl(var(--h) 45% 60% / .045);stroke:hsl(var(--h) 25% 55% / .3)}
+:root[data-theme="light"] .zone.on rect{fill:hsl(var(--h) 45% 60% / .075);stroke:hsl(var(--h) 30% 50% / .45)}
+:root[data-theme="light"] .zone text{fill:hsl(var(--h) 28% 38%)}
+/* Once a turn has ended, an area it never entered (the fallback lane on a usual turn) fades back. */
+.zone.unused{opacity:.5}
 
 /* agent */
 .agent{--ag:var(--cyan)}
@@ -197,7 +220,10 @@ header .actions{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
 .lbl.b,.lbl.t{width:max-content}
 .scene-scroll.wide{display:flex;align-items:center;justify-content:center;overflow-y:hidden;padding:6px 10px}
 .scene-scroll.wide .scene{margin:auto;flex:0 0 auto}
-.scene-scroll.wide .legend{right:auto;left:4px}
+.scene-scroll.wide .legend{right:auto;left:4px;top:auto;bottom:8px}
+.scene-scroll.wide .lbl{font-size:11px}
+/* The wide layout keeps every label short (title, state, time): the step's text is in the drawer. */
+.scene-scroll.wide .lbl .ls{display:none}
 .lbl .lt{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .lbl.l .lt{justify-content:flex-end}:is(.lbl.b,.lbl.t) .lt{justify-content:center}
 .lbl b{font-size:1.05em;font-weight:600}
@@ -207,10 +233,11 @@ header .actions{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
 .lbl .lm{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px;font:11px var(--mono);color:var(--hint);align-items:center}
 .lbl.l .lm{justify-content:flex-end}:is(.lbl.b,.lbl.t) .lm{justify-content:center}
 .lbl.s-running{border-color:var(--cyan);box-shadow:0 0 14px color-mix(in srgb,var(--cyan) 18%,transparent)}
-.lbl.s-skipped{opacity:.6}
-.lbl.focused{border-color:var(--focus)}
+.lbl.s-skipped{opacity:.5}
+.lbl.focused{border-color: #42589d;border-style: outset;}
 /* The label's edge carries its step's hue, matching the platform. */
 .mini{font:10.5px var(--mono);padding:0 5px;border-radius:4px;border:1px solid var(--line-2);color:var(--muted)}
+.mini.ai{border-color:var(--violet);color:var(--violet)}.mini.ai i{font-size:9px}
 .mini.running{border-color:var(--cyan);color:var(--cyan)}.mini.done{border-color:var(--pill-done);color:var(--green)}.mini.error{border-color:var(--pill-err);color:var(--red)}
 .pill{font-size:10.5px;padding:0 7px;border-radius:999px;border:1px solid var(--line-2);color:var(--hint);white-space:nowrap}
 .s-running .pill,.pill.s-running{border-color:var(--pill-run);color:var(--cyan)}
@@ -349,6 +376,6 @@ header .btn.back{padding:7px 10px}
 </div>
 <script src="/vendor/chart.umd.min.js?v=4.5.1"></script>
 <script src="/embed/chat-stream.js"></script>
-<script src="js/flow_test.js?v=20261217-color2"></script>
+<script src="js/flow_test.js?v=20261221-web"></script>
 </body>
 </html>

@@ -84,7 +84,8 @@ function inspect(name,extension,bytes) {
  return {kind,mimeType:kind==='CSV'?'text/csv':kind==='MD'?'text/markdown':'text/plain'};
 }
 
-const adapterKind=provider=>require('../assistant/adapters').adapterKind(provider);
+// The protocol the gateway speaks to this provider (llm/adapters); only the Gemini and Ollama ones forward images.
+const adapterKind=provider=>require('../llm/profiles/registry').protocolOf(provider);
 const isLocal=provider=>LOCAL.test(provider?.baseUrl||'');
 const permitted=provider=>Boolean(provider)&&(isLocal(provider)||cloudAllowed());
 const visionCache=new Map();
@@ -123,7 +124,8 @@ async function visionProvider(list,{pdf=false}={}) {
 
 const attachmentUsage = new (require('node:async_hooks').AsyncLocalStorage)();
 async function callWithTools(provider,messages,tools,signal,purpose,overrides={},options={}) {
- const response=await require('../assistant/adapters').dispatchToProvider({...provider,think:false,responseFormat:null,...overrides},messages,tools,signal,{purpose,...options});
+ // The spreadsheet agent's calls are its own purpose; every other call here reads an attachment.
+ const response=await require('../llm').dispatch(purpose==='attachment_sheet'?'sheet_analysis':'attachment_extract',{...provider,think:false,responseFormat:null,...overrides},messages,tools,signal,{purpose,...options});
  const total=attachmentUsage.getStore(),usage=response?.usage;
  if(total&&usage){
   const input=Number(usage.inputTokens)||0,output=Number(usage.outputTokens)||0;
@@ -274,7 +276,7 @@ async function libraryContext(question,provider,budgetChars) {
   const named=require('../knowledge/rag/query').namedDocuments(question,documents);
   if(!named.length&&!LIBRARY_WORDS.test(text)&&!(COMPARE_WORDS.test(text)&&RULE_WORDS.test(text)))return null;
   const rag=require('../knowledge/rag');
-  const retrieval=await rag.retrieve({question,documentIds:documents.map(document=>document.id),scopeMode:'selected',limit:5});
+  const retrieval=await rag.retrieve({question,documentIds:documents.map(document=>document.id),scopeMode:'selected',limit:5,gate:false});
   const packed=rag.pack(retrieval.results,Math.max(600,Math.min(3000,Math.floor(budgetChars/3.2))));
   if(!packed.selected.length)return null;
   return {text:`<thu_vien_tai_lieu>\n${neutral(packed.text).replace(/<\/?thu_vien_tai_lieu/giu,'‹thu_vien_tai_lieu')}\n</thu_vien_tai_lieu>`,

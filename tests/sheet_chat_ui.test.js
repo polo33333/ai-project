@@ -142,11 +142,17 @@ test('the upload route loads every store the spreadsheet tools read', () => {
   assert.ok(requestStores({ method: 'POST', url: '/api/embed/chat' }).includes('tool_settings.json'));
 });
 
+// Every page that shows the chat loads the same version of the shared scripts, so a version bump made for
+// one page (to beat the browser cache) cannot leave another page on the old file. The test does not pin a
+// version: a bump only has to reach every page.
 test('every page loads the updated scripts', () => {
-  for (const page of ['src/frontend/admin-client/index.html', 'src/frontend/chat-client/index.html']) {
-    const html = fs.readFileSync(page, 'utf8');
-    assert.match(html, /embed\/chat-attachments\.js\?v=20261106-sheet-tools/);
-    assert.match(html, /js\/modules\/page_chat\.js\?v=20261112-web-retry/);
+  const versionOf = (text, script) => text.match(new RegExp(`${script.replace(/[./]/g, '\\$&')}\\?v=([\\w-]+)`))?.[1];
+  const pages = ['src/frontend/admin-client/index.html', 'src/frontend/chat-client/index.html'].map(page => fs.readFileSync(page, 'utf8'));
+  for (const script of ['embed/chat-attachments.js', 'js/modules/page_chat.js']) {
+    const versions = pages.map(html => versionOf(html, script));
+    assert.ok(versions[0], `${script} is loaded with a version`);
+    assert.deepEqual(versions, [versions[0], versions[0]], `${script} has the same version on every page`);
   }
-  assert.match(fs.readFileSync('src/frontend/embed-client/knowledgehub-chat.js', 'utf8'), /chat-attachments\.js\?v=20261106-sheet-tools/);
+  const embed = fs.readFileSync('src/frontend/embed-client/knowledgehub-chat.js', 'utf8');
+  assert.equal(versionOf(embed, 'chat-attachments.js'), versionOf(pages[0], 'embed/chat-attachments.js'), 'the widget loads the same attachments script');
 });

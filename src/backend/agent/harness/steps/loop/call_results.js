@@ -16,7 +16,10 @@ function startCall(s, call, { args, reuseSchema, cachedSchema, fp, verifiedExpor
   const pending = reuseSchema ? Promise.resolve({ success: true, result: { ...structuredClone(cachedSchema.result),
     ...(args.request ? { requestIntent: decodeIntent(args.request) } : {}), schemaReused: true,
     discoveryLimit: 'Use the exposed schema already returned. No additional search was executed.' }, durationMs: 0 })
-    : boundedCall(signal => harness.toolManager.executeTool(call.name, args, { ...executionContext, signal }), context.signal, budget.remainingMs());
+    : boundedCall(signal => require('../../../tools/executor').runOne((name, input) => harness.toolManager.executeTool(name, input, { ...executionContext, signal }),
+      call.name, args, { tool: harness.toolManager.getTool?.(call.name) || {}, signal,
+        onRetry: retry => s.trace.steps.push({ type: 'TOOL_RETRIED', iteration: s.trace.iterations, toolName: retry.name, code: retry.code }) }),
+    context.signal, budget.remainingMs());
   pending.catch(() => {}); // awaited below; an abort before that must not be unhandled
   return pending;
 }

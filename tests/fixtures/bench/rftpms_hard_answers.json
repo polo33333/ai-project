@@ -1,0 +1,1535 @@
+{
+ "note": "Không phải bản ghi thật: câu trả lời đầu của model được dựng lại theo đúng các kiểu lỗi đã gặp; \"repair\" là kế hoạch đúng, trả về ở vòng sửa.",
+ "summary": {
+  "runId": "rftpms-hard-2026-12-22T03-00-00-000Z",
+  "providerId": null
+ },
+ "results": [
+  {
+   "id": "rh-week-all",
+   "group": "hard",
+   "passed": true,
+   "turns": [
+    {
+     "question": "tuần vừa rồi có giấy phép nào đc cấp ko",
+     "pipeline": "v2",
+     "sql": [],
+     "steps": [
+      {
+       "type": "V2_CONTRACT",
+       "contract": {
+        "kind": "data",
+        "operation": "aggregate",
+        "root": "T_TelecomLicense",
+        "measures": [
+         {
+          "ref": "*",
+          "aggregation": "COUNT",
+          "label": "Số giấy phép viễn thông"
+         }
+        ],
+        "filters": [
+         {
+          "ref": "T_TelecomLicense.LicenseDate",
+          "operator": "gte",
+          "value": "2026-12-15",
+          "evidence": "tuần vừa rồi"
+         },
+         {
+          "ref": "T_TelecomLicense.LicenseDate",
+          "operator": "lt",
+          "value": "2026-12-22",
+          "evidence": "tuần vừa rồi"
+         }
+        ],
+        "also": [
+         {
+          "root": "T_PostalLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép bưu chính"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_PostalLicense.LicenseDate",
+            "operator": "gte",
+            "value": "2026-12-15",
+            "evidence": "tuần vừa rồi"
+           },
+           {
+            "ref": "T_PostalLicense.LicenseDate",
+            "operator": "lt",
+            "value": "2026-12-22",
+            "evidence": "tuần vừa rồi"
+           }
+          ]
+         },
+         {
+          "root": "T_RFLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép mạng nội bộ"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_RFLicense.LicenseDate",
+            "operator": "gte",
+            "value": "2026-12-15",
+            "evidence": "tuần vừa rồi"
+           },
+           {
+            "ref": "T_RFLicense.LicenseDate",
+            "operator": "lt",
+            "value": "2026-12-22",
+            "evidence": "tuần vừa rồi"
+           }
+          ]
+         },
+         {
+          "root": "T_RadioLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép đài tàu"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_RadioLicense.LicenseDate",
+            "operator": "gte",
+            "value": "2026-12-15",
+            "evidence": "tuần vừa rồi"
+           },
+           {
+            "ref": "T_RadioLicense.LicenseDate",
+            "operator": "lt",
+            "value": "2026-12-22",
+            "evidence": "tuần vừa rồi"
+           }
+          ]
+         },
+         {
+          "root": "T_ARLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép vô tuyến điện nghiệp dư"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_ARLicense.LicenseDate",
+            "operator": "gte",
+            "value": "2026-12-15",
+            "evidence": "tuần vừa rồi"
+           },
+           {
+            "ref": "T_ARLicense.LicenseDate",
+            "operator": "lt",
+            "value": "2026-12-22",
+            "evidence": "tuần vừa rồi"
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "type": "V2_COMPILED"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rh-week-roi",
+   "group": "hard",
+   "passed": true,
+   "turns": [
+    {
+     "question": "tuần rồi có bao nhiêu giấy phép (tất cả các loại) được cấp",
+     "pipeline": "v2",
+     "sql": [],
+     "steps": [
+      {
+       "type": "V2_CONTRACT",
+       "contract": {
+        "kind": "data",
+        "operation": "aggregate",
+        "root": "T_TelecomLicense",
+        "measures": [
+         {
+          "ref": "*",
+          "aggregation": "COUNT",
+          "label": "Số giấy phép viễn thông"
+         }
+        ],
+        "filters": [
+         {
+          "ref": "T_TelecomLicense.LicenseDate",
+          "operator": "gte",
+          "value": "2026-12-15",
+          "evidence": "tuần rồi"
+         },
+         {
+          "ref": "T_TelecomLicense.LicenseDate",
+          "operator": "lt",
+          "value": "2026-12-22",
+          "evidence": "tuần rồi"
+         }
+        ],
+        "also": [
+         {
+          "root": "T_PostalLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép bưu chính"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_PostalLicense.LicenseDate",
+            "operator": "gte",
+            "value": "2026-12-15",
+            "evidence": "tuần rồi"
+           },
+           {
+            "ref": "T_PostalLicense.LicenseDate",
+            "operator": "lt",
+            "value": "2026-12-22",
+            "evidence": "tuần rồi"
+           }
+          ]
+         },
+         {
+          "root": "T_RFLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép mạng nội bộ"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_RFLicense.LicenseDate",
+            "operator": "gte",
+            "value": "2026-12-15",
+            "evidence": "tuần rồi"
+           },
+           {
+            "ref": "T_RFLicense.LicenseDate",
+            "operator": "lt",
+            "value": "2026-12-22",
+            "evidence": "tuần rồi"
+           }
+          ]
+         },
+         {
+          "root": "T_RadioLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép đài tàu"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_RadioLicense.LicenseDate",
+            "operator": "gte",
+            "value": "2026-12-15",
+            "evidence": "tuần rồi"
+           },
+           {
+            "ref": "T_RadioLicense.LicenseDate",
+            "operator": "lt",
+            "value": "2026-12-22",
+            "evidence": "tuần rồi"
+           }
+          ]
+         },
+         {
+          "root": "T_ARLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép vô tuyến điện nghiệp dư"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_ARLicense.LicenseDate",
+            "operator": "gte",
+            "value": "2026-12-15",
+            "evidence": "tuần rồi"
+           },
+           {
+            "ref": "T_ARLicense.LicenseDate",
+            "operator": "lt",
+            "value": "2026-12-22",
+            "evidence": "tuần rồi"
+           }
+          ]
+         },
+         {
+          "root": "T_TelecomCertificate",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy chứng nhận viễn thông"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_TelecomCertificate.CertificateDate",
+            "operator": "gte",
+            "value": "2026-12-15",
+            "evidence": "tuần rồi"
+           },
+           {
+            "ref": "T_TelecomCertificate.CertificateDate",
+            "operator": "lt",
+            "value": "2026-12-22",
+            "evidence": "tuần rồi"
+           }
+          ]
+         },
+         {
+          "root": "T_TelecomNotice",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số thông báo viễn thông"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_TelecomNotice.DocumentDate",
+            "operator": "gte",
+            "value": "2026-12-15",
+            "evidence": "tuần rồi"
+           },
+           {
+            "ref": "T_TelecomNotice.DocumentDate",
+            "operator": "lt",
+            "value": "2026-12-22",
+            "evidence": "tuần rồi"
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "type": "V2_COMPILED"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rh-day-all",
+   "group": "hard",
+   "passed": true,
+   "turns": [
+    {
+     "question": "giấy phép cấp ngày 7/12/2026",
+     "pipeline": "v2",
+     "sql": [],
+     "steps": [
+      {
+       "type": "V2_CONTRACT",
+       "contract": {
+        "kind": "data",
+        "operation": "aggregate",
+        "root": "T_TelecomLicense",
+        "measures": [
+         {
+          "ref": "*",
+          "aggregation": "COUNT",
+          "label": "Số giấy phép viễn thông"
+         }
+        ],
+        "filters": [
+         {
+          "ref": "T_TelecomLicense.LicenseDate",
+          "operator": "period",
+          "value": "2026-12-07",
+          "evidence": "ngày 7/12/2026"
+         }
+        ],
+        "also": [
+         {
+          "root": "T_PostalLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép bưu chính"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_PostalLicense.LicenseDate",
+            "operator": "period",
+            "value": "2026-12-07",
+            "evidence": "ngày 7/12/2026"
+           }
+          ]
+         },
+         {
+          "root": "T_RFLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép mạng nội bộ"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_RFLicense.LicenseDate",
+            "operator": "period",
+            "value": "2026-12-07",
+            "evidence": "ngày 7/12/2026"
+           }
+          ]
+         },
+         {
+          "root": "T_RadioLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép đài tàu"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_RadioLicense.LicenseDate",
+            "operator": "period",
+            "value": "2026-12-07",
+            "evidence": "ngày 7/12/2026"
+           }
+          ]
+         },
+         {
+          "root": "T_ARLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép vô tuyến điện nghiệp dư"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_ARLicense.LicenseDate",
+            "operator": "period",
+            "value": "2026-12-07",
+            "evidence": "ngày 7/12/2026"
+           }
+          ]
+         },
+         {
+          "root": "T_TelecomCertificate",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy chứng nhận viễn thông"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_TelecomCertificate.CertificateDate",
+            "operator": "period",
+            "value": "2026-12-07",
+            "evidence": "ngày 7/12/2026"
+           }
+          ]
+         },
+         {
+          "root": "T_TelecomNotice",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số thông báo viễn thông"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_TelecomNotice.DocumentDate",
+            "operator": "period",
+            "value": "2026-12-07",
+            "evidence": "ngày 7/12/2026"
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "type": "V2_COMPILED"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rh-homkia-all",
+   "group": "hard",
+   "passed": true,
+   "turns": [
+    {
+     "question": "hôm kia có bn giấy phép đc cấp",
+     "pipeline": "v2",
+     "sql": [],
+     "steps": [
+      {
+       "type": "V2_CONTRACT",
+       "contract": {
+        "kind": "data",
+        "operation": "aggregate",
+        "root": "T_TelecomLicense",
+        "measures": [
+         {
+          "ref": "*",
+          "aggregation": "COUNT",
+          "label": "Số giấy phép viễn thông"
+         }
+        ],
+        "filters": [
+         {
+          "ref": "T_TelecomLicense.LicenseDate",
+          "operator": "period",
+          "value": "2026-12-20",
+          "evidence": "hôm kia"
+         }
+        ],
+        "also": [
+         {
+          "root": "T_PostalLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép bưu chính"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_PostalLicense.LicenseDate",
+            "operator": "period",
+            "value": "2026-12-20",
+            "evidence": "hôm kia"
+           }
+          ]
+         },
+         {
+          "root": "T_RFLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép mạng nội bộ"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_RFLicense.LicenseDate",
+            "operator": "period",
+            "value": "2026-12-20",
+            "evidence": "hôm kia"
+           }
+          ]
+         },
+         {
+          "root": "T_RadioLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép đài tàu"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_RadioLicense.LicenseDate",
+            "operator": "period",
+            "value": "2026-12-20",
+            "evidence": "hôm kia"
+           }
+          ]
+         },
+         {
+          "root": "T_ARLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép vô tuyến điện nghiệp dư"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_ARLicense.LicenseDate",
+            "operator": "period",
+            "value": "2026-12-20",
+            "evidence": "hôm kia"
+           }
+          ]
+         },
+         {
+          "root": "T_TelecomCertificate",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy chứng nhận viễn thông"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_TelecomCertificate.CertificateDate",
+            "operator": "period",
+            "value": "2026-12-20",
+            "evidence": "hôm kia"
+           }
+          ]
+         },
+         {
+          "root": "T_TelecomNotice",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số thông báo viễn thông"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_TelecomNotice.DocumentDate",
+            "operator": "period",
+            "value": "2026-12-20",
+            "evidence": "hôm kia"
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "type": "V2_COMPILED"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rh-lastmonth-all",
+   "group": "hard",
+   "passed": true,
+   "turns": [
+    {
+     "question": "tháng rồi cấp bao nhiêu giấy phép",
+     "pipeline": "v2",
+     "sql": [],
+     "steps": [
+      {
+       "type": "V2_CONTRACT",
+       "contract": {
+        "kind": "data",
+        "operation": "aggregate",
+        "root": "T_TelecomLicense",
+        "measures": [
+         {
+          "ref": "*",
+          "aggregation": "COUNT",
+          "label": "Số giấy phép viễn thông"
+         }
+        ],
+        "filters": [
+         {
+          "ref": "T_TelecomLicense.LicenseDate",
+          "operator": "period",
+          "value": "2026-11",
+          "evidence": "tháng rồi"
+         }
+        ],
+        "also": [
+         {
+          "root": "T_PostalLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép bưu chính"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_PostalLicense.LicenseDate",
+            "operator": "period",
+            "value": "2026-11",
+            "evidence": "tháng rồi"
+           }
+          ]
+         },
+         {
+          "root": "T_RFLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép mạng nội bộ"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_RFLicense.LicenseDate",
+            "operator": "period",
+            "value": "2026-11",
+            "evidence": "tháng rồi"
+           }
+          ]
+         },
+         {
+          "root": "T_RadioLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép đài tàu"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_RadioLicense.LicenseDate",
+            "operator": "period",
+            "value": "2026-11",
+            "evidence": "tháng rồi"
+           }
+          ]
+         },
+         {
+          "root": "T_ARLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép vô tuyến điện nghiệp dư"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_ARLicense.LicenseDate",
+            "operator": "period",
+            "value": "2026-11",
+            "evidence": "tháng rồi"
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "type": "V2_COMPILED"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rh-day-rootless-part",
+   "group": "hard",
+   "passed": true,
+   "turns": [
+    {
+     "question": "giấy phép cấp ngày 7/12/2026 có bao nhiêu",
+     "pipeline": "v2",
+     "sql": [],
+     "steps": [
+      {
+       "type": "V2_CONTRACT",
+       "contract": {
+        "kind": "data",
+        "operation": "aggregate",
+        "root": "T_TelecomLicense",
+        "measures": [
+         {
+          "ref": "*",
+          "aggregation": "COUNT",
+          "label": "Số giấy phép viễn thông"
+         }
+        ],
+        "filters": [
+         {
+          "ref": "T_TelecomLicense.LicenseDate",
+          "operator": "period",
+          "value": "2026-12-07",
+          "evidence": "ngày 7/12/2026"
+         }
+        ],
+        "also": [
+         {
+          "root": "T_PostalLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép bưu chính"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_PostalLicense.LicenseDate",
+            "operator": "period",
+            "value": "2026-12-07",
+            "evidence": "ngày 7/12/2026"
+           }
+          ]
+         },
+         {
+          "root": "T_RFLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép mạng nội bộ"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_RFLicense.LicenseDate",
+            "operator": "period",
+            "value": "2026-12-07",
+            "evidence": "ngày 7/12/2026"
+           }
+          ]
+         },
+         {
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép đài tàu"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_RadioLicense.LicenseDate",
+            "operator": "period",
+            "value": "2026-12-07",
+            "evidence": "ngày 7/12/2026"
+           }
+          ]
+         },
+         {
+          "root": "T_ARLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép vô tuyến điện nghiệp dư"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_ARLicense.LicenseDate",
+            "operator": "period",
+            "value": "2026-12-07",
+            "evidence": "ngày 7/12/2026"
+           }
+          ]
+         },
+         {
+          "root": "T_TelecomCertificate",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy chứng nhận viễn thông"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_TelecomCertificate.CertificateDate",
+            "operator": "period",
+            "value": "2026-12-07",
+            "evidence": "ngày 7/12/2026"
+           }
+          ]
+         },
+         {
+          "root": "T_TelecomNotice",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số thông báo viễn thông"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_TelecomNotice.DocumentDate",
+            "operator": "period",
+            "value": "2026-12-07",
+            "evidence": "ngày 7/12/2026"
+           }
+          ]
+         }
+        ]
+       },
+       "repair": {
+        "kind": "data",
+        "operation": "aggregate",
+        "root": "T_TelecomLicense",
+        "measures": [
+         {
+          "ref": "*",
+          "aggregation": "COUNT",
+          "label": "Số giấy phép viễn thông"
+         }
+        ],
+        "filters": [
+         {
+          "ref": "T_TelecomLicense.LicenseDate",
+          "operator": "period",
+          "value": "2026-12-07",
+          "evidence": "ngày 7/12/2026"
+         }
+        ],
+        "also": [
+         {
+          "root": "T_PostalLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép bưu chính"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_PostalLicense.LicenseDate",
+            "operator": "period",
+            "value": "2026-12-07",
+            "evidence": "ngày 7/12/2026"
+           }
+          ]
+         },
+         {
+          "root": "T_RFLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép mạng nội bộ"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_RFLicense.LicenseDate",
+            "operator": "period",
+            "value": "2026-12-07",
+            "evidence": "ngày 7/12/2026"
+           }
+          ]
+         },
+         {
+          "root": "T_RadioLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép đài tàu"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_RadioLicense.LicenseDate",
+            "operator": "period",
+            "value": "2026-12-07",
+            "evidence": "ngày 7/12/2026"
+           }
+          ]
+         },
+         {
+          "root": "T_ARLicense",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy phép vô tuyến điện nghiệp dư"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_ARLicense.LicenseDate",
+            "operator": "period",
+            "value": "2026-12-07",
+            "evidence": "ngày 7/12/2026"
+           }
+          ]
+         },
+         {
+          "root": "T_TelecomCertificate",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số giấy chứng nhận viễn thông"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_TelecomCertificate.CertificateDate",
+            "operator": "period",
+            "value": "2026-12-07",
+            "evidence": "ngày 7/12/2026"
+           }
+          ]
+         },
+         {
+          "root": "T_TelecomNotice",
+          "measures": [
+           {
+            "ref": "*",
+            "aggregation": "COUNT",
+            "label": "Số thông báo viễn thông"
+           }
+          ],
+          "filters": [
+           {
+            "ref": "T_TelecomNotice.DocumentDate",
+            "operator": "period",
+            "value": "2026-12-07",
+            "evidence": "ngày 7/12/2026"
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "type": "V2_COMPILED"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rh-7days",
+   "group": "hard",
+   "passed": true,
+   "turns": [
+    {
+     "question": "7 ngày qua có bao nhiêu giấy phép đài tàu được cấp",
+     "pipeline": "v2",
+     "sql": [],
+     "steps": [
+      {
+       "type": "V2_CONTRACT",
+       "contract": {
+        "kind": "data",
+        "root": "T_RadioLicense",
+        "operation": "aggregate",
+        "measures": [
+         {
+          "ref": "*",
+          "aggregation": "COUNT"
+         }
+        ],
+        "filters": [
+         {
+          "ref": "T_RadioLicense.LicenseDate",
+          "operator": "gte",
+          "value": "2026-12-15",
+          "evidence": "7 ngày qua"
+         },
+         {
+          "ref": "T_RadioLicense.LicenseDate",
+          "operator": "lt",
+          "value": "2026-12-22",
+          "evidence": "7 ngày qua"
+         }
+        ]
+       }
+      },
+      {
+       "type": "V2_COMPILED"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rh-month-to-date",
+   "group": "hard",
+   "passed": true,
+   "turns": [
+    {
+     "question": "từ đầu tháng đến nay cấp bao nhiêu giấy phép mạng nội bộ",
+     "pipeline": "v2",
+     "sql": [],
+     "steps": [
+      {
+       "type": "V2_CONTRACT",
+       "contract": {
+        "kind": "data",
+        "root": "T_RFLicense",
+        "operation": "aggregate",
+        "measures": [
+         {
+          "ref": "*",
+          "aggregation": "COUNT"
+         }
+        ],
+        "filters": [
+         {
+          "ref": "T_RFLicense.LicenseDate",
+          "operator": "gte",
+          "value": "2026-12-01",
+          "evidence": "từ đầu tháng đến nay"
+         },
+         {
+          "ref": "T_RFLicense.LicenseDate",
+          "operator": "lt",
+          "value": "2026-12-23",
+          "evidence": "từ đầu tháng đến nay"
+         }
+        ]
+       }
+      },
+      {
+       "type": "V2_COMPILED"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rh-rootless",
+   "group": "hard",
+   "passed": true,
+   "turns": [
+    {
+     "question": "có bao nhiêu giấy phép đài tàu cấp tháng 11/2026",
+     "pipeline": "v2",
+     "sql": [],
+     "steps": [
+      {
+       "type": "V2_CONTRACT",
+       "contract": {
+        "kind": "data",
+        "operation": "aggregate",
+        "measures": [
+         {
+          "ref": "*",
+          "aggregation": "COUNT"
+         }
+        ],
+        "filters": [
+         {
+          "ref": "T_RadioLicense.LicenseDate",
+          "operator": "period",
+          "value": "2026-11",
+          "evidence": "tháng 11/2026"
+         }
+        ]
+       },
+       "repair": {
+        "kind": "data",
+        "operation": "aggregate",
+        "measures": [
+         {
+          "ref": "*",
+          "aggregation": "COUNT"
+         }
+        ],
+        "filters": [
+         {
+          "ref": "T_RadioLicense.LicenseDate",
+          "operator": "period",
+          "value": "2026-11",
+          "evidence": "tháng 11/2026"
+         }
+        ],
+        "root": "T_RadioLicense"
+       }
+      },
+      {
+       "type": "V2_COMPILED"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rh-wrapped",
+   "group": "hard",
+   "passed": true,
+   "turns": [
+    {
+     "question": "có bn trạm wifi",
+     "pipeline": "v2",
+     "sql": [],
+     "steps": [
+      {
+       "type": "V2_CONTRACT",
+       "contract": {
+        "plan_query": {
+         "kind": "data",
+         "root": "T_Wifi",
+         "operation": "aggregate",
+         "measures": [
+          {
+           "ref": "*",
+           "aggregation": "COUNT"
+          }
+         ]
+        }
+       },
+       "repair": {
+        "kind": "data",
+        "root": "T_Wifi",
+        "operation": "aggregate",
+        "measures": [
+         {
+          "ref": "*",
+          "aggregation": "COUNT"
+         }
+        ]
+       }
+      },
+      {
+       "type": "V2_COMPILED"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rh-enum",
+   "group": "hard",
+   "passed": true,
+   "turns": [
+    {
+     "question": "phường nào có nhiều trạm wifi nhất",
+     "pipeline": "v2",
+     "sql": [],
+     "steps": [
+      {
+       "type": "V2_CONTRACT",
+       "contract": {
+        "kind": "data",
+        "root": "T_Wifi",
+        "operation": "aggregate2",
+        "measures": [
+         {
+          "ref": "*",
+          "aggregation": "COUNT",
+          "label": "Số điểm wifi công cộng"
+         }
+        ],
+        "sort": {
+         "by": "measure:0",
+         "direction": "DESC"
+        },
+        "limit": 1,
+        "groupBy": [
+         {
+          "ref": "T_Wifi.WardID->Name"
+         }
+        ],
+        "operation_type": "aggregate"
+       },
+       "repair": {
+        "kind": "data",
+        "root": "T_Wifi",
+        "operation": "aggregate",
+        "measures": [
+         {
+          "ref": "*",
+          "aggregation": "COUNT",
+          "label": "Số điểm wifi công cộng"
+         }
+        ],
+        "sort": {
+         "by": "measure:0",
+         "direction": "DESC"
+        },
+        "limit": 1,
+        "groupBy": [
+         {
+          "ref": "T_Wifi.WardID->Name"
+         }
+        ]
+       }
+      },
+      {
+       "type": "V2_COMPILED"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rh-followup-mno",
+   "group": "hard",
+   "passed": true,
+   "turns": [
+    {
+     "question": "chia trạm BTS theo công nghệ của Viettel",
+     "pipeline": "v2",
+     "sql": [],
+     "steps": [
+      {
+       "type": "V2_CONTRACT",
+       "contract": {
+        "kind": "data",
+        "root": "T_BTSTechnology",
+        "operation": "aggregate",
+        "measures": [
+         {
+          "ref": "*",
+          "aggregation": "COUNT"
+         }
+        ],
+        "filters": [
+         {
+          "ref": "T_BTSTechnology.BTSStationID->T_BTS.OrganizationID->T_Organization.MNO",
+          "operator": "eq",
+          "value": "Viettel",
+          "evidence": "Viettel"
+         }
+        ],
+        "groupBy": [
+         {
+          "ref": "T_BTSTechnology.TechnologyID->Name"
+         }
+        ]
+       }
+      },
+      {
+       "type": "V2_COMPILED"
+      }
+     ]
+    },
+    {
+     "question": "còn Mobifone thì có tổng cộng bao nhiêu trạm BTS",
+     "pipeline": "v2",
+     "sql": [],
+     "steps": [
+      {
+       "type": "V2_CONTRACT",
+       "contract": {
+        "kind": "data",
+        "root": "T_BTS",
+        "operation": "aggregate",
+        "measures": [
+         {
+          "ref": "*",
+          "aggregation": "COUNT"
+         }
+        ],
+        "followup": true,
+        "filters": [
+         {
+          "ref": "T_BTS.OrganizationID->T_Organization.MNO",
+          "operator": "eq",
+          "value": "Mobifone",
+          "evidence": "Mobifone"
+         }
+        ]
+       }
+      },
+      {
+       "type": "V2_COMPILED"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rh-two-mno",
+   "group": "hard",
+   "passed": true,
+   "turns": [
+    {
+     "question": "số trạm BTS của Viettel và Mobifone",
+     "pipeline": "v2",
+     "sql": [],
+     "steps": [
+      {
+       "type": "V2_CONTRACT",
+       "contract": {
+        "kind": "data",
+        "root": "T_BTS",
+        "operation": "aggregate",
+        "measures": [
+         {
+          "ref": "*",
+          "aggregation": "COUNT"
+         }
+        ],
+        "filters": [
+         {
+          "ref": "T_BTS.OrganizationID->MNO",
+          "operator": "eq",
+          "value": "Viettel",
+          "evidence": "Viettel"
+         },
+         {
+          "ref": "T_BTS.OrganizationID->MNO",
+          "operator": "eq",
+          "value": "Mobifone",
+          "evidence": "Mobifone"
+         }
+        ]
+       }
+      },
+      {
+       "type": "V2_COMPILED"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rh-tech-split",
+   "group": "hard",
+   "passed": true,
+   "turns": [
+    {
+     "question": "chia trạm BTS theo công nghệ của Viettel",
+     "pipeline": "v2",
+     "sql": [],
+     "steps": [
+      {
+       "type": "V2_CONTRACT",
+       "contract": {
+        "kind": "data",
+        "root": "T_BTSTechnology",
+        "operation": "aggregate",
+        "measures": [
+         {
+          "ref": "*",
+          "aggregation": "COUNT"
+         }
+        ],
+        "filters": [
+         {
+          "ref": "T_BTSTechnology.BTSStationID->T_BTS.OrganizationID->T_Organization.MNO",
+          "operator": "eq",
+          "value": "Viettel",
+          "evidence": "Viettel"
+         }
+        ],
+        "groupBy": [
+         {
+          "ref": "T_BTSTechnology.TechnologyID->Name"
+         }
+        ]
+       }
+      },
+      {
+       "type": "V2_COMPILED"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rh-control-year",
+   "group": "hard",
+   "passed": true,
+   "turns": [
+    {
+     "question": "năm ngoái cấp bao nhiêu giấy phép mạng nội bộ",
+     "pipeline": "v2",
+     "sql": [],
+     "steps": [
+      {
+       "type": "V2_CONTRACT",
+       "contract": {
+        "kind": "data",
+        "root": "T_RFLicense",
+        "operation": "aggregate",
+        "measures": [
+         {
+          "ref": "*",
+          "aggregation": "COUNT"
+         }
+        ],
+        "filters": [
+         {
+          "ref": "T_RFLicense.LicenseDate",
+          "operator": "period",
+          "value": "2025",
+          "evidence": "năm ngoái"
+         }
+        ]
+       }
+      },
+      {
+       "type": "V2_COMPILED"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rh-control-mno",
+   "group": "hard",
+   "passed": true,
+   "turns": [
+    {
+     "question": "có bao nhiêu trạm BTS theo nhà mạng",
+     "pipeline": "v2",
+     "sql": [],
+     "steps": [
+      {
+       "type": "V2_CONTRACT",
+       "contract": {
+        "kind": "data",
+        "root": "T_BTS",
+        "operation": "aggregate",
+        "measures": [
+         {
+          "ref": "*",
+          "aggregation": "COUNT"
+         }
+        ],
+        "groupBy": [
+         {
+          "ref": "T_BTS.OrganizationID->MNO"
+         }
+        ]
+       }
+      },
+      {
+       "type": "V2_COMPILED"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

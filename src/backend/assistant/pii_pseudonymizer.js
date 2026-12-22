@@ -1,6 +1,7 @@
 'use strict';
 // Personal identifiers never leave the server for a remote model. Before a call to a provider
-// that is not local, phone numbers, citizen ID numbers (CCCD/CMND) and coordinates in every message (the
+// that is not local, phone numbers, citizen ID numbers (CCCD/CMND), identifier columns (tax code, ID
+// number: a column that may hold a person's CCCD) and coordinates in every message (the
 // question, previous results, rows for the commentary, tool results of the agent loop) become
 // stable placeholders such as [PHONE_1] or [IDNO_2]. The placeholders in the answer, its streamed
 // text and its tool calls (an SQL filter on a phone number) are turned back into the real values,
@@ -30,10 +31,28 @@ const COORD = /(?<![\p{L}\p{N}_.])(?:(?:[89]|1\d|2[0-3])|10[2-9])\.\d{4,}(?![\p{
 const KEYED_NUMBER = /("([^"\\]{1,60})"\s*:\s*"?)(-?\d{1,3}\.\d+)/g;
 const COORD_KEY = /latitude|longitude|v[iĩ]\s?đ[oộ]|kinh\s?đ[oộ]|vi_?do|kinh_?do|to[aạ]_?đ[oộ]|toa_?do|(?:^|[_\s])(?:lat|lng|lon|long)(?:$|[_\s])/i;
 const CAMEL_COORD_KEY = /^(?:lat|lng|lon)(?:[A-Z_]|$)|^(?:Lat|Lng|Lon)(?:[A-Z_]|$)|[a-z0-9](?:Lat|Lng|Lon)$/;
+// Identifier fields are masked by their name, whatever their value looks like: a tax code column
+// (RFTPMS T_Organization.TaxCode, OtherIdentification) holds a company's tax code, an agency code
+// such as 000.00.81.G11 or a person's CCCD, and the value alone cannot tell which.
+const ID_KEY = new RegExp([
+  'tax_?(?:code|id|no|number)', 'ma_?so_?thue', 'ma_?dinh_?danh', 'identification', 'identity_?(?:no|number|card)', 'id_?card', 'passport',
+  'cccd', 'cmnd', 'cmt', '(?:^|[^\\p{L}\\p{N}])mst(?:$|[^\\p{L}\\p{N}])', '^mst',
+  'm[ãa] s[ốo] thu[ếe]', 'm[ãa] s[ốo] doanh nghi[ệe]p', 'm[ãa] [đd][ịi]nh danh', 'c[ăa]n c[ưu][ớo]c', 'ch[ứu]ng minh', 's[ốo] gi[ấa]y t[ờo]', 'h[ộo] chi[ếe]u'
+].join('|'), 'iu');
+// "Key": "value" in JSON, also inside a JSON text that was itself encoded (\"Key\": \"value\").
+const KEYED_TEXT = /(\\?"([^"\\]{1,60})\\?"\s*:\s*\\?")([^"\\]{1,40})(?=\\?")/g;
+// "Mã số thuế (mã số doanh nghiệp): 000.00.81.G11", "**MST:** 0100109106" in an earlier answer or a question,
+// and the scope line the query compiler writes for a filter ("Mã số thuế = …", "MST chứa \"…\"",
+// "Mã số thuế: a, b", "Mã số thuế không phải: a, b"), also shown under the answer as "Phạm vi".
+const ID_LABEL = /m[ãa] s[ốo] thu[ếe]|m[ãa] s[ốo] doanh nghi[ệe]p|m[ãa] [đd][ịi]nh danh|(?<![\p{L}\p{N}_])mst(?![\p{L}\p{N}_])|s[ốo] gi[ấa]y t[ờo]|h[ộo] chi[ếe]u|c[ăa]n c[ưu][ớo]c(?: c[ôo]ng d[âa]n)?|cccd|cmnd/iu;
+const ID_VALUE = '[\\p{L}\\p{N}][\\p{L}\\p{N}.\\-/]{3,30}[\\p{L}\\p{N}]';
+const LABELED_ID = new RegExp(`((?:${ID_LABEL.source})(?:\\s*\\([^)\\n]{0,40}\\))?\\s*(?:\\*\\*)?\\s*(?:[:：=]|l[àa]|ch[ứu]a|kh[ôo]ng ph[ảa]i\\s*:)?\\s*(?:\\*\\*)?\\s*\\\\?"?)(${ID_VALUE}(?:\\s*,\\s*${ID_VALUE})*)`, 'giu');
+const ID_ITEM = new RegExp(ID_VALUE, 'gu');
+const digits = value => (value.match(/\d/g) || []).length;
 const TOKEN = /\[?(PHONE|IDNO|COORD)_(\d{1,5})\]?/g;
 // A placeholder may be cut between two streamed chunks: the tail that could still become one is held.
 const PARTIAL_TAIL = /\[?(?:P|PH|PHO|PHON|PHONE|PHONE_\d{0,5}|I|ID|IDN|IDNO|IDNO_\d{0,5}|C|CO|COO|COOR|COORD|COORD_\d{0,5})$|\[$/;
-const NOTE = 'Các giá trị dạng [PHONE_n] (số điện thoại), [IDNO_n] (số CCCD/CMND) và [COORD_n] (tọa độ) là mã thay cho dữ liệu nhạy cảm: '
+const NOTE = 'Các giá trị dạng [PHONE_n] (số điện thoại), [IDNO_n] (số định danh: CCCD/CMND, mã số thuế, mã định danh) và [COORD_n] (tọa độ) là mã thay cho dữ liệu nhạy cảm: '
   + 'giữ nguyên đúng mã đó khi cần nhắc tới hoặc lọc theo giá trị, không đoán, không tính toán và không viết lại giá trị gốc.';
 
 function enabled() { return process.env.AI_PII_PSEUDONYMIZE !== 'false'; }
@@ -68,13 +87,88 @@ function vaultForRequest() {
 
 function maskText(text, vault) {
   if (typeof text !== 'string' || !text || text.startsWith('data:')) return text;
-  return text
+  const id = value => vault.token(KINDS.IDNO, value);
+  return maskIdArrays(maskIdColumns(text, id), id)
+    .replace(KEYED_TEXT, (match, head, key, value) => ID_KEY.test(key) && digits(value) >= 3 ? `${head}${id(value)}` : match)
+    .replace(LABELED_ID, (match, label, list) => `${label}${list.replace(ID_ITEM, value => digits(value) >= 5 ? id(value) : value)}`)
     .replace(NAMED_ID, (match, label, value) => `${label}${vault.token(KINDS.IDNO, value)}`)
     .replace(CCCD, value => vault.token(KINDS.IDNO, value))
     .replace(PHONE, value => vault.token(KINDS.PHONE, value))
     .replace(QUOTED_ID, (match, quote, value) => `${quote}${vault.token(KINDS.IDNO, value)}${quote}`)
     .replace(KEYED_NUMBER, (match, head, key, value) => coordinateKey(key) ? `${head}${vault.token(KINDS.COORD, value)}` : match)
     .replace(COORD, value => vault.token(KINDS.COORD, value));
+}
+
+// The end (after "]") of the JSON array that opens at text[start], or -1.
+function arrayEnd(text, start) {
+  let depth = 0, inString = false;
+  for (let index = start; index < text.length; index++) {
+    const char = text[index];
+    if (inString) { if (char === '\\') index++; else if (char === '"') inString = false; continue; }
+    if (char === '"') inString = true;
+    else if (char === '[') depth++;
+    else if (char === ']' && --depth === 0) return index + 1;
+  }
+  return -1;
+}
+
+// Rows sent as arrays under a list of column names, as the PREVIOUS turns of the contract step are
+// ({"columns":["Tên","Mã số thuế"],"rowCount":1,"rows":[[1,"Viettel","000.00.81.G11"]]}): the cells
+// under an identifier column. A row may start with its number, one cell more than the columns.
+const COLUMNS_AT = /"columns"\s*:\s*\[/g;
+const ROWS_AFTER = /^[^{}[\]]*?"(?:rows|preview)"\s*:\s*\[/;
+function maskIdArrays(text, id) {
+  if (!text.includes('"columns"')) return text;
+  let out = '', done = 0;
+  for (const match of text.matchAll(COLUMNS_AT)) {
+    const open = match.index + match[0].length - 1;
+    if (open < done) continue;
+    const close = arrayEnd(text, open);
+    if (close < 0) break;
+    let columns;
+    try { columns = JSON.parse(text.slice(open, close)); } catch { continue; }
+    if (!Array.isArray(columns)) continue;
+    const marked = columns.map((name, at) => typeof name === 'string' && ID_KEY.test(name) ? at : -1).filter(at => at >= 0);
+    const head = text.slice(close).match(ROWS_AFTER);
+    if (!marked.length || !head) continue;
+    const rowsOpen = close + head[0].length - 1, rowsClose = arrayEnd(text, rowsOpen);
+    if (rowsClose < 0) continue;
+    let rows;
+    try { rows = JSON.parse(text.slice(rowsOpen, rowsClose)); } catch { continue; }
+    if (!Array.isArray(rows)) continue;
+    const masked = rows.map(row => {
+      const shift = Array.isArray(row) ? row.length - columns.length : -1;
+      if (shift !== 0 && shift !== 1) return row;
+      return row.map((cell, at) => marked.includes(at - shift) && ['string', 'number'].includes(typeof cell) && digits(String(cell)) >= 3
+        && !/^\[IDNO_\d+\]$/.test(String(cell)) ? id(String(cell)) : cell);
+    });
+    out += text.slice(done, rowsOpen) + JSON.stringify(masked);
+    done = rowsClose;
+  }
+  return out + text.slice(done);
+}
+
+// A markdown table of an earlier answer: the cells under an identifier header.
+function maskIdColumns(text, id) {
+  if (!text.includes('|')) return text;
+  const lines = text.split('\n');
+  let columns = null;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    if (!/^\s*\|/.test(line)) { columns = null; continue; }
+    const cells = line.split('|');
+    if (!columns) {
+      if (!/^\s*\|[\s:|-]+\|?\s*$/.test(lines[index + 1] || '') || !/-/.test(lines[index + 1])) continue;
+      const found = cells.map((cell, at) => ID_KEY.test(cell.trim()) ? at : -1).filter(at => at > 0);
+      if (found.length) { columns = found; index++; }
+      continue;
+    }
+    lines[index] = cells.map((cell, at) => {
+      const value = cell.trim();
+      return columns.includes(at) && value && digits(value) >= 3 && !/^\[IDNO_\d+\]$/.test(value) ? cell.replace(value, id(value)) : cell;
+    }).join('|');
+  }
+  return lines.join('\n');
 }
 
 function coordinateKey(key) {

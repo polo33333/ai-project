@@ -2,6 +2,7 @@
 // "tháng này có giấy phép nào mới": a period relative to today must limit a date column. A contract
 // that drops it (a plain list of every licence) is sent back for repair instead of being answered.
 const test = require('node:test');
+process.env.V2_DATA_LOOKUP = 'off'; // looking words up in the data is tested in data_lookup.test.js
 const assert = require('node:assert/strict');
 const requestTime = require('../src/backend/services/request_time');
 const catalogApi = require('../src/backend/agent/pipeline/query_catalog');

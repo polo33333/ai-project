@@ -22,7 +22,7 @@ async function run(question, { providerId, signal, onProgress, answerStream = nu
     if (signal?.aborted || error.name === 'AbortError') throw error;
     contextSelection.webSearch.error = error.message;
     trace.completionStatus = 'PARTIAL';
-    emitProgress(onProgress, { type: 'web_search_completed', label: 'Không thể lấy kết quả web', status: 'error', icon: 'globe' });
+    emitProgress(onProgress, { type: 'web_search_completed', label: 'Không thể lấy kết quả web', status: 'error', icon: 'globe', reason: error.message });
     return { provider, contextSelection, trace, tokenUsage: null, replyText: 'Chưa lấy được kết quả tìm kiếm web cho câu hỏi này. Vui lòng thử lại sau.' };
   }
   Object.assign(contextSelection.webSearch, { query, contextualized: false, resultCount: results.length, pagesRead: results.filter(item => item.content).length,
@@ -39,7 +39,7 @@ ${require('../agent/harness/visible_answer').instruction}` },
   try {
     // The answer appears while the model writes it; the checked answer replaces it if it differs.
     const preview = answerStream?.begin(true);
-    const response = await require('./adapters').dispatchToProvider(provider, messages, [], controller.signal,
+    const response = await require('../llm').dispatch('web_answer', provider, messages, [], controller.signal,
       { purpose: 'web_answer', ...(preview ? { onAnswer: preview.push } : {}) });
     // An answer that opened <final_answer> but was cut off still has usable text.
     const content = typeof response.content === 'string' ? response.content : '';

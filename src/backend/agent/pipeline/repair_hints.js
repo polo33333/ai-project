@@ -61,6 +61,8 @@ function hint(error, contract = {}, catalog, { followup = false } = {}) {
     }
     case 'V2_MEASURE_REQUIRED':
       return `operation=aggregate needs measures. ${RANKING} ${RECORD}`;
+    case 'V2_RANKING_UNGROUPED':
+      return `Group by the column that names what the question ranks (a lookup path such as "Root.ForeignKeyID->Name" for its name), keep the measure, sort and limit. ${RANKING} ${RECORD}`;
     case 'V2_SORT_INVALID':
       return `sort.by is "measure:<index>" for a measure, or a ref that is in groupBy. ${RANKING}`;
     case 'V2_FILTER_UNGROUNDED':

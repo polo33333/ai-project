@@ -190,6 +190,18 @@ function matchExplicitTable(query, tables) {
   return null;
 }
 
+// "Giấy phép" names a kind the source keeps in several tables (telecom, postal, radio …): the
+// tables whose entity starts with the two words the question uses. A table that only mentions them
+// ("Thiết bị của giấy phép …") is not one.
+function kindredTables(query, tables) {
+  const padded = ` ${normalize(query)} `;
+  const kindred = tables.filter(table => {
+    const head = normalize(table.semanticModel?.entity).split(/\s+/).slice(0, 2);
+    return head.length === 2 && head.join(' ') !== 'danh muc' && padded.includes(` ${head.join(' ')} `);
+  });
+  return kindred.length > 1 ? kindred : [];
+}
+
 function explicitListTable(query, options = {}) {
   query = require('../utils/entity_list_query')(query);
   if (!isSimpleEntityListRequest(query)) return null;
@@ -289,6 +301,17 @@ async function buildSchemaContext(query, options = {}) {
     }
   }
   expandBusinessPaths(selected,activeTables,[expandedQuery,options.question&&expandWithGlossary(options.question)].filter(Boolean).join(' '),{...options,dbSourceId});
+  // A count of "giấy phép" that misses one kind is a wrong count: every kind takes the place of a
+  // lower-ranked table of another sort. The first table and the number of tables stay.
+  if (!directListTable) {
+    const kindred = kindredTables(query, activeTables).sort((a, b) => (scores.get(tableIdentity(b)) || 0) - (scores.get(tableIdentity(a)) || 0));
+    for (const table of kindred.filter(item => !selected.includes(item))) {
+      let at = selected.length < MAX_TABLES ? selected.length : -1;
+      for (let index = selected.length - 1; at < 0 && index > 0; index--) if (!kindred.includes(selected[index])) at = index;
+      if (at < 0) break;
+      selected[at] = table;
+    }
+  }
   const selectedNames = new Set(selected.map(table => table.tableName));
   const requestedIds = selected.slice(0, MAX_TABLES).map(table => tableIdentity(table));
   const parallelRelationshipIds = dictionaryService.getTableRelationships()

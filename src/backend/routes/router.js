@@ -221,6 +221,24 @@ function permissionsForAccount(account, isEmbed = false) {
   return account?.permissions || ['knowledge:read', 'sql:read'];
 }
 
+// The programming APIs keep a conversation when the caller names one and is signed in; without a session they
+// read the messages sent with the question.
+function rememberApiTurn(result, { sessionId, account, question }) {
+  if (!sessionId || !account?.id || !result.success) return {};
+  return conversationMemoryService.remember({ sessionId: conversationMemoryService.normalizeSessionId(sessionId), accountId: account.id, question, result });
+}
+
+// An exchange about files joins the conversation's turn log, so a later question without the file
+// ("ý chính của tệp vừa rồi là gì") still knows what was asked and answered about it.
+function rememberAttachments(result, { sessionId, accountId, question }) {
+  if (result.completionStatus !== 'SUCCESS' || result.fileProcessingStatus !== 'processed') return;
+  try {
+    const names = (result.attachments || []).map(file => file.name).filter(Boolean).slice(0, 5).join(', ');
+    conversationMemoryService.recordTurn({ sessionId, accountId, reply: result.replyText, completionStatus: 'SUCCESS', currentPlan: null,
+      question: `${String(question || 'Tóm tắt tệp đính kèm').slice(0, 1500)}${names ? ` [tệp đính kèm: ${names}]` : ''}` });
+  } catch (error) { console.error('[Attachments] Turn log failed:', error.code || error.name, String(error.message || '').slice(0, 200)); }
+}
+
 function buildChatClientPayload(coreResult, execMs, auditId = null) {
   const sqlToolCalls = (coreResult.toolCalls || []).filter(item => ['execute_sql_query', 'query_sql_metric'].includes(item.toolName) && item.success);
   const chartToolCall = (coreResult.toolCalls || []).find(item => item.toolName === 'render_chart' && item.success);
@@ -295,7 +313,7 @@ function isAdminMutation(pathname, method) {
 function isAdminOnlyResource(pathname) {
   if (['/accounts', '/views/accounts.html', '/ai-usage', '/views/ai_usage.html'].includes(pathname)) return true;
   if (pathname === '/api/ai-usage/me') return false; // every user may read their own limit
-  return /^\/api\/(accounts|settings|backups|providers|ai-providers|ai-usage|api-keys|mcp|system-logs|training|workflows|integrations)(\/|$)/.test(pathname);
+  return /^\/api\/(accounts|settings|backups|providers|ai-providers|ai-usage|api-keys|mcp|system-logs|training|workflows|integrations|admin)(\/|$)/.test(pathname);
 }
 
 // The cookie this request is signed in with: the shared one, else the framed chat page's one.
@@ -1274,7 +1292,12 @@ async function handleGovernedRequest(req, res) {
           res.end(JSON.stringify({name:file.name,type:file.type,base64:file.bytes.toString('base64')}));return;
         }
         const aborter=new AbortController();res.on('close',()=>{if(!res.writableEnded)aborter.abort();});
+        const visitor=sessionId?embedChatService.workflowSession(authorization.config,String(sessionId),body.workflowToken,visitorIdentity):null;
         const result=await require('../services/chat_attachment_service').submit(uploadOwner,{...body,channel:'embed'},{signal:aborter.signal});
+        if(visitor) {
+          rememberAttachments(result,{sessionId:embedChatService.conversationId(authorization.config,String(sessionId).replace(/[^a-zA-Z0-9_-]/g,'').slice(0,100),visitorIdentity),accountId:visitor.accountId,question:body.question});
+          result.workflowToken=visitor.token;
+        }
         res.writeHead(200,{'Content-Type':'application/json; charset=UTF-8'});
         res.end(JSON.stringify(result));return;
       }
@@ -1341,8 +1364,11 @@ async function handleGovernedRequest(req, res) {
         res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=UTF-8', 'Cache-Control': 'no-cache, no-transform', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no' });
         res.flushHeaders?.();
       }
+      // An answer redone in place reads the conversation as it was before that question.
+      const requestMemory = conversationMemoryService.requestView({ sessionId: memorySessionId, accountId: workflowIdentity?.accountId || null, question: queryText,
+        history: safeHistory, retry: ['latest', 'earlier'].includes(body.retry), latest: body.retry === 'latest' });
       const coreResult = await intelligentCore.chat(queryText, {
-        history: safeHistory,
+        history: safeHistory, memoryService: requestMemory,
         onAnswer:embedStreaming?event=>embedEvent(event.type,event):undefined,
         onProgress: embedStreaming ? event => {
           if (event.type === 'reasoning_delta') return;
@@ -1370,35 +1396,14 @@ async function handleGovernedRequest(req, res) {
       if (payload.toolResult?.rows) payload.toolResult.rows = payload.toolResult.rows.slice(0, authorization.config.maxRows);
       if (payload.resultTable) payload.resultTable.rows = payload.resultTable.rows.slice(0, Math.max(payload.resultTable.pageSize, authorization.config.maxRows || 0));
       const auditStatus = coreResult.trace?.completionStatus || 'PARTIAL';
-      const memoryPersistence = conversationMemoryService.persistSuccessfulExchange({
-        sessionId: memorySessionId,
-        accountId: workflowIdentity?.accountId || null,
-        embedId: authorization.config.id,
-        question: queryText,
-        reply: coreResult.replyText,
-        currentPlan: coreResult.trace?.training?.plan,
-        toolCalls: coreResult.toolCalls || [],
-        completionStatus: auditStatus,
-        responseEvaluation: coreResult.trace?.training?.responseEvaluation
-      });
-      const pendingPersistence = memoryPersistence.persisted ? { recorded: false, reason: 'successful_exchange' }
-        : conversationMemoryService.recordPendingTurn({
-          sessionId: memorySessionId,
-          accountId: workflowIdentity?.accountId || null,
-          embedId: authorization.config.id,
-          question: queryText,
-          currentPlan: coreResult.trace?.training?.plan,
-          completionStatus: auditStatus,
-          responseEvaluation: coreResult.trace?.training?.responseEvaluation
-        });
+      const kept = requestMemory.remember({ sessionId: memorySessionId, accountId: workflowIdentity?.accountId || null, embedId: authorization.config.id, question: queryText, result: coreResult });
       const audit = loggerService.addChatAudit(queryText, coreResult.replyText, payload.generatedSql, activeProvider, execMs, auditStatus, null, {
         endpoint: '/api/embed/chat', embedId: authorization.config.id, origin: authorization.origin, preview: isAdminPreview,
         historyCount: safeHistory.length, sessionId: safeSessionId, visitorIdentity, toolCalls: payload.toolCalls,
         executionMode: coreResult.executionMode, tokenUsage: coreResult.tokenUsage || null,
         contextSelection: coreResult.contextSelection || null,
         memoryDecision: coreResult.trace?.memoryDecision || null,
-        memoryPersisted: memoryPersistence.persisted,
-        pendingTurnRecorded: pendingPersistence.recorded,
+        ...kept,
         diagnostics: buildChatDiagnostics(coreResult.trace)
       });
       embedFailureAudit = null;
@@ -1453,7 +1458,7 @@ async function handleGovernedRequest(req, res) {
       res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
     };
     try {
-      const { question, message, history:suppliedHistory, providerId, sessionId, knowledgeSearchEnabled, knowledgeSourceIds, dbSourceId, webSearch, retryMessageIndex, continuationContext } = require('../services/chat_request_context').normalize(await readJsonBody(req));
+      const { question, message, history:suppliedHistory, providerId, sessionId, knowledgeSearchEnabled, knowledgeSourceIds, dbSourceId, webSearch, retryMessageIndex, continuationContext, flowTrace } = require('../services/chat_request_context').normalize(await readJsonBody(req));
       const retryState=await require('../services/page_chat_history_service').assertCanChat(currentAccount?.id,sessionId,retryMessageIndex);
       const history=require('../services/chat_request_context').normalize({history:retryState?.history || suppliedHistory}).history;
       const queryText = String(retryState?.question || question || message || '').trim();
@@ -1481,6 +1486,8 @@ async function handleGovernedRequest(req, res) {
         knowledgeSourceIds: Array.isArray(knowledgeSourceIds) ? knowledgeSourceIds : [],
         dbSourceId: dbSourceId || null,
         webSearch: webSearch === true,
+        // The flow page (admin) is told how many values the privacy filter masked; the chat never is.
+        privacyCounts: flowTrace === true && currentAccount?.role === 'admin',
         permissions: permissionsForAccount(currentAccount),
         session: { id: normalizedSessionId, accountId: currentAccount?.id || null, tenantId: currentAccount?.tenantId },
         signal: requestAbortController.signal,
@@ -1496,23 +1503,7 @@ async function handleGovernedRequest(req, res) {
       payload.streaming=coreResult.trace?.streaming;
       payload.memoryDecision = coreResult.trace?.memoryDecision || null;
       const auditStatus = coreResult.trace?.completionStatus || 'PARTIAL';
-      const memoryPersistence = requestMemory.persistSuccessfulExchange({
-        sessionId: normalizedSessionId,
-        accountId: currentAccount?.id || null,
-        question: queryText,
-        reply: coreResult.replyText,
-        currentPlan: coreResult.trace?.training?.plan,
-        toolCalls: coreResult.toolCalls || [],
-        completionStatus: auditStatus,
-        responseEvaluation: coreResult.trace?.training?.responseEvaluation
-      });
-      if(memoryPersistence.persisted) requestMemory.commitRetry?.();
-      const pendingPersistence = memoryPersistence.persisted ? { recorded: false, reason: 'successful_exchange' }
-        : requestMemory.recordPendingTurn({
-          sessionId: normalizedSessionId, accountId: currentAccount?.id || null, question: queryText,
-          currentPlan: coreResult.trace?.training?.plan, completionStatus: auditStatus,
-          responseEvaluation: coreResult.trace?.training?.responseEvaluation
-        });
+      const kept = requestMemory.remember({ sessionId: normalizedSessionId, accountId: currentAccount?.id || null, question: queryText, result: coreResult });
       const audit = loggerService.addChatAudit(queryText, coreResult.replyText, payload.generatedSql, auditProvider, execMs, auditStatus, null, {
         endpoint: '/api/intelligent-core/chat/stream', providerId: auditProvider?.id || providerId || null,
         providerName: auditProvider?.name || null, model: auditProvider?.model || null, historyCount: memoryHistory.length,
@@ -1520,8 +1511,7 @@ async function handleGovernedRequest(req, res) {
         webSearch: coreResult.contextSelection?.webSearch || null,
         sessionId: normalizedSessionId, toolCalls: payload.toolCalls, executionMode: coreResult.executionMode,
         tokenUsage: coreResult.tokenUsage || null, providerFallbacks: coreResult.providerFallbacks || [], contextSelection: coreResult.contextSelection || null,
-        memoryDecision: coreResult.trace?.memoryDecision || null, memoryPersisted: memoryPersistence.persisted,
-        pendingTurnRecorded: pendingPersistence.recorded,
+        memoryDecision: coreResult.trace?.memoryDecision || null, ...kept,
         diagnostics: buildChatDiagnostics(coreResult.trace)
       });
       payload.auditId = audit.id;
@@ -1692,24 +1682,7 @@ async function handleGovernedRequest(req, res) {
       loggerService.addLog('INFO', 'AI Chat',
         `Chat OK | Tools: ${toolCallsSummary.length} | ${execMs}ms (${coreResult.usedProvider?.name || 'AI'})`
       );
-      const memoryPersistence = requestMemory.persistSuccessfulExchange({
-        sessionId: conversationMemoryService.normalizeSessionId(sessionId),
-        accountId: currentAccount?.id || null,
-        question: queryText,
-        reply: coreResult.replyText,
-        currentPlan: coreResult.trace?.training?.plan,
-        toolCalls: coreResult.toolCalls || [],
-        completionStatus: coreResult.trace?.completionStatus,
-        responseEvaluation: coreResult.trace?.training?.responseEvaluation
-      });
-      if(memoryPersistence.persisted) requestMemory.commitRetry?.();
-      const pendingPersistence = memoryPersistence.persisted ? { recorded: false, reason: 'successful_exchange' }
-        : requestMemory.recordPendingTurn({
-          sessionId: conversationMemoryService.normalizeSessionId(sessionId), accountId: currentAccount?.id || null,
-          question: queryText, currentPlan: coreResult.trace?.training?.plan,
-          completionStatus: coreResult.trace?.completionStatus,
-          responseEvaluation: coreResult.trace?.training?.responseEvaluation
-        });
+      const kept = requestMemory.remember({ sessionId: conversationMemoryService.normalizeSessionId(sessionId), accountId: currentAccount?.id || null, question: queryText, result: coreResult });
       const chatAudit = loggerService.addChatAudit(
         queryText,
         coreResult.replyText,
@@ -1718,7 +1691,7 @@ async function handleGovernedRequest(req, res) {
         execMs,
         coreResult.trace?.completionStatus || 'PARTIAL',
         null,
-        { ...auditPayloadBase, toolCalls: toolCallsSummary, executionMode: coreResult.executionMode, tokenUsage: coreResult.tokenUsage || null, providerFallbacks: coreResult.providerFallbacks || [], contextSelection: coreResult.contextSelection || null, memoryDecision: coreResult.trace?.memoryDecision || null, memoryPersisted: memoryPersistence.persisted, pendingTurnRecorded: pendingPersistence.recorded, diagnostics: buildChatDiagnostics(coreResult.trace) }
+        { ...auditPayloadBase, toolCalls: toolCallsSummary, executionMode: coreResult.executionMode, tokenUsage: coreResult.tokenUsage || null, providerFallbacks: coreResult.providerFallbacks || [], contextSelection: coreResult.contextSelection || null, memoryDecision: coreResult.trace?.memoryDecision || null, ...kept, diagnostics: buildChatDiagnostics(coreResult.trace) }
       );
 
       res.writeHead(200, { 'Content-Type': 'application/json; charset=UTF-8' });
@@ -1822,15 +1795,7 @@ async function handleGovernedRequest(req, res) {
       const audit=loggerService.addChatAudit(body.question||'',result.replyText,null,{name:result.providerName,model:result.modelName},Date.now()-started,result.completionStatus,result.completionStatus==='ERROR'?result.replyText:null,
         {endpoint:'/api/chat/attachments',accountId:currentAccount?.id,sessionId:body.sessionId,providerId:result.providerId,tokenUsage:result.tokenUsage,attachments:result.attachments});
       result.auditId=audit.id;
-      // The exchange joins the conversation's turn log, so a later question without the file
-      // ("ý chính của tệp vừa rồi là gì") still knows what was asked and answered about it.
-      if(body.sessionId&&currentAccount?.id&&result.completionStatus==='SUCCESS'&&result.fileProcessingStatus==='processed') {
-        try {
-          const names=(result.attachments||[]).map(file=>file.name).filter(Boolean).slice(0,5).join(', ');
-          require('../memory').memoryService.recordTurn({sessionId:String(body.sessionId).slice(0,200),accountId:currentAccount.id,
-            question:`${String(body.question||'Tóm tắt tệp đính kèm').slice(0,1500)}${names?` [tệp đính kèm: ${names}]`:''}`,reply:result.replyText,completionStatus:'SUCCESS',currentPlan:null});
-        }catch(error){console.error('[Attachments] Turn log failed:',error.code||error.name,String(error.message||'').slice(0,200));}
-      }
+      if(body.sessionId&&currentAccount?.id) rememberAttachments(result,{sessionId:String(body.sessionId).slice(0,200),accountId:currentAccount.id,question:body.question});
       if(streaming){sendEvent('final',result);res.end();return;}
       res.writeHead(200,{'Content-Type':'application/json; charset=UTF-8','Cache-Control':'no-store'});
       res.end(JSON.stringify(result));
@@ -2126,6 +2091,7 @@ async function handleGovernedRequest(req, res) {
         permissions: permissionsForAccount(currentAccount),
         session: { id: sessionId ? conversationMemoryService.normalizeSessionId(sessionId) : null, accountId: currentAccount?.id || null, tenantId: currentAccount?.tenantId }
       });
+      const kept = rememberApiTurn(result, { sessionId, account: currentAccount, question: message });
 
       const latencyMs = Date.now() - startTime;
       const provider = result.usedProvider || aiProviderManager.getActiveProvider();
@@ -2136,7 +2102,7 @@ async function handleGovernedRequest(req, res) {
         providerName: provider?.name || null,
         model: provider?.model || null,
         historyCount: Array.isArray(history) ? history.length : 0,
-        useTools: useTools !== false
+        useTools: useTools !== false, ...kept
       };
       loggerService.addChatAudit(message, result.replyText, result.sqlQuery, provider, latencyMs,
         result.success ? (result.trace?.completionStatus || 'PARTIAL') : 'ERROR', result.error || null, requestPayload);
@@ -2248,6 +2214,7 @@ async function handleGovernedRequest(req, res) {
       });
       const activeProvider = result.usedProvider || aiProviderManager.getActiveProvider();
       if (!result.success) throw new Error(result.error || 'AI provider không phản hồi.');
+      const kept = rememberApiTurn(result, { sessionId: body.sessionId, account: currentAccount, question: userPrompt });
       const latencyMs = Date.now() - startTime;
 
       loggerService.addChatAudit(
@@ -2262,7 +2229,7 @@ async function handleGovernedRequest(req, res) {
           endpoint: '/api/v1/chat/completions',
           model: activeProvider.model,
           messageCount: messages.length,
-          prompt: userPrompt
+          prompt: userPrompt, ...kept
         }
       );
 
@@ -2443,6 +2410,15 @@ async function handleGovernedRequest(req, res) {
     return;
   }
 
+  if (pathname === '/api/admin/ai/health' && req.method === 'GET') {
+    // Admin-only (isAdminOnlyResource), read-only (04 §H.4): per model, the last 15 minutes of
+    // calls, error classes, latency, retries and circuit state, from this server process.
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=UTF-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ ...require('../llm/reliability/health').shared.snapshot(),
+      settings: { routerMode: require('../llm/config').load().routerMode, admission: require('../governance/admission').queues(), harness: require('../agent/runtime/version').describe() } }));
+    return;
+  }
+
   if (pathname === '/api/ai-usage' && req.method === 'GET') {
     // Admin-only (isAdminOnlyResource): limits, locks and today/this-month usage per account and per model.
     const usageService = require('../services/ai_usage_service');
@@ -2526,6 +2502,22 @@ async function handleGovernedRequest(req, res) {
 
       res.writeHead(200, { 'Content-Type': 'application/json; charset=UTF-8' });
       res.end(JSON.stringify({ status: 'success', provider: created }));
+    } catch (err) {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=UTF-8' });
+      res.end(JSON.stringify({ status: 'error', message: err.message }));
+    }
+    return;
+  }
+
+  // "Dò lại": ask the model server what it can do and keep the answer as the profile's detected layer.
+  if (pathname === '/api/ai-providers/detect' && req.method === 'POST') {
+    try {
+      const { providerId } = await readJsonBody(req);
+      const provider = await aiProviderManager.detectCapabilities(providerId);
+      const learned = (provider.profile?.detectProbes || []).filter(probe => probe.ok).length;
+      loggerService.addLog('INFO', 'AI Router', `Dò năng lực Provider #${providerId}: ${learned} phép dò thành công.`);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=UTF-8' });
+      res.end(JSON.stringify({ status: 'success', provider }));
     } catch (err) {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=UTF-8' });
       res.end(JSON.stringify({ status: 'error', message: err.message }));

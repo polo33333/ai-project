@@ -6,7 +6,7 @@ const {
   validateCallAgainstPolicy, buildSqlRowsFallbackReply, ensureDownloadLink, resolvePlan, blockingSqlViolation, qualifiedSql,
   evaluateCompletion, stableFingerprint, validateOutputData, estimateTokens, emitProgress, toolLabel, createRequestContract,
   assessRequestContract, createMetricContract, decodeIntent, buildEnrichedListSql, contextualLookupQuestion,
-  isSimpleEntityListRequest, positive, aborted, withToolProgress, createProviderBudget, recoverable, boundedCall, wireMessages
+  isSimpleEntityListRequest, positive, aborted, withToolProgress, createProviderBudget, boundedCall, wireMessages
 } = require('./common');
 
 function installWorkflowAssessment(s) {

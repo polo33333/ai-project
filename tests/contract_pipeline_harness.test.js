@@ -12,7 +12,7 @@ const report = { templateId: 'test/report', name: 'Báo cáo sản lượng thá
   inputs: { months: { required: true, label: 'Số tháng', schema: { type: 'integer', minimum: 1, maximum: 24 } } } };
 const call = (name, args) => ({ tool_calls: [{ id: `${name}-1`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
 
-async function run(t, { contracts, workflowStatus = 'WAITING_INPUT', question = 'vẽ biểu đồ sản lượng 7 tháng', rows = [] }) {
+async function run(t, { contracts, workflowStatus = 'WAITING_INPUT', question = 'vẽ biểu đồ sản lượng 7 tháng', rows = [], onProgress, provider = { id: 'fixture', supportsToolCalling: true } }) {
   process.env.HARNESS_PIPELINE = 'v2';
   t.after(() => { delete process.env.HARNESS_PIPELINE; });
   t.mock.method(require('../src/backend/services/dictionary_service'), 'getGroupedTables', () => [table]);
@@ -20,7 +20,7 @@ async function run(t, { contracts, workflowStatus = 'WAITING_INPUT', question = 
   const Harness = require('../src/backend/agent/harness/guarded_agent_harness');
   const Base = require('../src/backend/agent/tools/base_tool');
   const Manager = require('../src/backend/agent/tools/tool_manager');
-  const manager = new Manager(), seen = { sql: [], runs: [], charts: [], exports: [] };
+  const manager = new Manager(), seen = { sql: [], runs: [], charts: [], exports: [], contractMessages: [] };
   const register = (name, run) => { const tool = new Base({ name, description: name, parameters: { type: 'object' } }); tool.run = run; manager.registerTool(tool); };
   register('search_schema', async () => ({ mode: 'data', dbSourceId: 's', selectedTables: ['TestRows'], tableDirectory: [{ tableName: 'TestRows' }],
     intentCatalog: [{ tableName: 'TestRows', columns: [] }], tables: [] }));
@@ -36,13 +36,13 @@ async function run(t, { contracts, workflowStatus = 'WAITING_INPUT', question = 
   const pending = [...contracts];
   const harness = new Harness({ toolManager: manager, dispatch: async (_provider, _messages, definitions) => {
     const name = definitions[0]?.function?.name;
-    if (name === 'plan_query') return call('plan_query', pending.shift());
+    if (name === 'plan_query') { seen.contractMessages.push(_messages); return call('plan_query', pending.shift()); }
     if (name === 'assess_workflow') return call('assess_workflow', { suitable: true, reason: 'exact', confirmedSlots: ['months'] });
     return { content: 'fallback' };
   } });
-  const result = await harness.run({ userMessage: question, provider: { id: 'fixture', supportsToolCalling: true },
+  const result = await harness.run({ userMessage: question, provider,
     enabledToolNames: ['search_schema', 'execute_sql_query', 'list_workflows', 'run_workflow', 'render_chart', 'export_data'],
-    context: { governedController: true, lockProvider: true, dbSourceId: 's', requestPlan: { outputs: { data: true } } } });
+    context: { governedController: true, lockProvider: true, dbSourceId: 's', requestPlan: { outputs: { data: true } } }, onProgress });
   return { result, seen };
 }
 
@@ -163,7 +163,7 @@ test('a list "theo X" without a file selects X and shows the records group by gr
   const sql = result.toolCalls.find(item => item.toolName === 'execute_sql_query')?.args.sql;
   assert.match(sql, /\[Dept\]/, 'the group column is selected even when fields omit it');
   assert.equal(seen.exports.length, 0);
-  assert.match(result.replyText, /Chia theo \*\*Phòng\*\* thành \*\*2\*\* nhóm\./);
+  assert.match(result.replyText, /chia theo \*\*Phòng\*\* thành \*\*2\*\* nhóm:/);
   assert.match(result.replyText, /\*\*CSKH \(2\)\*\*\n\n\|[^\n]+\n\| --- [^\n]+\n\| CSKH \|\n\| CSKH \|/);
   assert.match(result.replyText, /\*\*Kỹ thuật \(1\)\*\*/);
 });
@@ -176,10 +176,10 @@ test('one file per group is exported from the verified rows of each group', asyn
   assert.deepEqual(seen.exports.map(item => [item.filename, item.data.length]), [['Bao_cao_CSKH', 2], ['Bao_cao_Ky_thuat', 1]]);
   assert.match(result.replyText, /\[CSKH\]\(\/api\/exports\/Bao_cao_CSKH\.xlsx\) — 2 bản ghi/);
   // The listed rows are split the same way as the files.
-  assert.match(result.replyText, /thành \*\*2\*\* nhóm\./);
+  assert.match(result.replyText, /thành \*\*2\*\* nhóm:/);
   assert.match(result.replyText, /\*\*CSKH \(2\)\*\*\n\n\|[^\n]+\n\| --- [^\n]+\n\| CSKH \|\n\| CSKH \|/);
   assert.match(result.replyText, /\*\*Kỹ thuật \(1\)\*\*\n\n\|[^\n]+\n\| --- [^\n]+\n\| Kỹ thuật \|/);
-  assert.equal((result.replyText.match(/Đã tra cứu được/g) || []).length, 1, 'one introduction for all groups');
+  assert.equal((result.replyText.match(/Có \*\*\d+\*\* kết quả/g) || []).length, 1, 'one introduction for all groups');
 });
 
 // Counts how many calls of the wrapped tools are in flight at once.
@@ -216,7 +216,7 @@ test('saved preferences reach the v2 contract and answer; the clock is kept apar
   // The stage rules stay an unchanged first block that providers can cache.
   assert.doesNotMatch(contract[0].content, /Authoritative backend request clock/);
   assert.deepEqual(contract.map(message => message.role), ['system', 'system', 'user']);
-  assert.match(contract[1].content, /^Authoritative backend request clock/);
+  assert.match(contract[1].content, /^Backend clock, fixed for this request/);
   const chat = seen.prompts.find(item => item.tool === null).messages;
   assert.ok(chat.some(message => message.role === 'system' && /PREFERENCES .*triệu đồng/.test(message.content)));
 });
@@ -271,4 +271,56 @@ test('a rejected contract gets a repair hint with the refs that exist', async t 
   assert.match(repair, /^The contract was rejected: V2_COLUMN_UNKNOWN: TestRows\.Quantity\. Use refs that exist, e\.g\. (?:TestRows\.\w+, )*TestRows\.Qty,/);
   assert.ok(result.trace.steps.some(step => step.type === 'V2_CONTRACT_REJECTED' && step.hinted));
   assert.equal(result.trace.pipeline, 'v2');
+});
+
+test('ranking check: "which year has the most" without groupBy gets one repair round and is grouped', async t => {
+  const question = 'Năm nào có sản lượng nhiều nhất?';
+  const ungrouped = { kind: 'data', root: 'TestRows', operation: 'aggregate', measures: [{ ref: 'Qty', aggregation: 'SUM' }], sort: { by: 'measure:0', direction: 'DESC' }, limit: 1 };
+  const grouped = { ...ungrouped, groupBy: [{ ref: 'TestRows.DocDate', grain: 'year' }] };
+  const { result, seen } = await run(t, { question, rows: [{ 'Năm': 2025, 'Tổng Sản lượng': 22 }], contracts: [ungrouped, grouped] });
+  const rejected = result.trace.steps.filter(step => step.type === 'V2_CONTRACT_REJECTED');
+  assert.deepEqual(rejected.map(step => [step.code, step.hinted]), [['V2_RANKING_UNGROUPED', true]]);
+  assert.equal(seen.sql.length, 1);
+  assert.match(seen.sql[0], /GROUP BY/);
+});
+
+test('a repair that drops the root keeps the earlier one; a schema-rejected contract is shown back as sent', async t => {
+  const question = 'Tổng sản lượng là bao nhiêu?';
+  // A right root with a field and an enum the backend cannot correct, then a repair without root.
+  const invalid = { kind: 'data', root: 'TestRows', having: 'SUM(Qty) > 1', operation: 'total', measures: [{ ref: 'Qty', aggregation: 'SUM' }] };
+  const rootless = { kind: 'data', operation: 'aggregate', measures: [{ ref: 'Qty', aggregation: 'SUM' }] };
+  const rows = [{ 'Tổng Sản lượng': 22 }];
+  const kept = await run(t, { question, rows, contracts: [invalid, rootless] });
+  assert.ok(kept.result.trace.steps.some(step => step.type === 'V2_ROOT_CARRIED' && step.root === 'TestRows'));
+  assert.equal(kept.seen.sql.length, 1);
+  assert.match(kept.seen.sql[0], /FROM \[dbo\]\.\[TestRows\]/);
+  assert.deepEqual(JSON.parse(kept.seen.contractMessages[1].at(-2).content), invalid);
+  // A root the catalog does not have is never carried.
+  const unknown = await run(t, { question, rows, contracts: [{ ...invalid, root: 'Missing' }, rootless] });
+  assert.equal(unknown.seen.sql.length, 0);
+  assert.ok(!unknown.result.trace.steps.some(step => step.type === 'V2_ROOT_CARRIED'));
+});
+
+// The chat flow page (admin "Luồng xử lý chat") places each event by these fields.
+test('progress events name the contract steps: planning stage, compiled SQL, the query', async t => {
+  const events = [];
+  await run(t, { question: 'tổng sản lượng', rows: [{ 'Tổng Sản lượng': 5 }], onProgress: event => events.push(event),
+    contracts: [{ kind: 'data', root: 'TestRows', operation: 'aggregate', measures: [{ ref: 'Qty', aggregation: 'SUM' }] }] });
+  const types = events.map(event => event.type === 'model_started' ? `model_started:${event.stage}` : event.toolName ? `${event.type}:${event.toolName}` : event.type);
+  const at = name => types.indexOf(name);
+  assert.ok(at('model_started:v2_contract') >= 0, types.join(', '));
+  assert.ok(at('compile_completed') > at('model_started:v2_contract'), types.join(', '));
+  assert.ok(at('tool_started:execute_sql_query') > at('compile_completed'), types.join(', '));
+  assert.match(events.find(event => event.type === 'compile_completed').label, /1 truy vấn/);
+});
+
+test('a contract that never compiles reports the failed checks and asks the user, on a T1 model too', async t => {
+  const events = [];
+  await run(t, { question: 'tổng sản lượng', onProgress: event => events.push(event), provider: { id: 'fixture', supportsToolCalling: true, profileOverrides: { tools: { native: true, reliability: 1 }, structured: { reliability: 1 }, contextWindow: 128000 } },
+    contracts: [{ kind: 'data', root: 'NoSuchTable', operation: 'list' }, { kind: 'data', root: 'NoSuchTable', operation: 'list' }] });
+  assert.ok(events.filter(event => event.type === 'compile_failed').every(event => event.status === 'warning'));
+  assert.ok(events.some(event => event.type === 'compile_failed'));
+  const fallback = events.find(event => event.type === 'fallback_started');
+  assert.equal(fallback?.stage, 'clarify');
+  assert.ok(!events.some(event => event.type === 'compile_completed'));
 });

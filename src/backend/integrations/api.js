@@ -226,6 +226,9 @@ async function chat(req, res, { client, claims }, body, deps) {
     if (streaming) { send('result', response); res.end(); }
     else problem.json(res, 200, response);
   };
+  // An answer redone in place reads the conversation as it was before that question.
+  const memory = conversationMemoryService.requestView({ sessionId: memorySessionId, accountId: principal.subject, question, history,
+    retry: ['latest', 'earlier'].includes(body.retry), latest: body.retry === 'latest' });
   try {
     // A navigation request that needs no data ("mở bản đồ", "mở danh sách sắp hết hạn") is answered
     // with buttons directly; the answer pipeline is not involved. On a page with in-place actions
@@ -241,7 +244,10 @@ async function chat(req, res, { client, claims }, body, deps) {
         direct.proposals = actions.finalLabels(preferPage(direct.proposals, context));
         provider = aiProviderManager.getActiveProvider();
         const reply = planner.summarize(direct.proposals, offered);
-        if (memorySessionId) conversationMemoryService.persistSuccessfulExchange({ sessionId: memorySessionId, accountId: principal.subject, question, reply, toolCalls: [], completionStatus: 'SUCCESS' });
+        if (memorySessionId) {
+          memory.persistSuccessfulExchange({ sessionId: memorySessionId, accountId: principal.subject, question, reply, toolCalls: [], completionStatus: 'SUCCESS' });
+          memory.commitRetry?.();
+        }
         const audit = loggerService.addChatAudit(question, reply, null, provider, Date.now() - started, 'SUCCESS', null, {
           ...auditPayload, actions: direct.proposals, executionMode: 'integration_actions', tokenUsage: direct.usage || null });
         finish({ status: 'success', reply, actions: direct.proposals, completionStatus: 'SUCCESS', citations: [], sessionId,
@@ -250,7 +256,7 @@ async function chat(req, res, { client, claims }, body, deps) {
       }
     }
     const result = await intelligentCore.chat(question, {
-      history,
+      history, memoryService: memory,
       onAnswer: streaming ? event => send(event.type, event) : undefined,
       onProgress: streaming ? event => { if (event.type !== 'reasoning_delta') send('progress', { type: event.type, label: event.label, status: event.status, toolName: event.toolName, durationMs: event.durationMs }); } : undefined,
       useTools: true,
@@ -304,13 +310,10 @@ async function chat(req, res, { client, claims }, body, deps) {
     });
     proposed = actions.finalLabels(preferPage(actions.alignSourceTables(offered, proposed, alignTarget), context).slice(0, MAX_ACTIONS_PER_ANSWER));
     const status = result.trace?.completionStatus || 'PARTIAL';
-    if (memorySessionId) {
-      conversationMemoryService.persistSuccessfulExchange({ sessionId: memorySessionId, accountId: principal.subject, question, reply: result.replyText,
-        currentPlan: result.trace?.training?.plan, toolCalls: result.toolCalls || [], completionStatus: status, responseEvaluation: result.trace?.training?.responseEvaluation });
-    }
+    const kept = memorySessionId ? memory.remember({ sessionId: memorySessionId, accountId: principal.subject, question, result }) : {};
     const audit = loggerService.addChatAudit(question, result.replyText, payload.generatedSql, provider, Date.now() - started, status, null, {
       ...auditPayload, toolCalls: payload.toolCalls, actions: proposed, executionMode: result.executionMode, tokenUsage: result.tokenUsage || null,
-      diagnostics: buildChatDiagnostics(result.trace) });
+      memoryDecision: result.trace?.memoryDecision || null, ...kept, diagnostics: buildChatDiagnostics(result.trace) });
     // No raw rows for host users: the answer text presents the result. A reply table cut to its first rows
     // comes with the rest of that same table (same columns, ids left out, cell text as shown), up to max_rows,
     // so the widget can page through it.

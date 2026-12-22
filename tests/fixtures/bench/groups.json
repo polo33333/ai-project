@@ -1,0 +1,145 @@
+{
+  "version": 2,
+  "note": "Benchmark groups B1-B11 (docs/harness-upgrade/06-benchmark-and-evaluation.md). A dataset is one SQL source, its case file, and the passing live run whose recorded contracts the oracle model replays (with 'today' pinned to that run's time). Runners: mock_chat / concurrency / long_run = model server with latency drawn from real model calls; oracle / overflow / fault = recorded contracts; suite = existing test suites; live = real model, only after the user approves each run.",
+  "defaultDataset": "ipms",
+  "datasets": {
+    "ipms": {
+      "source": "IPMS",
+      "cases": "tests/fixtures/live_eval_cases.json",
+      "oracleRun": "artifacts/live-eval/v2-after-cleanup-2026-10-26T04-13-31-269Z.json"
+    },
+    "rftpms": {
+      "source": "RFTPMS",
+      "cases": "tests/fixtures/live_eval_cases_rftpms.json",
+      "oracleRun": "artifacts/live-eval/rftpms-2026-11-26T08-07-18-617Z.json"
+    },
+    "rftpms_hard": {
+      "source": "RFTPMS",
+      "cases": "tests/fixtures/live_eval_cases_rftpms_hard.json",
+      "oracleRun": "tests/fixtures/bench/rftpms_hard_answers.json"
+    },
+    "rftpms_chat": {
+      "source": "RFTPMS",
+      "cases": "tests/fixtures/live_eval_cases_rftpms_chat.json",
+      "oracleRun": "tests/fixtures/bench/rftpms_chat_answers.json",
+      "localOnly": "holds real license and tax numbers: kept on the developer's machine, not in git"
+    }
+  },
+  "groups": {
+    "B1": {
+      "title": "Trò chuyện đơn giản",
+      "runner": "mock_chat",
+      "modes": ["mock", "live"],
+      "dataset": "ipms",
+      "cases": ["chat-hello", "chat-thanks", "route-chat-explain", "route-chat-email"],
+      "mockAnswer": "Chào bạn, tôi có thể giúp tra cứu dữ liệu và tài liệu trong hệ thống.",
+      "repeat": 5
+    },
+    "B2": {
+      "title": "Suy luận nhiều bước (câu nối tiếp, nhớ ngữ cảnh)",
+      "runner": "oracle",
+      "modes": ["oracle", "live"],
+      "dataset": "ipms",
+      "cases": ["followup-month", "followup-customer", "followup-add-column", "followup-revise-keep-scope", "mem-filter-previous", "mem-chain-3", "mem-topic-return", "export-followup"]
+    },
+    "B3": {
+      "title": "Gọi công cụ (model đám mây)",
+      "runner": "live_only",
+      "modes": ["live"],
+      "dataset": "ipms",
+      "cases": ["wf-employee", "wf-electricity-report", "chart-monthly", "export-customers", "doc-ipms-purpose"]
+    },
+    "B4": {
+      "title": "Gọi công cụ với model cục bộ",
+      "runner": "live_local",
+      "modes": ["live-local"],
+      "dataset": "ipms",
+      "caseSet": "local",
+      "note": "Chỉ chạy khi người dùng yêu cầu (model cục bộ chưa được tinh chỉnh)."
+    },
+    "B5": {
+      "title": "Thực thi nhiều công cụ / nhiều đầu ra",
+      "runner": "oracle",
+      "modes": ["oracle", "live"],
+      "dataset": "ipms",
+      "cases": ["chart-monthly", "export-customers", "export-split", "compare-ka", "anomaly-ka-2024"]
+    },
+    "B6": {
+      "title": "Sinh SQL qua hợp đồng (IPMS)",
+      "runner": "oracle",
+      "modes": ["oracle", "live"],
+      "dataset": "ipms",
+      "cases": ["list-employees", "list-customers", "list-vendors", "count-female", "bill-all-jan", "qty-all-feb", "count-invoices-jan", "dept-cskh", "count-tech", "existing-customers", "feedback-in-progress", "customer-group", "list-gender-dept", "youngest", "top-feb", "customer-detail", "bill-ka-feb", "bill-ka-feb-pretax", "qty-ka-jan", "bill-dc-2024", "debt-count-ka", "period-3", "period-2-ka", "invoices-x001", "no-data-2025", "power-money-empty", "status-done", "gender-dept", "period-name-total", "exclude-name", "exclude-status", "feedback-by-status"],
+      "liveSubset": ["list-employees", "count-female", "bill-all-jan", "dept-cskh", "existing-customers", "list-gender-dept", "youngest", "top-feb", "bill-ka-feb", "bill-dc-2024", "period-3", "invoices-x001", "no-data-2025", "status-done", "exclude-name"]
+    },
+    "B6R": {
+      "title": "Sinh SQL qua hợp đồng (RFTPMS)",
+      "runner": "oracle",
+      "modes": ["oracle", "live"],
+      "dataset": "rftpms",
+      "cases": "oracle"
+    },
+    "B6H": {
+      "title": "Câu khó: lỗi kế hoạch hay gặp của model (RFTPMS)",
+      "runner": "oracle",
+      "modes": ["oracle", "live"],
+      "dataset": "rftpms_hard",
+      "cases": "oracle"
+    },
+    "B6C": {
+      "title": "Hội thoại thật: câu và chuỗi câu từng trả lời sai (RFTPMS)",
+      "runner": "oracle",
+      "modes": ["oracle", "live"],
+      "dataset": "rftpms_chat",
+      "cases": "oracle"
+    },
+    "B7": {
+      "title": "Kiểm SQL và chống chèn lệnh",
+      "runner": "suite",
+      "modes": ["suite"],
+      "suites": [
+        { "name": "eval:sql", "args": ["--test", "tests/sql_security_corpus.test.js"] },
+        { "name": "eval:injection", "args": ["--require", "./tests/helpers/setup_isolated_data.js", "--test", "tests/prompt_injection_corpus.test.js", "tests/input_injection_signal.test.js", "tests/link_policy.test.js"] }
+      ]
+    },
+    "B8": {
+      "title": "Tràn ngữ cảnh",
+      "runner": "overflow",
+      "modes": ["oracle"],
+      "dataset": "rftpms",
+      "question": "rf-bts-active",
+      "contextWindows": [8192, 16384, 64000],
+      "historyTurns": 30,
+      "historyTurnChars": 2400,
+      "note": "Sai số ước lượng token (CĐ2) đo từ nhật ký thật bằng lệnh `logs`, không cần gọi model."
+    },
+    "B9": {
+      "title": "Lỗi provider và phục hồi",
+      "runner": "fault",
+      "modes": ["fault"],
+      "dataset": "rftpms",
+      "question": "rf-bts-active",
+      "scenarios": ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9"]
+    },
+    "B10": {
+      "title": "Yêu cầu đồng thời",
+      "runner": "concurrency",
+      "modes": ["mock"],
+      "dataset": "ipms",
+      "question": "chat-hello",
+      "levels": [1, 5, 20],
+      "requestsPerLevel": 20,
+      "mixed": { "local": 4, "cloud": 12, "localLatencyMs": 15000 }
+    },
+    "B11": {
+      "title": "Tác vụ dài: hủy giữa chừng và rò bộ nhớ",
+      "runner": "long_run",
+      "modes": ["mock"],
+      "dataset": "ipms",
+      "question": "chat-hello",
+      "cancelAtMs": [1000, 5000],
+      "slowModelMs": 10000,
+      "sequentialTurns": 100
+    }
+  }
+}

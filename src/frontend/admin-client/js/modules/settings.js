@@ -93,8 +93,13 @@
     control.setAttribute('aria-label', field.label);
     if (control.tagName === 'SELECT') {
       const labels = {auto:'Tự động · TEV1 trước, model chat dự phòng',local_tev1:'TEV1 local · không dự phòng routing',chat_model:'Model chat · quyết định trực tiếp',ollama:'Ollama · chạy nội bộ',openai:'API tương thích OpenAI',error:'Dừng và báo lỗi',deterministic:'Vector dự phòng',production:'Production · vận hành',development:'Development · phát triển',test:'Test · kiểm thử',postgres:'PostgreSQL',json:'JSON file'};
-      const optionLabels = field.key === 'HARNESS_PIPELINE'
-        ? { v1: 'V1 · Vòng lặp công cụ hiện tại', v2: 'V2 · Lập kế hoạch dữ liệu trước' } : labels;
+      const optionLabels = {
+        HARNESS_PIPELINE: { v1: 'V1 · Model tự gọi công cụ', v2: 'V2 · Lập kế hoạch dữ liệu trước (khuyến nghị)' },
+        ROUTER_MODE: { off: 'Tắt', shadow: 'Chạy bóng · chỉ ghi lại', active: 'Bật · dựng model dự phòng' },
+        TOKEN_CALIBRATION: { off: 'Tắt', log: 'Chỉ ghi độ lệch', on: 'Bật · dùng số đã hiệu chỉnh' },
+        CONTRACT_SCHEMA: { static: 'Cố định (khuyến nghị)', dynamic: 'Liệt kê bảng', staged: 'Hai giai đoạn · model yếu' },
+        AI_GEMINI_THINKING_LEVEL: { LOW: 'Thấp', MEDIUM: 'Trung bình', HIGH: 'Cao' }
+      }[field.key] || labels;
       const options = (field.options || []).map(option => [option, optionLabels[option] || option]);
       options.forEach(([optionValue, label]) => { const option = document.createElement('option'); option.value = optionValue; option.textContent = label; control.append(option); });
     } else {

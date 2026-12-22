@@ -14,18 +14,35 @@ test('coverage check rejects contracts that drop a code, month or year from the 
   assert.deepEqual(pipeline.uncovered({ filters: [] }, 'ds nv'), []);
 });
 
-test('follow-ups carry forgotten equality filters unless the user widens the scope', () => {
-  const previous = { question: 'Tổng tiền điện của KA0021 trong tháng 2024-01?', contract: { filters: [
-    { ref: 'T_ElectricityOutput.CustomerID->CustomerCode', operator: 'eq', value: 'KA0021', evidence: 'KA0021' },
-    { ref: 'T_ElectricityOutput.ElectricityOutputDate', operator: 'period', value: '2024-01', evidence: '2024-01' }] } };
-  const contract = { followup: true, filters: [{ ref: 'T_ElectricityOutput.ElectricityOutputDate', operator: 'period', value: '2024-02', evidence: '2024-02' }] };
-  assert.deepEqual(pipeline.carryFilters(contract, previous, 'Còn tháng 2024-02 thì sao?').map(item => item.value), ['KA0021']);
-  assert.equal(contract.filters.length, 2);
-  // A restated customer replaces the carried one; "tất cả" removes it.
-  const other = { followup: true, filters: [{ ref: 'T_ElectricityOutput.CustomerID->CustomerCode', operator: 'eq', value: 'DC6011', evidence: 'DC6011' }] };
-  assert.deepEqual(pipeline.carryFilters(other, previous, 'Còn DC6011 thì sao?'), []);
-  assert.deepEqual(pipeline.carryFilters({ followup: true, filters: [] }, previous, 'Vậy tất cả khách hàng thì sao?'), []);
-  assert.deepEqual(pipeline.carryFilters({ followup: false, filters: [] }, previous, 'ds nv'), []);
+test('every condition of the last request is kept, replaced or dropped as the model says', () => {
+  const context = require('../src/backend/agent/pipeline/conversation_context');
+  const column = (name, type = 'int', label = '') => [name.toLowerCase(), { name, type, label, pk: false }];
+  const catalog = { tables: new Map([['t_power', { tableName: 'T_Power', columns: new Map([column('CustomerID'), column('PowerDate', 'datetime', 'Ngày ghi')]) }],
+    ['t_water', { tableName: 'T_Water', columns: new Map([column('CustomerID'), column('PowerDate', 'datetime', 'Ngày ghi')]) }],
+    ['t_customer', { tableName: 'T_Customer', columns: new Map([column('CustomerCode', 'nvarchar', 'Mã khách hàng')]) }]]),
+    relations: ['T_Power', 'T_Water'].map(fromTable => ({ id: fromTable, fromTable, toTable: 'T_Customer', pairs: [{ source: 'CustomerID', target: 'CustomerID' }], role: 'Khách hàng', display: 'CustomerCode' })) };
+  const customer = { ref: 'T_Power.CustomerID->CustomerCode', operator: 'eq', value: 'KA0021', evidence: 'KA0021' };
+  const from = { ref: 'T_Power.PowerDate', operator: 'gte', value: '2024-01-01', evidence: 'tháng 1' }, to = { ...from, operator: 'lt', value: '2024-02-01' };
+  const scope = context.read([], { contract: { kind: 'data', root: 'T_Power', filters: [customer, from, to] } });
+  assert.match(context.prompt(scope, catalog), /"n":1,"condition":"Khách hàng = KA0021"\},\{"n":2,"condition":"Ngày ghi >= 2024-01-01, < 2024-02-01"/);
+  const next = (extra, strict = true) => { const contract = { kind: 'data', root: 'T_Power', ...extra }; return { contract, ...context.apply(scope, contract, 'câu hỏi', catalog, { strict }) }; };
+  const month = { ref: 'T_Power.PowerDate', operator: 'period', value: '2024-02', evidence: 'tháng 2' };
+  const moved = next({ filters: [month], context: [{ n: 1, use: 'keep' }, { n: 2, use: 'replace' }] });
+  assert.deepEqual(moved.contract.filters, [month, { ...customer, inherited: true }]);
+  // The same limits asked of another table: through its own key, and on its own date column.
+  assert.deepEqual(next({ root: 'T_Water', context: [{ n: 1, use: 'keep' }, { n: 2, use: 'keep' }] }).contract.filters.map(item => item.ref), ['T_Water.CustomerID->T_Customer.CustomerCode', 'T_Water.PowerDate', 'T_Water.PowerDate']);
+  assert.equal(next({ context: [{ n: 1, use: 'drop' }, { n: 2, use: 'drop' }] }).contract.filters, undefined);
+  // A follow-up that leaves a condition quotes the words of the question that do.
+  assert.throws(() => next({ followup: true, context: [{ n: 1, use: 'drop' }, { n: 2, use: 'drop', evidence: 'câu hỏi' }] }), error => error.code === 'V2_CONTEXT_DROP_UNQUOTED' && /1 \(/.test(error.message) && !/2 \(/.test(error.message));
+  assert.equal(next({ followup: true, context: [{ n: 1, use: 'drop' }, { n: 2, use: 'drop' }] }, false).contract.filters, undefined);
+  // Broken down by customer: that condition has nothing to add.
+  assert.equal(next({ groupBy: [{ ref: 'T_Power.CustomerID->CustomerCode' }], context: [{ n: 1, use: 'keep' }, { n: 2, use: 'drop', evidence: 'câu hỏi' }] }).contract.filters, undefined);
+  // Not decided: asked once; after that a follow-up keeps the names it was limited to.
+  assert.throws(() => next({ followup: true, filters: [month] }), error => error.code === 'V2_CONTEXT_UNSTATED' && /1: Khách hàng = KA0021/.test(error.message) && !/2: /.test(error.message));
+  assert.deepEqual(next({ followup: true, filters: [month] }, false).contract.filters.map(item => item.value), ['2024-02', 'KA0021']);
+  assert.equal(next({}, false).contract.filters, undefined);
+  assert.throws(() => next({ context: [{ n: 1, use: 'replace' }, { n: 2, use: 'keep' }] }), { code: 'V2_CONTEXT_VALUE_MISSING' });
+  assert.match(context.note(scope, { root: 'T_Power', followup: true }, catalog), /không riêng KA0021\. Số liệu này không còn giới hạn theo ngày ghi\./);
 });
 
 test('contract decoding accepts COUNT(*) and reports schema errors precisely', () => {
@@ -37,9 +54,9 @@ test('contract decoding accepts COUNT(*) and reports schema errors precisely', (
 test('empty sums are reported as no data while a zero count is an answer', () => {
   const compiled = (alias, operation = 'aggregate') => ({ scope: ['Mã khách hàng = KA0021'], operation, analysis: 'none', outputs: [{ alias, kind: 'measure' }] });
   const call = rows => ({ result: { rows } });
-  assert.match(pipeline.render(compiled('Tổng tiền'), call([{ 'Tổng tiền': null }]), 'q'), /^Không tìm thấy dữ liệu phù hợp với phạm vi đã lọc \(Mã khách hàng = KA0021\)/);
-  assert.match(pipeline.render(compiled('Số bản ghi'), call([{ 'Số bản ghi': 0 }]), 'q'), /^Có \*\*0\*\* bản ghi phù hợp, tính với mã khách hàng KA0021\.$/);
-  assert.match(pipeline.render(compiled('Tổng tiền'), call([{ 'Tổng tiền': 6652704 }]), 'q'), /^Tổng tiền là \*\*6\.652\.704\*\*, tính với mã khách hàng KA0021\.$/);
+  assert.match(pipeline.render(compiled('Tổng tiền'), call([{ 'Tổng tiền': null }]), 'q'), /^Mình không tìm thấy dữ liệu nào với mã khách hàng KA0021\. Như vậy là chưa có số liệu, không phải bằng 0\.$/);
+  assert.match(pipeline.render(compiled('Số bản ghi'), call([{ 'Số bản ghi': 0 }]), 'q'), /^Có \*\*0\*\* bản ghi với mã khách hàng KA0021\.$/);
+  assert.match(pipeline.render(compiled('Tổng tiền'), call([{ 'Tổng tiền': 6652704 }]), 'q'), /^Tổng tiền với mã khách hàng KA0021 là \*\*6\.652\.704\*\*\.$/);
 });
 
 test('a split list is rendered group by group, and an unknown split column falls back to one table', () => {
@@ -47,7 +64,7 @@ test('a split list is rendered group by group, and an unknown split column falls
   const rows = [{ Tên: 'An', 'Giới tính': 'Nam' }, { Tên: 'Bình', 'Giới tính': 'Nữ' }, { Tên: 'Cường', 'Giới tính': 'Nam' }, { Tên: 'Dũng', 'Giới tính': null }];
   const call = { result: { rows, columns: ['Tên', 'Giới tính'] } };
   const grouped = pipeline.render(compiled, call, 'q', ['Giới tính']);
-  assert.match(grouped, /Chia theo \*\*Giới tính\*\* thành \*\*3\*\* nhóm\./);
+  assert.match(grouped, /^Có \*\*4\*\* kết quả, chia theo \*\*Giới tính\*\* thành \*\*3\*\* nhóm:/);
   assert.match(grouped, /\*\*Nam \(2\)\*\*\n\n\| Tên \| Giới tính \|\n\| --- \| --- \|\n\| An \| Nam \|\n\| Cường \| Nam \|/);
   assert.match(grouped, /\*\*Nữ \(1\)\*\*\n\n[^*]+\| Bình \| Nữ \|/);
   assert.match(grouped, /\*\*Chưa xác định \(1\)\*\*/);
@@ -162,14 +179,14 @@ test('a contract cut off mid-JSON is rejected with what came back and why it sto
 });
 
 test('answers lead with the result: the scope is part of the sentence and the method follows it', () => {
-  const compiled = { scope: ['Nhà mạng = Viettel', 'Công nghệ sử dụng = 4G'], operation: 'aggregate', analysis: 'none',
+  const compiled = { scope: ['Nhà mạng = Viettel', 'Công nghệ sử dụng = 4G'], scopeInfo: { 'Nhà mạng = Viettel': { owner: true }, 'Công nghệ sử dụng = 4G': {} }, operation: 'aggregate', analysis: 'none',
     outputs: [{ alias: 'Số lượng trạm BTS 4G', kind: 'measure', aggregation: 'COUNT', column: 'BTSStationID' }] };
   const reply = pipeline.render(compiled, { result: { rows: [{ 'Số lượng trạm BTS 4G': 9444 }] } }, 'q');
-  assert.equal(reply, 'Số lượng trạm BTS 4G là **9.444**, tính với nhà mạng Viettel và công nghệ sử dụng 4G.\n\nCách tính: Số lượng trạm BTS 4G: đếm BTSStationID.');
+  assert.equal(reply, 'Số lượng trạm BTS 4G của nhà mạng Viettel là **9.444**.\n\nCách tính: Số lượng trạm BTS 4G: đếm BTSStationID.');
   // An unnamed count reads as records found; "Phường/xã = Phường Vũng Tàu" reads "Phường Vũng Tàu".
   const count = pipeline.render({ ...compiled, scope: ['Phường/xã = Phường Vũng Tàu'],
     outputs: [{ alias: 'Số bản ghi', kind: 'measure', aggregation: 'COUNT' }] }, { result: { rows: [{ 'Số bản ghi': 432 }] } }, 'q');
-  assert.equal(count, 'Có **432** bản ghi phù hợp, tính với Phường Vũng Tàu.');
+  assert.equal(count, '**Phường Vũng Tàu** có **432** bản ghi phù hợp.');
   // A scope too long for a sentence stays a note under the answer.
   const long = pipeline.render({ ...compiled, scope: ['Chỉ tiêu: theo định nghĩa chỉ tiêu (Status = 1)'],
     outputs: [{ alias: 'Số trạm', kind: 'measure', aggregation: 'COUNT' }] }, { result: { rows: [{ 'Số trạm': 5 }] } }, 'q');

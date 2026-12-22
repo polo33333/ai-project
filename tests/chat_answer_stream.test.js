@@ -261,10 +261,10 @@ test('core sends only verified successful final text and clears previews when th
 
 test('Gemini, OpenAI, Responses and Ollama publish answer deltas while their upstream stream is still open',async t=>{
  const cases=[
-  {module:'gemini',name:'callGemini',format:'sse',chunks:[{candidates:[{content:{parts:[{thought:true,text:'private'},{text:'Hello '}]}}]},{candidates:[{content:{parts:[{text:'world'}]},finishReason:'STOP'}]}]},
-  {module:'openai',name:'callOpenAI',format:'sse',chunks:[{choices:[{index:0,delta:{content:'Hello ',reasoning_content:'private'}}]},{choices:[{index:0,delta:{content:'world'},finish_reason:'stop'}]}]},
-  {module:'ollama',name:'callOllama',format:'ndjson',chunks:[{message:{content:'Hello ',thinking:'private'},done:false},{message:{content:'world'},done:true}]},
-  {module:'openai_responses',name:'callOpenAIResponses',format:'sse',chunks:[{type:'response.output_text.delta',delta:'Hello '},{type:'response.completed',response:{status:'completed',output:[{type:'message',content:[{type:'output_text',text:'Hello '}]}]}}]}
+  {module:'gemini',name:'call',format:'sse',chunks:[{candidates:[{content:{parts:[{thought:true,text:'private'},{text:'Hello '}]}}]},{candidates:[{content:{parts:[{text:'world'}]},finishReason:'STOP'}]}]},
+  {module:'openai_chat',name:'call',format:'sse',chunks:[{choices:[{index:0,delta:{content:'Hello ',reasoning_content:'private'}}]},{choices:[{index:0,delta:{content:'world'},finish_reason:'stop'}]}]},
+  {module:'ollama',name:'call',format:'ndjson',chunks:[{message:{content:'Hello ',thinking:'private'},done:false},{message:{content:'world'},done:true}]},
+  {module:'openai_responses',name:'call',format:'sse',chunks:[{type:'response.output_text.delta',delta:'Hello '},{type:'response.completed',response:{status:'completed',output:[{type:'message',content:[{type:'output_text',text:'Hello '}]}]}}]}
  ];
  for(const entry of cases){
   const deltas=[];
@@ -273,7 +273,7 @@ test('Gemini, OpenAI, Responses and Ollama publish answer deltas while their ups
    assert.equal(deltas[0],'Hello ',entry.name+' must emit before final upstream chunk');
    yield new TextEncoder().encode((entry.format==='sse'?'data: ':'')+JSON.stringify(entry.chunks[1])+(entry.format==='sse'?'\n\n':'\n'));
   })()}));
-  const result=await require('../src/backend/assistant/adapters/'+entry.module)[entry.name]({model:'test',baseUrl:'https://fixture.test',supportsStreaming:true},[{role:'user',content:'hi'}],[],null,{onAnswer:delta=>deltas.push(delta)});
+  const result=await require('../src/backend/llm/adapters/'+entry.module)[entry.name]({model:'test',baseUrl:'https://fixture.test',supportsStreaming:true},[{role:'user',content:'hi'}],[],null,{onAnswer:delta=>deltas.push(delta)});
   assert.equal(deltas.join(''),result.content);assert.ok(!deltas.includes('private'));
  }
 });

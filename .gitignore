@@ -176,3 +176,7 @@ vite.config.ts.timestamp-*
 # Local credentials used by the workflow-authoring MCP bridge.
 .env.workflow-mcp.local
 src/src-04122026.rar
+
+# Replay sets that need real RFTPMS values: this machine only
+/tests/fixtures/bench/rftpms_chat_answers.json
+/tests/fixtures/live_eval_cases_rftpms_chat.json

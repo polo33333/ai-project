@@ -28,10 +28,15 @@ async function lookupTerms(root, catalog, execute) {
       try {
         const query = compile({ root, operation: 'aggregate', groupBy: [{ ref }], measures: [{ ref: '*', aggregation: 'COUNT' }], limit: MAX_VALUES + 1 }, catalog);
         const rows = await execute(query);
+        // A failed read says nothing about the values: it is not kept, or the check would stay off.
+        if (!rows) return { entry: { values: [] }, ref, role: relation.role };
         const alias = query.outputs.find(item => item.kind === 'dimension')?.alias;
         const values = rows && rows.length <= MAX_VALUES ? rows.map(row => row[alias]).filter(value => typeof value === 'string' && fold(value).length >= 2) : [];
         entry = { at: Date.now(), values };
-      } catch { entry = { at: Date.now(), values: [] }; }
+      } catch (error) {
+        if (error?.sqlOutage) throw error;
+        entry = { at: Date.now(), values: [] };
+      }
       cache.set(id, entry);
     }
     return { entry, ref, role: relation.role };
@@ -64,4 +69,30 @@ function check(contract, question, terms) {
   return problems;
 }
 
-module.exports = { lookupTerms, check, mentions, cache };
+// ignoredTerms is the model's own statement that words are not a criterion. It is not taken on trust
+// (live 22/12: "khách sạn hoa sen xanhh" was searched as "khách sạn", 43 rows, and nothing said so).
+// Left out here: words that are only the table's or a column's own name, and words a filter already quotes.
+function ignored(contract, question, catalog) {
+  const text = fold(question), root = catalogApi.table(catalog, contract.root);
+  const names = root ? [root.label, ...(root.aliases || []), ...[...root.columns.values()].map(column => column.label),
+    ...(catalog.relations || []).filter(item => catalogApi.key(item.fromTable) === catalogApi.key(root.tableName)).map(item => item.role)].map(fold).filter(Boolean) : [];
+  const quoted = [contract, ...(contract.also || [])].flatMap(part => part.filters || []).map(filter => fold([filter.evidence, filter.value, ...(filter.values || [])].join(' ')));
+  return [...new Map((contract.ignoredTerms || []).map(item => [fold(item), String(item).trim()])).entries()]
+    .filter(([term]) => term && mentions(text, term) && !EXCLUSION.test(term) && ![...names, ...quoted].some(name => mentions(name, term))).map(([, item]) => item);
+}
+
+// An ignored part that touches the quote of a name filter: the name was cut in two.
+function cutName(contract, question, catalog) {
+  const text = fold(question);
+  for (const term of ignored(contract, question, catalog)) {
+    for (const filter of contract.filters || []) {
+      if (filter.inherited || !['eq', 'contains'].includes(filter.operator) || typeof filter.value !== 'string' || /\d/.test(filter.value)) continue;
+      const quote = fold(filter.evidence);
+      const whole = quote && [`${quote} ${fold(term)}`, `${fold(term)} ${quote}`].find(name => mentions(text, name));
+      if (whole) return { term, quote: filter.evidence, whole };
+    }
+  }
+  return null;
+}
+
+module.exports = { lookupTerms, check, mentions, ignored, cutName, cache };

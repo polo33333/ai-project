@@ -70,6 +70,24 @@ test('grouping, counting, ranking and monthly series compile and self-check', ()
   assert.match(count.sql, /COUNT\(\*\) AS \[Số bản ghi\]/);
 });
 
+test('a period grain on a non-date column is dropped unless the question names a period', () => {
+  const count = [{ ref: '*', aggregation: 'COUNT' }];
+  for (const ref of ['M_Employee.DepartmentID', 'M_Employee.DepartmentID->Name']) {
+    const byDept = compile({ root: 'M_Employee', operation: 'aggregate', groupBy: [{ ref, grain: 'month' }], measures: count },
+      catalog, { question: 'Số nhân viên của từng phòng ban' });
+    assert.match(byDept.sql, /t1\.\[Name\] AS \[Phòng ban\]/);
+    assert.ok(!/DATEFROMPARTS|YEAR\(/.test(byDept.sql));
+    assert.equal(byDept.outputs.find(item => item.kind === 'dimension').grain, undefined);
+  }
+  // The question asks for months: the slip stays a rejection so the repair can pick the date column.
+  assert.throws(() => compile({ root: 'M_Employee', operation: 'aggregate', groupBy: [{ ref: 'M_Employee.DepartmentID', grain: 'month' }], measures: count },
+    catalog, { question: 'Số nhân viên theo tháng của từng phòng ban' }), /V2_TIME_NOT_DATE/);
+  // A grain on a date column is unchanged.
+  const byMonth = compile({ root: 'T_ElectricityOutput', operation: 'aggregate', groupBy: [{ ref: 'ElectricityOutputDate', grain: 'month' }],
+    measures: [{ ref: 'T_ElectricityOutput.TotalQty', aggregation: 'SUM' }] }, catalog, { question: 'Sản lượng theo khách hàng' });
+  assert.match(byMonth.sql, /DATEFROMPARTS\(YEAR\(t0\.\[ElectricityOutputDate\]\)/);
+});
+
 test('ungrounded values, text on numeric keys and lookup sums are rejected before SQL exists', () => {
   const base = { root: 'T_ElectricityOutput', operation: 'aggregate', measures: [{ ref: 'T_ElectricityOutput.FinalTotalAmount', aggregation: 'SUM' }] };
   assert.throws(() => compile({ ...base, filters: [{ ref: 'M_Customer.CustomerCode', value: 'DC6011', evidence: 'DC6011' }] }, catalog, { question }), /V2_FILTER_UNGROUNDED/);
@@ -217,7 +235,8 @@ test('a date with same-event dates keeps a row when the whole range holds on any
     filters: [{ ref: 'T_PostalLicense.LicenseDate', operator: 'gte', value: '2026-11-30', evidence: 'tuần rồi' },
       { ref: 'T_PostalLicense.LicenseDate', operator: 'lt', value: '2026-12-07', evidence: 'tuần rồi' }] }, postal, { question: asked });
   assert.match(bounds.sql, /\(\(t0\.\[LicenseDate\] >= '2026-11-30' AND t0\.\[LicenseDate\] < '2026-12-07'\) OR \(t0\.\[DocumentDate\] >= '2026-11-30' AND t0\.\[DocumentDate\] < '2026-12-07'\)\)/);
-  assert.deepEqual(bounds.scope, [`${group.label} >= 30/11/2026`, `${group.label} < 07/12/2026`]);
+  // gte + lt on one date read as one range, like a period.
+  assert.deepEqual(bounds.scope, [`${group.label}: 30/11/2026 – trước 07/12/2026`]);
   // The model may name the other date; the same OR applies.
   const period = compile({ root: 'T_PostalLicense', operation: 'aggregate', measures: [{ ref: '*', aggregation: 'COUNT' }],
     filters: [{ ref: 'T_PostalLicense.DocumentDate', operator: 'period', value: '2026-11', evidence: '2026-11' }] }, postal, { question: 'giấy phép bưu chính cấp 2026-11' });

@@ -96,11 +96,12 @@ test('format inspection trusts bytes, not extensions',()=>{
 
 test('adapters forward verified images to Ollama and Gemini',()=>{
  const message={role:'user',content:'Đọc ảnh',images:[{mimeType:'image/png',data:'QUJD'}]};
- assert.deepEqual(adapters.callOllama&&require('../src/backend/assistant/adapters/ollama').convertMessagesToOllama([message])[0].images,['QUJD']);
- assert.equal(require('../src/backend/assistant/adapters/ollama').convertMessagesToOllama([{role:'user',content:'x'}])[0].images,undefined);
- const parts=require('../src/backend/assistant/adapters/gemini').convertMessagesToGeminiContents([message])[0].parts;
+ assert.deepEqual(require('../src/backend/llm/adapters/ollama').convert([message])[0].images,['QUJD']);
+ assert.equal(require('../src/backend/llm/adapters/ollama').convert([{role:'user',content:'x'}])[0].images,undefined);
+ const parts=require('../src/backend/llm/adapters/gemini').contents([message])[0].parts;
  assert.deepEqual(parts[1],{inlineData:{mimeType:'image/png',data:'QUJD'}});
- assert.equal(adapters.adapterKind(gemini),'gemini');assert.equal(adapters.adapterKind(local),'ollama');
+ const {protocolOf}=require('../src/backend/llm/profiles/registry');
+ assert.equal(protocolOf(gemini),'gemini');assert.equal(protocolOf(local),'ollama');
 });
 
 test('documents, tables and images are read, cached and answered without tools',async t=>{

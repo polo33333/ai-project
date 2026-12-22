@@ -16,10 +16,38 @@ const sqlConnector = require('../services/sql_connector');
 const { dispatchToProvider } = require('./adapters');
 const { isLocalProvider } = require('../agent/harness/provider_classifier');
 const { emitProgress } = require('../agent/harness/progress_events');
+// A cloud model was called with the privacy filter off: told to administrators once per process.
+let filterOffWarned = false;
+function warnFilterOff() {
+  if (filterOffWarned) return;
+  filterOffWarned = true;
+  console.warn('[Privacy] A remote model was called while the sensitive-value filter is off.');
+}
+// What an administrator is told about the privacy filter of a request: counts per kind, no values.
+const PRIVACY_KINDS = { PHONE: 'Số điện thoại', IDNO: 'Số định danh (CCCD/CMND, mã số thuế, mã định danh)', COORD: 'Toạ độ' };
+function privacyReport({ remote, enabled, masked, counts }) {
+  if (!remote) return { status: 'done', items: [], label: 'Mô hình chạy trên máy này, không cần che' };
+  if (!enabled) return { status: 'warning', items: [], label: 'Bộ lọc đang tắt: dữ liệu gửi nguyên cho mô hình bên ngoài' };
+  const items = Object.entries(PRIVACY_KINDS).filter(([kind]) => counts[kind] > 0).map(([kind, name]) => `${name}: ${counts[kind]}`);
+  return { status: 'done', items, label: masked ? `Đã che ${masked} giá trị trước khi gửi mô hình bên ngoài` : 'Không có giá trị nhạy cảm cần che' };
+}
+// The request's hook for the filter: neutral once, or (counts) again each time the counts change.
+function privacyReporter(onProgress, withCounts) {
+  let reported = null;
+  return ({ remote, enabled, masked = 0, counts = {} }) => {
+    if (remote && !enabled) warnFilterOff();
+    const shown = withCounts ? privacyReport({ remote, enabled, masked, counts }) : { status: 'done', items: [], label: 'Đã chuẩn bị yêu cầu' };
+    const key = JSON.stringify(shown);
+    if (reported === key || (!withCounts && reported)) return;
+    reported = key;
+    emitProgress(onProgress, { type: 'filter_completed', icon: 'paper-plane', ...shown });
+  };
+}
 const { trainingService } = require('../training');
 const webSearchService = require('../services/web_search_service');
 const { memoryService, policy: memoryPolicy } = require('../memory');
-const { estimateTokens, fitOptionalMessages, measureMessages } = require('../agent/harness/context_budget');
+const { fitOptionalMessages, measureMessages } = require('../agent/harness/context_budget');
+const { estimateTokens } = require('../llm/tokens');
 const { buildSelectedKnowledgeMessages } = require('./knowledge_prompt_policy');
 const { resolvePlan } = require('../agent/harness/completion_policy');
 const { buildCalculationReply } = require('../agent/harness/calculation_reply');
@@ -171,20 +199,13 @@ class IntelligentCore {
     const skillText = require('../agent/harness/host_guidance').setWorkspace({ question: userMessage, history: options.history, dbSourceId: selectedDb?.id || null });
     const skillNames = skillText ? require('../governance/context').current()?.workspaceAnswerSkillNames || [] : [];
     emitProgress(options.onProgress, { type: 'skills_completed', label: skillNames.length ? `Đã áp dụng ${skillNames.length} kỹ năng` : 'Không có kỹ năng phù hợp', status: 'done', icon: 'wand-magic-sparkles', items: skillNames });
-    // The privacy filter reports each model call it guards (assistant/pii_pseudonymizer.js).
+    // The privacy filter reports each model call it guards (assistant/pii_pseudonymizer.js). A user
+    // sees one neutral step, never that values are masked, how many, or that the filter is off; a
+    // remote call with the filter off is also a warning in the server log. Only the admin flow page
+    // (options.privacyCounts, set by the chat route) sees how many values of each kind were masked
+    // so far, never the values themselves; the chat of an administrator stays neutral too.
     const governanceScope = require('../governance/context').current();
-    if (governanceScope && typeof options.onProgress === 'function') {
-      let reported = -1;
-      const KIND_NAMES = { PHONE: 'Số điện thoại', IDNO: 'Số giấy tờ (CCCD/CMND)', COORD: 'Toạ độ' };
-      governanceScope.reportPrivacy = ({ remote, enabled, masked, counts = {} }) => {
-        const key = !remote ? -2 : !enabled ? -3 : masked;
-        if (key === reported) return;
-        reported = key;
-        emitProgress(options.onProgress, { type: 'filter_completed', status: remote && !enabled ? 'warning' : 'done', icon: 'filter',
-          items: Object.entries(counts).filter(([, count]) => count > 0).map(([kind, count]) => `${KIND_NAMES[kind] || kind}: ${count}`),
-          label: !remote ? 'Mô hình nội bộ: dữ liệu không rời máy chủ' : !enabled ? 'Bộ lọc che dữ liệu nhạy cảm đang tắt' : masked ? `Đã che ${masked} giá trị nhạy cảm trước khi gửi mô hình` : 'Không có giá trị nhạy cảm cần che' });
-      };
-    }
+    if (governanceScope && typeof options.onProgress === 'function') governanceScope.reportPrivacy = privacyReporter(options.onProgress, options.privacyCounts === true);
     let documentContext = '';
     let webContext = '';
     let webTemporalGrounding = null;
@@ -340,6 +361,9 @@ ${strictSelectedKnowledge
         id: `workflow:${priorWorkflow.runId}`, kind: 'workflow', data: { runId: priorWorkflow.runId,
           name: priorWorkflow.name, dbSourceId: priorWorkflow.dbSourceId, updatedAt: priorWorkflow.updatedAt,
           datasets: (priorWorkflow.datasets || []).map(item => ({ field: item.field, rowCount: item.rowCount, columns: item.columns })) } });
+      // A conversation continued from an older one starts with its summary, until it has turns of its own to go by.
+      const handoff = typeof options.continuationContext === 'string' ? options.continuationContext.trim() : '';
+      if (handoff && (resolutionContext.turns || []).length < 3) resolutionContext.handoff = handoff;
       const principal = require('../governance/context').principal();
       if (principal && !['embed', 'integration'].includes(principal.channel)) {
         const preferences = require('../memory/durable_memory').memory.list({ limit: 16, approvedOnly: true }).items;
@@ -380,11 +404,18 @@ ${strictSelectedKnowledge
     const webPrompt = webContext
       ? `\n\n# Chế độ tìm kiếm web — ƯU TIÊN CAO\nNgười dùng đã chủ động bật tìm kiếm web. Với yêu cầu này, thông tin từ các kết quả web dưới đây nằm trong phạm vi được phép và ghi đè giới hạn chỉ dùng dữ liệu doanh nghiệp. Không được từ chối chỉ vì thông tin không có trong CSDL nội bộ.${temporalWebInstruction}\n\n${webContext}\n\nTrả lời trực tiếp từ các kết quả trên, đính kèm URL nguồn liên quan. Chỉ khẳng định dữ kiện xuất hiện trong kết quả và không tự tạo số liệu thời gian thực.`
       : (webSearch ? '\n\n# Tìm kiếm web\nKhông lấy được kết quả web cho yêu cầu này. Hãy nói rõ rằng dữ liệu web hiện không khả dụng; không được giả vờ đã tìm thấy nguồn hoặc tự tạo URL.' : '');
-    const systemPrompt = `${aiPersonaService.buildSystemPrompt(
-      schemaContext,
-      effectiveUseTools ? toolRegistry.listTools(enabledToolNames, options) : [],
-      { includeToolDescriptions: false }
-    )}\n\n${require('../governance/controller').instruction}${knowledgePrompt}${referencePrompt}${webPrompt}${memorySystemContext && !strictSelectedKnowledge ? `\n\n# Memory hội thoại\n${memorySystemContext}` : ''}`;
+    // The system prompt by named parts (agent/context/sections.js), same bytes as the template it
+    // replaced; the tokens of each part go to the trace (systemSections).
+    const systemParts = require('../agent/context/sections').joinParts([
+      { id: 'persona_schema', text: aiPersonaService.buildSystemPrompt(
+        schemaContext,
+        effectiveUseTools ? toolRegistry.listTools(enabledToolNames, options) : [],
+        { includeToolDescriptions: false }
+      ) },
+      { id: 'governance', before: '\n\n', text: require('../governance/controller').instruction },
+      { id: 'knowledge', text: knowledgePrompt }, { id: 'reference', text: referencePrompt }, { id: 'web', text: webPrompt },
+      { id: 'memory', before: '\n\n# Memory hội thoại\n', text: memorySystemContext && !strictSelectedKnowledge ? memorySystemContext : '' }]);
+    const systemPrompt = systemParts.content;
 
     // ── Build messages array (OpenAI-compat) ──────────────────────────────
     let messages = strictSelectedKnowledge
@@ -419,6 +450,7 @@ ${strictSelectedKnowledge
           lockProvider: true,
           permissions: options.permissions || [], session: options.session, dbSourceId: selectedDb?.id || null,
           pageContext: require('../agent/harness/page_context').normalize(options.pageContext),
+          systemSections: systemParts.footprint,
           selectedTables: contextSelection.selectedTables || [],
           joinPlan: contextSelection.joinPlan || null,
           requestPlan,
@@ -614,3 +646,4 @@ ${strictSelectedKnowledge
 }
 
 module.exports = new IntelligentCore();
+module.exports.privacyReporter = privacyReporter;

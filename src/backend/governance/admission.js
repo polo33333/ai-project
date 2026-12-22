@@ -18,6 +18,11 @@ class Admission {
   async run(operation, options) { const release = await this.acquire(options); try { return await operation(); } finally { release(); } }
 }
 const positive = (value, fallback) => Number.isInteger(Number(value)) && Number(value) > 0 ? Number(value) : fallback;
-const model = new Admission(positive(process.env.GOVERNED_MODEL_CONCURRENCY, 4));
 const sql = new Admission(positive(process.env.GOVERNED_SQL_CONCURRENCY, 8));
-module.exports = { Admission, model, sql };
+
+// Model calls wait in their model's own queue (llm/reliability/admission.js); this file keeps the
+// SQL queue. Phase 8 removed the one shared model queue (GOVERNED_MODEL_CONCURRENCY).
+const perModel = () => require('../llm/reliability/admission');
+module.exports = { Admission, sql, positive,
+  runModel: (...args) => perModel().runModel(...args), placesFor: provider => perModel().placesFor(provider),
+  queues: () => perModel().queues(), reset: () => perModel().reset() };

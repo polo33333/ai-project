@@ -1,5 +1,5 @@
 'use strict';
-const { estimateTokens } = require('./context_budget');
+const { estimateTokens } = require('../../llm/tokens');
 function decoded(message) { try { return JSON.parse(message.content); } catch { return null; } }
 function footprint(messages, definitions = []) {
   const parts = { system: 0, history: 0, memory: 0, glossary: 0, currentQuestion: 0, schema: 0, workflow: 0, data: 0, otherTools: 0, assistantActions: 0, toolDefinitions: estimateTokens(definitions) };

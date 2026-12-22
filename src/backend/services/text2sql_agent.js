@@ -37,122 +37,20 @@ class Text2SqlAgent {
       .toLowerCase();
   }
 
-  // This path calls the model directly, so it applies the same locks and token limits as dispatchToProvider.
+  // Every call goes through the llm/ gateway (checklist 4.10): data policy, PII filter, admission
+  // queue and usage limits as for every other model call. Phase 8 removed the HTTP calls this
+  // file made itself.
   async callLlmApi(provider, systemPrompt, userQuestion) {
-    const usage = require('./ai_usage_service'), accountId = usage.currentAccountId();
-    try { await usage.service.check({ accountId, provider }); } catch (failure) { return { error: failure.message }; }
-    const result = await this.callLlmApiUnmetered(provider, systemPrompt, userQuestion);
-    if (result?.text) await usage.service.record({ accountId, providerId: provider.id, tokens: Math.ceil((systemPrompt.length + userQuestion.length + result.text.length) / 3) })
-      .catch(error => console.error('[AI usage] Không ghi được mức sử dụng:', error.message));
-    return result;
-  }
-
-  async callLlmApiUnmetered(provider, systemPrompt, userQuestion) {
-    if (typeof fetch === 'undefined') return { error: "Fetch API không hỗ trợ trong môi trường này." };
-
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 20000);
-
     try {
-      if (provider.baseUrl.includes('11434') || provider.type === 'local' || provider.type === 'Ollama (Local)') {
-        // 1. Ollama API Endpoint
-        const res = await fetch(`${provider.baseUrl}/api/generate`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: provider.model || 'qwen2.5-coder',
-            prompt: `${systemPrompt}\n\nNgười dùng hỏi: ${userQuestion}\nTrả lời:`,
-            stream: false
-          }),
-          signal: controller.signal
-        });
-        clearTimeout(timer);
-        if (res.ok) {
-          const data = await res.json();
-          return { text: data.response || data.output, source: 'live_llm' };
-        } else {
-          return { error: `Ollama trả về HTTP ${res.status}: Hãy kiểm tra Ollama daemon đã khởi động chưa.` };
-        }
-      } else if (provider.type === 'google' || provider.type === 'Google Gemini API' || provider.baseUrl.includes('googleapis.com')) {
-        // 2. Google Gemini Native & OpenAI-Compatible REST API Endpoint
-        let validGeminiModel = provider.model || 'gemini-1.5-flash';
-
-        let geminiUrl = `${provider.baseUrl}/v1beta/models/${validGeminiModel}:generateContent`;
-        if (provider.baseUrl.includes('/openai')) {
-          geminiUrl = provider.baseUrl;
-        }
-        
-        const res = await fetch(geminiUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(provider.baseUrl.includes('/openai') ? { 'Authorization': `Bearer ${provider.apiKey}` }
-              : provider.apiKey ? { 'x-goog-api-key': provider.apiKey } : {})
-          },
-          body: JSON.stringify(provider.baseUrl.includes('/openai') ? {
-            model: provider.model || 'gemini-1.5-flash',
-            messages: [
-              { role: 'system', content: systemPrompt },
-              { role: 'user', content: userQuestion }
-            ]
-          } : {
-            contents: [{
-              parts: [{ text: `${systemPrompt}\n\nNgười dùng hỏi: ${userQuestion}` }]
-            }]
-          }),
-          signal: controller.signal
-        });
-        clearTimeout(timer);
-
-        if (res.ok) {
-          const data = await res.json();
-          let txt = null;
-          if (data.choices?.[0]?.message?.content) {
-            txt = data.choices[0].message.content;
-          } else if (data.candidates?.[0]?.content?.parts?.[0]?.text) {
-            txt = data.candidates[0].content.parts[0].text;
-          }
-          if (txt) return { text: txt, source: 'live_llm' };
-        } else {
-          const errBody = await res.text();
-          let errDetail = `HTTP ${res.status}`;
-          try {
-            const parsedErr = JSON.parse(errBody);
-            errDetail = parsedErr.error?.message || errDetail;
-          } catch(e) {}
-          return { error: `Gemini API trả về lỗi (${errDetail}). Vui lòng kiểm tra API Key tại trang AI Providers.` };
-        }
-      } else {
-        // 3. OpenAI / DeepSeek / Cloud API Endpoint
-        const res = await fetch(`${provider.baseUrl}/chat/completions`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${provider.apiKey}`
-          },
-          body: JSON.stringify({
-            model: provider.model || 'gpt-4o-mini',
-            messages: [
-              { role: 'system', content: systemPrompt },
-              { role: 'user', content: userQuestion }
-            ]
-          }),
-          signal: controller.signal
-        });
-        clearTimeout(timer);
-        if (res.ok) {
-          const data = await res.json();
-          const txt = data.choices?.[0]?.message?.content || null;
-          if (txt) return { text: txt, source: 'live_llm' };
-        } else {
-          return { error: `Provider trả về HTTP ${res.status}: Vui lòng kiểm tra API Key.` };
-        }
-      }
+      const response = await require('../llm').dispatch('text_to_sql', provider,
+        [{ role: 'system', content: systemPrompt }, { role: 'user', content: userQuestion }], [], controller.signal, { purpose: 'text_to_sql' });
+      const text = typeof response?.content === 'string' ? response.content.trim() : '';
+      return text ? { text, source: 'live_llm' } : { error: 'Không nhận được phản hồi từ AI Provider.' };
     } catch (err) {
-      clearTimeout(timer);
-      return { error: `Không thể kết nối Endpoint ${provider.baseUrl} (${err.message}).` };
-    }
-    return { error: "Không nhận được phản hồi từ AI Provider." };
+      return { error: `AI Provider báo lỗi (${err.message}). Vui lòng kiểm tra cấu hình tại trang AI Providers.` };
+    } finally { clearTimeout(timer); }
   }
 
   async processNaturalLanguageQuery(questionText, targetProviderId = null, options = {}) {

@@ -7,9 +7,11 @@ const validate = new (require('ajv'))({ allowUnionTypes: true }).compile({ type:
 } });
 
 function decodeScope(text, tables) {
-  let json = String(text || '').trim();
-  if (json.startsWith('```') && json.endsWith('```')) json = json.split('\n').slice(1, -1).join('\n');
-  const scope = JSON.parse(json);
+  const scope = require('./json_text').parse(text, content => {
+    let json = String(content || '').trim();
+    if (json.startsWith('```') && json.endsWith('```')) json = json.split('\n').slice(1, -1).join('\n');
+    return JSON.parse(json);
+  });
   if (!validate(scope)) throw new Error('SCHEMA_SCOPE_INVALID');
   for (const filter of scope.filters) {
     const column = tables.find(table => table.tableName === filter.table)?.columns.find(column => column.name === filter.column);

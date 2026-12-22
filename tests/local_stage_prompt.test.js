@@ -68,7 +68,7 @@ test('remote providers receive the same prompt whatever the local settings are',
   assert.deepEqual(agent.definitions, [sqlTool]);
   assert.deepEqual(contract.definitions, [planTool]);
   // The request clock is its own system message after the stage rules.
-  assert.deepEqual(contract.messages, [planMessages[0], { role: 'system', content: requestTime.instruction(on.s.requestTime) }, planMessages[1]]);
+  assert.deepEqual(contract.messages, [planMessages[0], { role: 'system', content: requestTime.stageInstruction(on.s.requestTime, 'v2_contract') }, planMessages[1]]);
   assert.equal(on.s.trace.skill, undefined);
   assert.ok(!on.s.trace.steps.some(step => step.structuredOutput || step.type === 'LOCAL_STRUCTURED_OUTPUT_FAILED'));
   for (const call of on.calls) assert.doesNotMatch(JSON.stringify(call.messages), /Local tool protocol|Business skill|JSON schema/);
@@ -87,7 +87,7 @@ test('local planning stage asks for JSON constrained by the tool schema', async 
   const system = calls[0].messages[0].content;
   assert.ok(system.startsWith(planMessages[0].content));
   assert.ok(system.includes(`Return only the plan_query arguments as one JSON object matching this JSON schema, with no tool call and no prose:\n${JSON.stringify(contractSchema)}`));
-  assert.ok(system.endsWith(requestTime.instruction(s.requestTime)));
+  assert.ok(system.endsWith(requestTime.stageInstruction(s.requestTime, 'v2_contract')));
   assert.equal(s.activeProvider, local);
   assert.equal(s.trace.steps.find(step => step.type === 'MODEL_USAGE').structuredOutput, true);
 });
@@ -145,7 +145,7 @@ test('local agent loop gets the tool protocol without a skill when skills are of
 test('local prompts are budgeted against the local context window', async t => {
   withEnv(t, { LOCAL_MODEL_NUM_CTX: '1024', AI_PROVIDER_CONTEXT_WINDOW: '16384' });
   const localRun = setup(local);
-  await assert.rejects(localRun.dispatch([sqlTool]), error => error.code === 'CONTEXT_BUDGET_EXCEEDED');
+  await assert.rejects(localRun.dispatch([sqlTool]), error => error.code === 'CONTEXT_TOO_LARGE');
   assert.equal(localRun.calls.length, 0);
   const remoteRun = setup(remote);
   await remoteRun.dispatch([sqlTool]);
@@ -154,4 +154,44 @@ test('local prompts are budgeted against the local context window', async t => {
   const wide = setup({ ...local, numCtx: 16384 });
   await wide.dispatch([sqlTool]);
   assert.equal(wide.calls.length, 1);
+});
+
+test('tool modes: a remote model without native tools sees the schemas and its JSON becomes a tool call', async t => {
+  const plain = { id: 'plain', name: 'Plain', baseUrl: 'https://llm.example.test/v1', executionClass: 'remote', model: 'my-model', supportsToolCalling: false };
+  const chartTool = { type: 'function', function: { name: 'render_chart', description: 'Draw a chart', parameters: { type: 'object', properties: { type: { type: 'string' } } } } };
+  withEnv(t, {});
+  const { s, calls, dispatch } = setup(plain, [{ role: 'assistant', content: 'Mình truy vấn: ```json\n{"tool":"execute_sql_query","arguments":{"sql":"SELECT 1",}}\n```' }]);
+  const response = await dispatch([sqlTool, chartTool]);
+  assert.deepEqual(calls[0].definitions, []);
+  assert.match(calls[0].messages[0].content, /You can use these tools[\s\S]*execute_sql_query: Run SQL\n  arguments schema: \{"type":"object"/);
+  assert.equal(calls[0].messages.filter(message => message.role === 'system').length, s.conversation.filter(message => message.role === 'system').length);
+  assert.deepEqual([response.tool_calls[0].function.name, JSON.parse(response.tool_calls[0].function.arguments)], ['execute_sql_query', { sql: 'SELECT 1' }]);
+  assert.deepEqual(s.trace.steps.find(step => step.type === 'TOOL_MODE'), { type: 'TOOL_MODE', stage: 'agent', providerId: 'plain', mode: 'emulated', called: true, repaired: true });
+  // A model with native tools is not touched.
+  const native = setup(remote);
+  await native.dispatch([sqlTool]);
+  assert.deepEqual(native.calls[0].definitions, [sqlTool]);
+  assert.equal(native.s.trace.steps.some(step => step.type === 'TOOL_MODE'), false);
+});
+
+test('context overflow: older history is shortened to fit; otherwise CONTEXT_TOO_LARGE, never a silent skip', async t => {
+  const small = { ...remote, id: 'small', contextWindow: 6000, outputReserve: 500 };
+  const history = Array.from({ length: 12 }, (_, index) => [
+    { role: 'user', content: `Câu hỏi cũ ${index + 1}: ${'doanh thu theo tháng '.repeat(30)}` },
+    { role: 'assistant', content: `Trả lời cũ ${index + 1}: ${'tổng là 100 triệu đồng. '.repeat(30)}` }]).flat();
+  const longConversation = time => [{ role: 'system', content: `Shared rules.\n${requestTime.instruction(time)}` }, ...history, { role: 'user', content: 'doanh thu theo tháng' }];
+  withEnv(t, {});
+  const on = setup(small);
+  on.s.conversation = longConversation(on.s.requestTime);
+  await on.dispatch([sqlTool], on.s.conversation);
+  assert.equal(on.calls.length, 1);
+  assert.equal(on.calls[0].messages.filter(message => /^EARLIER TURNS/.test(message.content)).length, 1);
+  assert.ok(on.calls[0].messages.length < on.s.conversation.length);
+  assert.equal(on.calls[0].messages.at(-1).content, 'doanh thu theo tháng');
+  const fitted = on.s.trace.steps.find(step => step.type === 'CONTEXT_FITTED');
+  assert.equal(fitted.steps.at(-1).rung, 'history_summary');
+  const tiny = setup({ ...small, contextWindow: 1200 });
+  tiny.s.conversation = longConversation(tiny.s.requestTime);
+  await assert.rejects(tiny.dispatch([sqlTool], tiny.s.conversation), error => error.code === 'CONTEXT_TOO_LARGE' && /thu hẹp câu hỏi/.test(error.message));
+  assert.equal(tiny.calls.length, 0);
 });

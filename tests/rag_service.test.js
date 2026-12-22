@@ -189,6 +189,66 @@ test('v2 document answers search the contract query inside the previous document
   assert.equal(steps.find(step => step.type === 'RAG_CLAIMS_CHECKED').unsupported, 0);
 });
 
+test('a numbered part of a document is not a whole-document question', () => {
+  const { wantsWhole } = require('../src/backend/knowledge/rag/query');
+  assert.equal(wantsWhole('vậy phase 4 trong tài liệu đó gồm những gì'), false);
+  assert.equal(wantsWhole('Mục 3 nói về gì'), false);
+  assert.equal(wantsWhole('Chương II gồm những phần nào'), false);
+  assert.equal(wantsWhole('Tài liệu này gồm những gì'), true);
+  assert.equal(wantsWhole('Tóm tắt kế hoạch KnowledgeHub'), true);
+});
+
+test('the evidence check needs a low score and missing question words to call a question not found', () => {
+  const { assess } = require('../src/backend/knowledge/rag/evidence');
+  const passages = [{ payload: { title: 'KnowledgeHub', fullText: 'Snapshot định kỳ collection Qdrant, lưu ra ổ đĩa riêng.' } }];
+  const unrelated = assess({ question: 'Chính sách nghỉ phép năm của công ty', results: passages, score: 0.46 });
+  assert.equal(unrelated.notFound, true);
+  assert.ok(unrelated.coverage < 0.9);
+  const modest = assess({ question: 'Sao lưu Qdrant như thế nào', results: [{ payload: { fullText: 'Sao lưu: snapshot định kỳ collection Qdrant.' } }], score: 0.45 });
+  assert.equal(modest.coverage, 1);
+  assert.equal(modest.notFound, false, 'a modest score with the question words present is kept');
+  assert.equal(assess({ question: 'Chính sách nghỉ phép năm', results: passages, score: 0.7 }).notFound, false, 'a close passage is kept');
+  assert.equal(assess({ question: 'Chính sách nghỉ phép năm', results: passages, score: null }).notFound, false, 'no clean vector score, no judgement');
+});
+
+test('retrieval drops the passages of a question the library does not address, unless scoped or opted out', async t => {
+  t.mock.method(library, 'getDocuments', () => documents);
+  const hits = [{ id: 'plan:1', score: 0.03, payload: { documentId: 'plan', chunkIndex: 1, fullText: 'Kết nối SQL Server chỉ đọc, đọc schema.' } }];
+  const search = t.mock.method(retrieval, 'search', async () => ({ results: hits, mode: 'hybrid', vectorStatus: 'ok', topVectorScore: 0.41 }));
+  const question = 'Giá điện bậc thang năm 2025 là bao nhiêu';
+  const gated = await rag.retrieve({ question });
+  assert.equal(gated.mode, 'not_found');
+  assert.deepEqual(gated.results, []);
+  assert.equal(rag.summarize(gated).notFound, true);
+  assert.equal((await rag.retrieve({ question, gate: false })).results.length, 1);
+  // A file name scopes the search; the passage score does not judge it.
+  assert.equal((await rag.retrieve({ question: `${question} trong Phase1_SQLServer_Connector_Plan.docx` })).results.length, 1);
+  search.mock.mockImplementation(async () => ({ results: hits, mode: 'lexical_degraded', vectorStatus: 'degraded', topVectorScore: 0.2 }));
+  assert.equal((await rag.retrieve({ question })).results.length, 1, 'without clean vectors nothing is dropped');
+});
+
+test('a question over several documents shares the slots between them, best passage first', async t => {
+  const { spansDocuments } = require('../src/backend/knowledge/rag/query');
+  for (const question of ['Hai kế hoạch đề xuất giảm rủi ro thế nào', 'Các tài liệu xử lý dữ liệu nhạy cảm ra sao',
+    'So sánh phạm vi của connector', 'Qdrant dùng làm gì trong kế hoạch Phase 1 và trong KnowledgeHub']) assert.equal(spansDocuments(question), true, question);
+  for (const question of ['Sao lưu Qdrant như thế nào', 'Đăng nhập và đổi mật khẩu ra sao', 'Tổng effort Phase 1 bao nhiêu ngày'])
+    assert.equal(spansDocuments(question), false, question);
+  const hit = (documentId, chunkIndex) => ({ id: `${documentId}:${chunkIndex}`, payload: { documentId, chunkIndex, fullText: `${documentId} ${chunkIndex}` } });
+  const ranked = [hit('a', 1), hit('a', 2), hit('a', 3), hit('a', 4), hit('b', 1), hit('a', 5), hit('c', 1), hit('d', 1), hit('b', 2)];
+  assert.deepEqual(rag.spread(ranked, 4).map(item => item.id), ['a:1', 'b:1', 'c:1', 'a:2']);
+  assert.deepEqual(rag.spread(ranked.filter(item => item.payload.documentId === 'a'), 3).map(item => item.id), ['a:1', 'a:2', 'a:3'], 'one document: plain ranking');
+  // d's best passage ranks 8th, beyond 2×limit for limit 3: not given a slot.
+  assert.ok(!rag.spread(ranked, 3).some(item => item.payload.documentId === 'd'));
+  t.mock.method(library, 'getDocuments', () => documents);
+  const search = t.mock.method(retrieval, 'search', async (query, options) => ({ results: ranked.slice(0, options.limit), mode: 'hybrid', vectorStatus: 'ok', topVectorScore: 0.8 }));
+  const result = await rag.retrieve({ question: 'Hai kế hoạch nói gì về a b c', limit: 4 });
+  assert.equal(search.mock.calls[0].arguments[1].limit, 18);
+  assert.deepEqual(result.results.map(item => item.id), ['a:1', 'b:1', 'c:1', 'a:2']);
+  assert.equal(rag.summarize(result).spread, true);
+  await rag.retrieve({ question: 'Sao lưu a như thế nào', limit: 4 });
+  assert.equal(search.mock.calls[1].arguments[1].limit, 4, 'a single-document question searches as before');
+});
+
 test('golden-set scoring matches evidence without accents, spacing or punctuation', () => {
   const item = { id: 'c', category: 'direct', query: 'q', expect: { documentId: 'pdf', evidence: ['Tài liệu tích hợp'] } };
   assert.equal(scoring.isRelevant(item.expect, { documentId: 'pdf', fullText: 'Tài li ệ u tích h ợ p VNPT' }), true);
@@ -201,6 +261,39 @@ test('golden-set scoring matches evidence without accents, spacing or punctuatio
   assert.equal(summary.overall.recallAt5, 1);
   assert.equal(summary.overall.mrrAt10, 0.5);
   assert.throws(() => scoring.validateFixture({ cases: [{ id: 'a', query: 'q', expect: { documentId: 'replace-with-id' } }] }), /PLACEHOLDER/);
+});
+
+test('golden-set scoring: a multi-part case counts only when every part is retrieved', () => {
+  const item = { id: 'x', category: 'cross_document', query: 'q',
+    expectAll: [{ documentId: 'a', evidence: ['alpha'] }, { documentId: 'b', evidence: ['beta'] }] };
+  const hit = (documentId, fullText) => ({ payload: { documentId, fullText } });
+  const both = scoring.scoreCase(item, [hit('a', 'alpha'), hit('c', 'x'), hit('b', 'beta')]);
+  assert.equal(both.rank, 3);
+  assert.equal(both.partsAt5, 2);
+  assert.equal(both.documentHitAt1, true);
+  const half = scoring.scoreCase(item, [hit('b', 'beta'), hit('a', 'other')]);
+  assert.equal(half.rank, null);
+  assert.equal(half.partsAt5, 1);
+  const summary = scoring.summarize([both, half]);
+  assert.equal(summary.overall.recallAt3, 0.5);
+  assert.equal(summary.overall.partsAt5, 0.75);
+  assert.deepEqual(summary.misses, ['x']);
+  assert.throws(() => scoring.validateFixture({ cases: [{ id: 'y', query: 'q', expectAll: [{ documentId: 'a' }] }] }), /CASE_INVALID/);
+  assert.throws(() => scoring.validateFixture({ cases: [{ id: 'y', query: 'q', expectAll: [{ documentId: 'a' }, {}] }] }), /CASE_INVALID/);
+});
+
+test('golden-set scoring: the not-in-library gate is measured on best vector scores', () => {
+  const row = (id, category, topScore, answerable = true) => ({ ...scoring.scoreCase({ id, category, query: 'q',
+    expect: answerable ? { documentId: 'a' } : null }, [], { topScore }) });
+  const rows = [row('n1', 'no_answer', 0.40, false), row('n2', 'no_answer', 0.58, false),
+    row('d1', 'direct', 0.72), row('d2', 'direct', 0.55), row('f1', 'filename', 0.20), row('u1', 'followup', 0.30)];
+  const gate = scoring.rejection(rows, [0.5, 0.6]);
+  assert.equal(gate.noAnswerCases, 2);
+  assert.equal(gate.answerableCases, 2, 'file-name and follow-up questions are scoped, not gated');
+  assert.equal(gate.noAnswerMaxScore, 0.58);
+  assert.equal(gate.answerableMinScore, 0.55);
+  assert.deepEqual(gate.thresholds, [{ threshold: 0.5, rejected: 0.5, falseRejected: 0 }, { threshold: 0.6, rejected: 1, falseRejected: 0.5 }]);
+  assert.equal(scoring.rejection(rows.filter(item => item.category !== 'no_answer')), null);
 });
 
 test('pipeline metrics count document turns, citation repairs and degraded retrieval', () => {

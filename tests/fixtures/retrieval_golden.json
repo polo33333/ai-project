@@ -3,7 +3,7 @@
   "status": "draft",
   "reviewer": null,
   "approvedAt": null,
-  "note": "Đáp án nháp soạn từ 4 tài liệu thư viện ngày 2026-10-26. Một đoạn được tính là đúng khi thuộc expect.documentId và chứa một cụm trong expect.evidence (so sánh bỏ dấu, bỏ khoảng trắng và ký tự đặc biệt). expect không có evidence: chỉ chấm đúng tài liệu. expect=null: câu không có trong tài liệu.",
+  "note": "Đáp án nháp soạn từ 4 tài liệu thư viện ngày 2026-10-26. Một đoạn được tính là đúng khi thuộc expect.documentId và chứa một cụm trong expect.evidence (so sánh bỏ dấu, bỏ khoảng trắng và ký tự đặc biệt). expect không có evidence: chỉ chấm đúng tài liệu. expect=null: câu không có trong tài liệu. expectAll=[…]: câu cần nhiều đoạn (xuyên tài liệu hoặc nhiều bước), chỉ tính đúng khi đủ mọi phần; thêm ngày 2026-12-21 (cross_document, multi_hop, none-04..10).",
   "documents": {
     "lib-1786363759472-471": "TPSOFT_HDSD_IPMS_APP__v1.0.docx",
     "lib-1786362522169-816": "Phase1_SQLServer_Connector_Plan.docx",
@@ -716,6 +716,180 @@
       }
     },
     {
+      "id": "x-01",
+      "category": "cross_document",
+      "query": "So sánh phạm vi đọc dữ liệu của SQL Server connector trong kế hoạch Phase 1 và trong KnowledgeHub Master Plan",
+      "expectAll": [
+        {
+          "documentId": "lib-1786362522169-816",
+          "evidence": [
+            "không embed dữ liệu dòng"
+          ]
+        },
+        {
+          "documentId": "lib-1786286854658-147",
+          "evidence": [
+            "Do NOT embed all table rows"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "x-02",
+      "category": "cross_document",
+      "query": "Hai kế hoạch đề xuất giảm rủi ro AI sinh SQL sai như thế nào",
+      "expectAll": [
+        {
+          "documentId": "lib-1786362522169-816",
+          "evidence": [
+            "Whitelist cú pháp bằng SQL parser"
+          ]
+        },
+        {
+          "documentId": "lib-1786286854658-147",
+          "evidence": [
+            "dùng SQL parser để whitelist cú pháp",
+            "Bắt buộc Source Citation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "x-03",
+      "category": "cross_document",
+      "query": "Các tài liệu xử lý dữ liệu nhạy cảm ra sao khi dùng AI",
+      "expectAll": [
+        {
+          "documentId": "lib-1786362522169-816",
+          "evidence": [
+            "Gắn cờ sensitivity ở bảng nhạy cảm"
+          ]
+        },
+        {
+          "documentId": "lib-1786286854658-147",
+          "evidence": [
+            "Sensitivity-aware routing",
+            "chặn route sang cloud với dữ liệu nhạy cảm"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "x-04",
+      "category": "cross_document",
+      "query": "Tài khoản đăng nhập ứng dụng IPMS và tài khoản kết nối SmartCA API được cấp như thế nào",
+      "expectAll": [
+        {
+          "documentId": "lib-1786363759472-471",
+          "evidence": [
+            "do quản trị hệ thống cung cấp"
+          ]
+        },
+        {
+          "documentId": "lib-1786285624502-831",
+          "evidence": [
+            "Client_ID"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "x-05",
+      "category": "cross_document",
+      "query": "Qdrant được dùng vào việc gì trong kế hoạch Phase 1 và trong KnowledgeHub",
+      "expectAll": [
+        {
+          "documentId": "lib-1786362522169-816",
+          "evidence": [
+            "Semantic search trong Qdrant",
+            "Embed schema/glossary vào Qdrant"
+          ]
+        },
+        {
+          "documentId": "lib-1786286854658-147",
+          "evidence": [
+            "Qdrant trả lời câu hỏi"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m-01",
+      "category": "multi_hop",
+      "query": "AI Provider Manager là gì và được làm ở phase nào",
+      "expectAll": [
+        {
+          "documentId": "lib-1786286854658-147",
+          "evidence": [
+            "Bổ sung một lớp AI Provider Manager"
+          ]
+        },
+        {
+          "documentId": "lib-1786286854658-147",
+          "evidence": [
+            "AI Provider Manager phiên bản cơ bản"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m-02",
+      "category": "multi_hop",
+      "query": "Phase 1 SQL connector có những rủi ro gì và tổng effort bao nhiêu ngày",
+      "expectAll": [
+        {
+          "documentId": "lib-1786362522169-816",
+          "evidence": [
+            "Whitelist cú pháp bằng SQL parser"
+          ]
+        },
+        {
+          "documentId": "lib-1786362522169-816",
+          "evidence": [
+            "~12–17 ngày"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m-03",
+      "category": "multi_hop",
+      "query": "Để ký số với SmartCA cần lấy chứng thư số bằng API nào và gửi dữ liệu cần ký qua tham số gì",
+      "expectAll": [
+        {
+          "documentId": "lib-1786285624502-831",
+          "evidence": [
+            "Lấy thông tin chứng thư số thuê bao"
+          ]
+        },
+        {
+          "documentId": "lib-1786285624502-831",
+          "evidence": [
+            "data_to_be_signed"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m-04",
+      "category": "multi_hop",
+      "query": "Knowledge Graph nằm ở phase nào và phase trước đó tập trung vào gì",
+      "expectAll": [
+        {
+          "documentId": "lib-1786286854658-147",
+          "evidence": [
+            "Knowledge Graph, Wiki, MCP"
+          ]
+        },
+        {
+          "documentId": "lib-1786286854658-147",
+          "evidence": [
+            "Hybrid Search, Reranker, Auto Summary"
+          ]
+        }
+      ]
+    },
+    {
       "id": "none-01",
       "category": "no_answer",
       "query": "Chính sách nghỉ phép năm của công ty là bao nhiêu ngày",
@@ -731,6 +905,48 @@
       "id": "none-03",
       "category": "no_answer",
       "query": "Quy trình tuyển dụng nhân sự mới gồm mấy bước",
+      "expect": null
+    },
+    {
+      "id": "none-04",
+      "category": "no_answer",
+      "query": "Ứng dụng IPMS có thanh toán hóa đơn qua ví MoMo được không",
+      "expect": null
+    },
+    {
+      "id": "none-05",
+      "category": "no_answer",
+      "query": "Phí dịch vụ ký số SmartCA mỗi tháng bao nhiêu tiền",
+      "expect": null
+    },
+    {
+      "id": "none-06",
+      "category": "no_answer",
+      "query": "Kế hoạch dùng Elasticsearch phiên bản nào",
+      "expect": null
+    },
+    {
+      "id": "none-07",
+      "category": "no_answer",
+      "query": "Mật khẩu mặc định của tài khoản sa trên SQL Server là gì",
+      "expect": null
+    },
+    {
+      "id": "none-08",
+      "category": "no_answer",
+      "query": "Thời tiết Hà Nội ngày mai thế nào",
+      "expect": null
+    },
+    {
+      "id": "none-09",
+      "category": "no_answer",
+      "query": "Lương trung bình của lập trình viên trong dự án là bao nhiêu",
+      "expect": null
+    },
+    {
+      "id": "none-10",
+      "category": "no_answer",
+      "query": "Cách đặt lịch họp với ban quản lý khu công nghiệp trên ứng dụng IPMS",
       "expect": null
     }
   ]

@@ -31,8 +31,8 @@
 
   <link rel="stylesheet" href="css/styles.css?v=20261219-chart-zoom">
   <link rel="stylesheet" href="css/dashboard.css?v=20260906-balanced-card-ratio">
-  <link rel="stylesheet" href="css/audit-logs.css?v=20261201-history-filters">
-  <link rel="stylesheet" href="css/provider-management.css?v=20261031-solid-purple">
+  <link rel="stylesheet" href="css/audit-logs.css?v=20261222-review-pane">
+  <link rel="stylesheet" href="css/provider-management.css?v=20261221-compact-form">
   <link rel="stylesheet" href="css/knowledge-library.css?v=20261031-one-font">
   <link rel="stylesheet" href="css/relationship-diagram.css?v=20261031-solid-purple">
   <link rel="stylesheet" href="css/dictionary-graph.css?v=20261031-solid-purple">
@@ -42,7 +42,7 @@
   <link rel="stylesheet" href="css/system-tools.css?v=20261101-shared-search">
   <link rel="stylesheet" href="css/responsive.css?v=20260906-dynamic-header-search">
   <link rel="stylesheet" href="css/workspace.css?v=20261101-shared-search">
-  <link rel="stylesheet" href="css/module-workspaces.css?v=20261101-shared-search">
+  <link rel="stylesheet" href="css/module-workspaces.css?v=20261222-review-pane">
   <link rel="stylesheet" href="css/notifications.css?v=1.0.1">
   <link rel="stylesheet" href="css/theme.css?v=20261101-watcher-error">
   <link rel="stylesheet" href="css/settings.css?v=20261031-one-font">
@@ -52,6 +52,7 @@
   <link rel="stylesheet" href="css/chat-conversation.css?v=20261112-slim-details">
   <link rel="stylesheet" href="css/dictionary-workspace.css?v=20261023-column-alignment">
   <link rel="stylesheet" href="/css/tab_loading.css?v=20261024-first-paint-skeleton">
+  <link rel="stylesheet" href="css/ai-review.css?v=20261222-review-pane">
   <link rel="stylesheet" href="css/admin-refresh.css?v=20261031-tones">
 </head>
 
@@ -180,7 +181,7 @@
                 <span class="nav-icon"><i class="fa-solid fa-chart-pie"></i></span> <span class="nav-label">Báo cáo & Metrics</span>
               </a>
             </li>
-            <li class="nav-item" id="nav-chat-feedback" data-feature-hidden="true" hidden>
+            <li class="nav-item" id="nav-chat-feedback">
               <a href="#" onclick="switchMainTab('chat-feedback'); return false;" title="Đánh giá chất lượng AI">
                 <span class="nav-icon"><i class="fa-solid fa-thumbs-up"></i></span> <span class="nav-label">Đánh giá AI</span>
               </a>
@@ -588,7 +589,7 @@
 
   <!-- Modular JavaScript Engine Files -->
   <script defer src="js/ui_dialogs.js?v=20261030-busy-buttons"></script>
-  <script defer src="js/modules/ai_providers.js?v=20261030-busy-buttons"></script>
+  <script defer src="js/modules/ai_providers.js?v=20261221-compact-form"></script>
   <script defer src="js/modules/dictionary.js?v=20261030-busy-buttons"></script>
   <script defer src="js/modules/dictionary-graph.js?v=20261022-graph-cards"></script>
   <script defer src="js/modules/glossary.js?v=20261031-vi-title"></script>
@@ -604,7 +605,8 @@
   <script defer src="js/modules/sql_connector.js?v=20261031-compact-actions"></script>
   <script defer src="js/modules/system_logs.js?v=20261031-vi-status"></script>
   <script defer src="js/modules/chat_history.js?v=20261201-history-filters"></script>
-  <script defer src="js/modules/chat_feedback.js?v=20261022-compact-list"></script>
+  <script defer src="js/modules/chat_feedback.js?v=20261222-review-pane"></script>
+  <script defer src="js/modules/example_review.js?v=20261222-review-pane"></script>
   <script defer src="js/modules/training_core.js?v=20261030-busy-buttons"></script>
   <script defer src="js/modules/mcp_api.js?v=20261030-busy-buttons"></script>
   <script defer src="js/modules/integrations.js?v=20261201-skills-3"></script>
@@ -620,7 +622,7 @@
   <link rel="stylesheet" href="css/ai_usage.css?v=20261031-fit-laptop">
   <script defer src="js/modules/accounts.js?v=20261030-busy-buttons"></script>
   <script defer src="js/modules/memory.js?v=20261030-busy-buttons"></script>
-  <script defer src="js/modules/settings.js?v=20261030-busy-buttons"></script>
+  <script defer src="js/modules/settings.js?v=20261221-harness-settings"></script>
   <script defer src="js/modules/workflows.js?v=20261030-busy-buttons"></script>
   <script defer src="js/modules/workflow_plugins.js?v=20261030-busy-buttons"></script>
   <link rel="stylesheet" href="css/workflow_plugins.css?v=20261031-one-font">
@@ -632,7 +634,7 @@
   <script defer src="js/core/view_loader.js?v=20261217-flow-tab"></script>
   <script defer src="js/core/main_tabs.js?v=20261217-flow-tab"></script>
   <script defer src="js/app.js?v=20261217-flow-tab"></script>
-  <script defer src="js/tab_loading.js?v=20261024-first-paint-skeleton"></script>
+  <script defer src="js/tab_loading.js?v=20261222-review-pane"></script>
 </body>
 </html>
 

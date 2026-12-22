@@ -1,19 +1,13 @@
 'use strict';
 
-// GuardedAgentHarness runs one request through named steps (./steps):
-// prepare -> contract pipeline (v2) -> direct list -> memory resolution ->
-// agent loop -> outputs -> finalize. Each step reads and updates the shared
+// GuardedAgentHarness runs one request through named steps (./steps) on the runtime executor
+// (agent/runtime/strategies/contract.js): prepare -> contract pipeline (v2) -> direct list ->
+// memory resolution -> agent loop -> outputs -> finalize. Each step reads and updates the shared
 // request state built by prepare.
 const { createProviderBudget, boundedCall, wireMessages } = require('./steps/common');
 const { prepare } = require('./steps/prepare');
 const { createDispatch } = require('./steps/dispatch');
 const { installWorkflowAssessment } = require('./steps/workflow_assessment');
-const { runContractStage } = require('./steps/contract_stage');
-const { runDirectList } = require('./steps/direct_list');
-const { resolveConversationMemory } = require('./steps/memory_resolution');
-const { runAgentLoop } = require('./steps/agent_loop');
-const { completeOutputs } = require('./steps/outputs');
-const { finalizeAnswer } = require('./steps/finalize');
 
 class GuardedAgentHarness {
   constructor({ toolManager, maxIterations = 10, dispatch, maxRepairs } = {}) {
@@ -25,16 +19,18 @@ class GuardedAgentHarness {
 
   async run(input = {}) {
     const s = await prepare(this, input);
+    try { return await this.runPrepared(s); }
+    finally {
+      // OTEL_EXPORTER=otlp: the request's spans go to the collector (observability/exporters/otlp.js);
+      // off by default, and then the exporter is not even loaded.
+      if (process.env.OTEL_EXPORTER === 'otlp') require('../../observability/exporters/otlp').exportTrace(s.trace, { requestId: require('../../governance/context').current()?.requestId || null });
+    }
+  }
+
+  async runPrepared(s) {
     s.dispatch = createDispatch(s);
     installWorkflowAssessment(s);
-    const contracted = await runContractStage(s);
-    if (contracted) return contracted;
-    await runDirectList(s);
-    await resolveConversationMemory(s);
-    const handedOff = await runAgentLoop(s);
-    if (handedOff) return handedOff;
-    await completeOutputs(s);
-    return finalizeAnswer(s);
+    return (await require('../runtime/strategies/contract').runContract(s)).result;
   }
 }
 

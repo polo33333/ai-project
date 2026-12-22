@@ -122,7 +122,7 @@ async function plan({ question, offered, mode, reply = '', columns = [], rows = 
     const manager = require('../services/ai_provider_manager');
     const active = (provider?.id && manager.getProviderForExecution(provider.id)) || manager.getActiveProvider();
     if (!active) return { proposals: [], text: '' };
-    const response = await require('../assistant/adapters').dispatchToProvider(active, messages, [toolDefinition()], controller.signal, { purpose: 'integration_actions' });
+    const response = await require('../llm').dispatch('integration_actions', active, messages, [toolDefinition()], controller.signal, { purpose: 'integration_actions' });
     const seen = new Set(), proposals = [], rejected = [];
     for (const call of response?.tool_calls || []) {
       if ((call?.function?.name || call?.name) !== 'host_action') continue;

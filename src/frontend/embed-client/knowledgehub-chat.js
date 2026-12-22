@@ -175,7 +175,8 @@
   const workflowStorageKey = `knowledgehub-workflows:${apiBase}:${embedId}:${location.pathname}${location.search}`;
   const restoreSession = performance.getEntriesByType('navigation')[0]?.type === 'reload' && !window.KnowledgeHubEmbedInitialized;
   window.KnowledgeHubEmbedInitialized = true;
-  try { const saved=restoreSession ? JSON.parse(sessionStorage.getItem(workflowStorageKey)||'null') : null; if(saved) {sessionId=saved.sessionId;workflowToken=saved.token;workflowRuns=saved.runs||[];} } catch (_) {}
+  // After a reload only the runs come back on screen: without one the chat starts empty, and so does what it remembers.
+  try { const saved=restoreSession ? JSON.parse(sessionStorage.getItem(workflowStorageKey)||'null') : null; if(saved?.runs?.length) {sessionId=saved.sessionId;workflowToken=saved.token;workflowRuns=saved.runs||[];} } catch (_) {}
   async function sendPresence() {
     if (integration || document.visibilityState === 'hidden') return;
     try {
@@ -1401,6 +1402,9 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     if (replace) { replace.node.hidden = true; if (replace.actions) replace.actions.hidden = true; thinking.scrollIntoView({ block: 'nearest' }); }
     const pairIndex = oldPair ? history.indexOf(oldPair[0]) : -1;
     const contextHistory = pairIndex >= 0 ? history.slice(0, pairIndex) : history;
+    // The server reads a redone answer's conversation up to that question, and replaces the last answer it kept.
+    const askedLater = replace && [...messages.querySelectorAll('.kh-embed-message.user')].some(node => replace.node.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const retry = replace ? (askedLater ? 'earlier' : 'latest') : undefined;
     const stopOrb = animateThinkingOrb(thinking.querySelector('canvas'));
     thinking.setAttribute('role', 'status');
     const startedAt = Date.now();
@@ -1412,8 +1416,9 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     try {
       if(attachedFiles.length){
         const helper=await attachmentsApi();
-        const data=await helper.submit(attachedFiles,{identityToken:requestIdentityToken,embedId,sessionId,preview:isPreview,question},activeRequest.signal,apiBase+'/api/embed/chat');
+        const data=await helper.submit(attachedFiles,{identityToken:requestIdentityToken,embedId,sessionId,workflowToken,history:contextHistory.slice(-10),preview:isPreview,question},activeRequest.signal,apiBase+'/api/embed/chat');
         if(requestVersion!==conversationVersion)return;
+        if(data.workflowToken){workflowToken=data.workflowToken;saveWorkflow();}
         const loader=async file=>{
           const response=await fetch(apiBase+'/api/embed/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({identityToken:await identityToken(),embedId,sessionId,preview:isPreview,attachmentAction:'file',batchId:file.batchId,fileId:file.id})});
           const payload=await response.json();if(!response.ok)throw new Error(payload.message||'Không mở được tệp.');
@@ -1430,8 +1435,8 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
       if(requestVersion!==conversationVersion)return;
       answerPreview=streamUI.createPreview(thinking,{renderMarkdown:renderRichText});
       const response = integration
-        ? await integrationFetch('chat', { question, sessionId, history: contextHistory.slice(-20), stream: true, context: integrationContext() }, { signal: activeRequest.signal })
-        : await fetch(`${apiBase}/api/embed/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: activeRequest.signal, body: JSON.stringify({ identityToken:requestIdentityToken, embedId, question, sessionId,workflowToken, history: contextHistory.slice(-20), preview: isPreview, stream: true }) });
+        ? await integrationFetch('chat', { question, sessionId, history: contextHistory.slice(-20), retry, stream: true, context: integrationContext() }, { signal: activeRequest.signal })
+        : await fetch(`${apiBase}/api/embed/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: activeRequest.signal, body: JSON.stringify({ identityToken:requestIdentityToken, embedId, question, sessionId,workflowToken, history: contextHistory.slice(-20), retry, preview: isPreview, stream: true }) });
       const data = await readChatResponse(response, progress => {
         if (requestVersion !== conversationVersion) return;
         const label = thinking.querySelector('.kh-thinking-copy span');

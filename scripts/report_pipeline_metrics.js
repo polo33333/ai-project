@@ -48,6 +48,7 @@ ${tile('Lượt hỏi tài liệu', number(rag.total))}
 ${tile('PARTIAL', percent(rag.partialRate), 'mục tiêu ≤ 5%')}
 ${tile('Phải sửa trích dẫn', percent(rag.citationRepairRate), 'thêm một lần gọi mô hình')}
 ${tile('Truy hồi rỗng', percent(rag.emptyRetrievalRate))}
+${tile('Không có trong tài liệu', percent(rag.notFoundRate), 'điểm thấp và từ khóa không có trong đoạn tìm được')}
 ${tile('Suy giảm (mất vector)', percent(rag.degradedRate), 'chỉ còn tìm từ khóa')}
 ${tile('Trích dẫn sai nội dung', percent(rag.unsupportedClaimRate), `số, ngày, mã không có trong đoạn · ${number(rag.claimsChecked)} lượt đã kiểm`)}
 ${tile('Thời gian p50 / p90', `${seconds(rag.latencyMs.p50)} / ${seconds(rag.latencyMs.p90)}`, 'mục tiêu p90 ≤ 6 s')}
@@ -66,6 +67,31 @@ ${tile('Tín hiệu tài liệu mạnh', percent(routing.strongSignalRate))}
 ${tile('Khớp tài liệu chưa được phép gửi', number(routing.blocked), 'người dùng nhận thông báo cấp quyền')}
 </div></section>
 <div class="grid">${barTable('Đường cuối cùng', routing.finals)}${barTable('Cách quyết định', routing.paths)}</div>`;
+}
+
+// Phase 6.7: models, tools, purposes, harness time, token estimate, contract cache. Older
+// records lack some fields: those cells show "—", never zero.
+function reliabilitySection(metrics) {
+  const models = metrics.models || [], tools = metrics.tools || [], purposes = metrics.purposes || [];
+  const cost = metrics.harnessCostMs || {}, estimate = metrics.tokenEstimate || {}, cache = metrics.contractCache || {};
+  const errors = item => Object.entries(item.errors || {}).map(([name, count]) => `${escape(name)} ${number(count)}`).join(', ') || '—';
+  const table = (title, head, rows) => rows.length ? `<section><h2>${escape(title)}</h2><div class="tablewrap"><table><thead><tr>${head.map((label, index) => `<th${index ? ' class="num"' : ''}>${escape(label)}</th>`).join('')}</tr></thead><tbody>${rows.map(cells => `<tr>${cells.map((cell, index) => `<td${index ? ' class="num"' : ''}>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`
+    : `<section><h2>${escape(title)}</h2><p class="muted">Chưa có dữ liệu.</p></section>`;
+  const signed = value => value === null || value === undefined ? '—' : `${value > 0 ? '+' : ''}${(value * 100).toFixed(1).replace('.', ',')}%`;
+  return `<section><h2>Độ tin cậy và chi phí harness</h2><div class="tiles">
+${tile('Thời gian riêng của harness p50 / p95', `${seconds(cost.p50)} / ${seconds(cost.p95)}`, `tổng − mô hình − SQL − công cụ ngoài; ${number(cost.count)} lượt đủ số liệu${cost.overlapping ? `, ${number(cost.overlapping)} lượt chồng thời gian bị bỏ` : ''}`)}
+${tile('Sai số ước lượng token (trung vị)', signed(estimate.medianError), `${number(estimate.calls)} lời gọi có số token thật`)}
+${tile('Trúng bộ đệm hợp đồng', percent(cache.hitRate), `${number(cache.hits)} / ${number(cache.requests)} lượt có bước hợp đồng`)}
+</div></section>
+${table('Theo mô hình', ['Mô hình', 'Lời gọi', 'Lỗi', 'Tỉ lệ lỗi', 'p50', 'p95', 'TTFT p50', 'Token/giây', 'Thử lại', 'Chuyển đi', 'Cầu dao chặn', 'Lớp lỗi'],
+  models.map(item => [escape(item.model || item.providerId), number(item.calls), number(item.failedCalls), percent(item.errorRate), seconds(item.latencyMs.p50), seconds(item.latencyMs.p95),
+    item.ttftMs.measured ? seconds(item.ttftMs.p50) : '—', item.outputTokensPerSecond === null ? '—' : number(item.outputTokensPerSecond), number(item.retries), number(item.switchesAway), number(item.circuitRejections), errors(item)]))}
+<div class="grid">
+${table('Theo công cụ', ['Công cụ', 'Lần gọi', 'Thành công', 'p95', 'Hết giờ'], tools.map(item => [escape(item.name), number(item.calls), percent(item.successRate), seconds(item.p95Ms), number(item.timeouts)]))}
+${table('Theo mục đích gọi mô hình', ['Mục đích', 'Lời gọi', 'Lần sửa', 'Thành công', 'Chế độ đầu ra'], purposes.map(item => [escape(item.purpose), number(item.calls), number(item.repairs), percent(item.successRate),
+  escape(Object.entries(item.outputModes).map(([name, count]) => `${name} ${count}`).join(', ') || '—')]))}
+${table('Sai số ước lượng token theo mô hình', ['Mô hình', 'Lời gọi', 'Trung vị', 'p90 |sai số|'], (estimate.byModel || []).map(item => [escape(item.model), number(item.calls), signed(item.medianError), percent(item.p90AbsError)]))}
+</div>`;
 }
 
 function render(metrics, { days }) {
@@ -108,6 +134,7 @@ ${tile('Token đọc từ bộ đệm', percent(metrics.overall.cache.cachedShar
 </div>
 ${ragSection(metrics.rag)}
 ${routingSection(metrics.routing)}
+${reliabilitySection(metrics)}
 ${barTable('Theo đường xử lý', metrics.routes.map(item => ({ ...item, label: ROUTES[item.name] || item.name })), routeColumns)}
 <div class="grid">
 ${barTable('Lý do v2 chuyển sang vòng dự phòng', metrics.fallbackCodes)}

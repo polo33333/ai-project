@@ -247,6 +247,7 @@ async function handle(req, res, pathname, account, readBody) {
       } catch (error) { send(400, { code: error.code || 'OPERATIONS_REPORT_FAILED', message: 'Không thể tạo báo cáo vận hành. Kiểm tra cấu hình chính sách.' }); }
       return true;
     }
+    if (await require('../training/example_review').handle(req, res, pathname, account, readBody, send)) return true;
     const { sql, groups } = services();
     if (pathname === '/api/governance/metrics') {
       const metrics = require('./metrics');

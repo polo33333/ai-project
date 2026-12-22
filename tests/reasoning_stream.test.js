@@ -1,10 +1,10 @@
 ﻿'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { callOllama } = require('../src/backend/assistant/adapters/ollama');
-const { callOpenAI } = require('../src/backend/assistant/adapters/openai');
+const callOllama = require('../src/backend/llm/adapters/ollama').call;
+const callOpenAI = require('../src/backend/llm/adapters/openai_chat').call;
 const { dispatchToProvider } = require('../src/backend/assistant/adapters');
-const { callGemini } = require('../src/backend/assistant/adapters/gemini');
+const callGemini = require('../src/backend/llm/adapters/gemini').call;
 function streamed(values, sse = false) {
   const text = values.map(value => sse ? `data: ${JSON.stringify(value)}\r\n\r\n` : JSON.stringify(value) + '\n').join('');
   const bytes = Buffer.from(text);

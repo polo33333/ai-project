@@ -371,3 +371,19 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Model profile panel (llm/profiles): capability, value and the layer it came from. */
+.provider-profile-dialog { width: min(640px, 94vw); border-radius: 14px; }
+.provider-profile-dialog .copilot-modal-title { min-width: 0; }
+.provider-profile-dialog .copilot-modal-title > div { min-width: 0; }
+.provider-profile-dialog .provider-profile-title { display: block; font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.provider-profile-dialog .provider-profile-subtitle { display: block; margin-top: 2px; color: var(--text-muted, #64748b); font: 500 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.provider-profile-body { padding: 14px 20px 18px; overflow-y: auto; min-height: 0; }
+.provider-profile-panel { display: flex; flex-direction: column; gap: 10px; }
+.provider-profile-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--text-secondary, #64748b); }
+.provider-profile-probes { display: flex; flex-wrap: wrap; gap: 6px; }
+.provider-profile-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.provider-profile-table td, .provider-profile-table th { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border-color, #eef2f7); }
+.provider-profile-table th { color: var(--text-muted, #64748b); font-weight: 650; }
+.provider-profile-overrides { grid-column: 1 / -1; }
+.provider-profile-overrides textarea { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; resize: vertical; }

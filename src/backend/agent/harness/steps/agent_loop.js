@@ -50,14 +50,16 @@ async function runAgentLoop(s) {
         // check and start them all, then record the results in order. Each
         // group is checked against the evidence from before this round.
         const prepared = [];
-        if (response.backendGenerated && calls.length > 1
-          && calls.every(call => call.name === 'execute_sql_query' && String(call.id).startsWith('semantic-group-'))) {
+        // A round of independent lookups (schema, glossary, documents) starts together too.
+        const lookups = require('../../tools/executor').together(calls);
+        if (lookups || (response.backendGenerated && calls.length > 1
+          && calls.every(call => call.name === 'execute_sql_query' && String(call.id).startsWith('semantic-group-')))) {
           for (const call of calls) {
             check();
             const item = await prepareCall(s, call, round);
             prepared.push(item.halt || item.rejection ? item : { ...item, pending: startCall(s, call, item) });
           }
-          trace.steps.push({ type: 'RESULT_GROUPS_PARALLEL', count: prepared.filter(item => item.pending).length });
+          trace.steps.push({ type: lookups ? 'TOOL_LOOKUPS_PARALLEL' : 'RESULT_GROUPS_PARALLEL', count: prepared.filter(item => item.pending).length });
         }
         for (let index = 0; index < calls.length; index++) {
           check();
