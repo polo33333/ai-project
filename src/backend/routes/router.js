@@ -138,6 +138,7 @@ const MIME_TYPES = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
   '.csv': 'text/csv; charset=UTF-8',
   '.xls': 'application/vnd.ms-excel; charset=UTF-8',
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -361,6 +362,7 @@ function isPublicPath(pathname) {
     || pathname === '/embed/knowledgehub-chat.js'
     || pathname === '/embed/chat-attachments.js'
     || pathname === '/embed/chat-stream.js'
+    || pathname.startsWith('/embed/fonts/')
     || pathname === '/sdk/v1/knowledgehub.js'
     || pathname === '/api/embed/chat'
     || pathname === '/api/auth/login'
@@ -2700,7 +2702,10 @@ async function handleGovernedRequest(req, res) {
       if (!isPage) {
         fs.stat(filePath, (statError, stats) => {
           if (statError) { res.writeHead(500, { 'Content-Type': 'text/plain; charset=UTF-8' }); res.end(`Server Error: ${statError.code}`); return; }
-          httpAssets.sendStaticFile(req, res, { filePath, content, stats, contentType, version: parsedUrl.searchParams.get('v'), headers });
+          // The widget's font is read by pages of other sites, and its version is in the file name.
+          const font = pathname.startsWith('/embed/fonts/');
+          if (font) { res.setHeader('Access-Control-Allow-Origin', '*'); res.removeHeader('Access-Control-Allow-Credentials'); }
+          httpAssets.sendStaticFile(req, res, { filePath, content, stats, contentType, version: font ? httpAssets.fingerprint(stats) : parsedUrl.searchParams.get('v'), headers });
         });
         return;
       }

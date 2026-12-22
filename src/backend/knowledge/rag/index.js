@@ -3,7 +3,7 @@
 // One document RAG service for every path (v2 document answer, the agent
 // loop's search tool, selected documents in core.js):
 //   understand question -> retrieve (vector + BM25, RRF) -> rank -> pack -> answer (caller) -> verify.
-// See docs/RAG_REVIEW_261026.html; eval: npm run eval:retrieval.
+// Eval before any change: npm run eval:retrieval.
 const retrievalService = require('../services/retrieval_service');
 const libraryService = require('../services/library_service');
 const { understand } = require('./query');

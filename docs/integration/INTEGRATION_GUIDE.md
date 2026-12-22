@@ -318,7 +318,7 @@ function initAi() {
 - Hội thoại của một tab được giữ khi người dùng chuyển trang (sessionStorage), tới khi bấm "cuộc trò chuyện mới", đổi người dùng, hoặc `sessionKey` đổi. Truyền `sessionKey` là một chuỗi mờ (≤ 200 ký tự) đổi ở mỗi lần đăng nhập, ví dụ băm của một mã ngẫu nhiên lưu trong phiên đăng nhập; đăng xuất rồi đăng nhập lại, hoặc hết phiên rồi đăng nhập lại, thì hội thoại cũ không hiện lại. Không truyền thì hội thoại chỉ mất khi đổi người dùng.
 - `KnowledgeHub.open() / close() / destroy()`, `KnowledgeHub.on('ready' | 'error', fn)`.
 - Nút chat nằm cách đáy 22px (màn hình hẹp 12px). Trang cần chừa góc đó cho nội dung riêng (ví dụ chú thích bản đồ) thì đặt biến CSS `--kh-launcher-bottom` trên `<html>`, ví dụ `document.documentElement.style.setProperty('--kh-launcher-bottom', '200px')`; khung chat tự thấp lại để không tràn khỏi màn hình.
-- CSP của trang bạn cần cho phép `<AI>` ở `script-src` và `connect-src` (và `frame-src` nếu dùng chế độ khung).
+- CSP của trang bạn cần cho phép `<AI>` ở `script-src`, `connect-src` và `font-src` (và `frame-src` nếu dùng chế độ khung). Thiếu `font-src` thì khung chat vẫn chạy, chỉ dùng phông của máy thay cho Inter.
 
 Gọi API trực tiếp (không dùng SDK): xem OpenAPI. `POST /api/v1/integrations/chat` nhận `{ question, sessionId?, history?, stream?, context? }`; với `stream: true` trả `text/event-stream` (sự kiện `progress`, `answer_start`, `answer_delta`, `answer_reset`, `answer_complete`, `result`, `error`). Câu trả lời có `actions[]` và `auditId`; lượt bấm báo về `POST /api/v1/integrations/events` dạng CloudEvents `kh.action.executed` với `subject = auditId`.
 

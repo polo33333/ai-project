@@ -4,7 +4,7 @@ KnowledgeHub AI là nền tảng tri thức self-hosted đang được phát tri
 
 > **Trạng thái:** MVP đang phát triển. Runtime dữ liệu ứng dụng đã chuyển sang PostgreSQL, gồm auth, cấu hình, chat/memory/audit và metadata tài liệu. Ingest/delete tài liệu có outbox PostgreSQL, retry và worker lease; chưa triển khai Redis/BullMQ hoặc parser service riêng. Xem [Trạng thái triển khai](#trạng-thái-triển-khai).
 
-README đối chiếu tổng thể với mã nguồn ngày **26/10/2026**; cấu trúc thư mục và kết quả kiểm thử cập nhật ngày **29/10/2026** (phần hiệu suất tải tab đo ngày 22/10/2026). Trạng thái dưới đây mô tả chức năng đã triển khai; kết nối SQL, model, Qdrant và MCP thực tế phụ thuộc cấu hình của từng máy.
+README cập nhật ngày **22/12/2026**: harness v3, cách trả lời, khung chat nhúng, cấu trúc thư mục, kết quả kiểm thử và các bước đưa lên máy chủ. Mục nào ghi ngày riêng thì số đo là của ngày đó. Trạng thái dưới đây mô tả chức năng đã triển khai; kết nối SQL, model, Qdrant và MCP thực tế phụ thuộc cấu hình của từng máy.
 
 ## Tính năng hiện có
 
@@ -20,8 +20,11 @@ README đối chiếu tổng thể với mã nguồn ngày **26/10/2026**; cấu
 
 ### AI và chat
 
-- Mọi provider (local và cloud) chạy qua một harness có quản trị (`guarded_agent_harness`): với `HARNESS_PIPELINE=v2`, câu hỏi đi qua luồng hợp đồng v2 trước (dữ liệu, quy trình, tài liệu, trò chuyện — xem [Harness dữ liệu v2](#harness-dữ-liệu-v2-và-khi-đổi-nguồn-sql)); câu v2 chưa xử lý được chuyển sang vòng agent gọi công cụ.
-- Adapter cho Ollama, OpenAI-compatible, Google Gemini và Anthropic.
+- Mọi provider (local và cloud) chạy qua một harness có quản trị, hiện là **harness v3** (xem [Harness v3](#harness-v3)): với `HARNESS_PIPELINE=v2`, câu hỏi đi qua luồng hợp đồng v2 trước (dữ liệu, quy trình, tài liệu, trò chuyện — xem [Harness dữ liệu v2](#harness-dữ-liệu-v2-và-khi-đổi-nguồn-sql)); câu v2 chưa xử lý được chuyển sang vòng agent gọi công cụ.
+- Adapter cho Ollama, OpenAI-compatible, Google Gemini và Anthropic, đi qua một cổng gọi model chung (`src/backend/llm`): thử lại theo loại lỗi, tạm ngắt model đang lỗi, hàng đợi riêng cho từng model.
+- Câu trả lời dữ liệu viết thành câu tự nhiên và luôn nói rõ điều kiện đã lọc ("Số trạm BTS của nhà mạng Viettel là **120**", "trong tháng 11/2026"). Phần này do mã viết từ đúng điều kiện trong SQL, không tốn thêm token.
+- Gõ sai tên: chỉ tự sửa khi dữ liệu có đúng một giá trị khớp rõ và nói lại cho người hỏi biết; còn lại thì hỏi. Mã số không bao giờ bị tự sửa.
+- Câu hỏi nối tiếp ("chia theo công nghệ", "còn … thì sao", "đúng rồi") giữ đúng đối tượng của câu trước trên mọi kênh chat.
 - Quản lý AI Provider: thêm, sửa, xóa, kích hoạt, lấy danh sách model và kiểm tra kết nối.
 - Persona, lịch sử hội thoại, audit log và model selector.
 - Công cụ tích hợp: kiểm tra/sửa/thực thi SQL, tìm schema/glossary/tài liệu, tính toán, biểu đồ và export.
@@ -35,6 +38,9 @@ README đối chiếu tổng thể với mã nguồn ngày **26/10/2026**; cấu
 - Streaming tiến trình qua `/api/intelligent-core/chat/stream`, gồm sự kiện tiến trình và kết quả cuối; không đồng nghĩa streaming token đầy đủ.
 - Training (`src/backend/training`, tab Training Core): thu thập case, đánh giá SQL/câu trả lời, phân loại lỗi và tạo đề xuất cải tiến; chưa phải hệ thống fine-tuning model.
 - Workflow phase 1: catalog/plugin có phiên bản, template/slot, fixture/publish, run checkpoint/resume/cancel và file tải theo owner. Tab Quy trình tự động đã mở; tính năng mặc định tắt.
+- Bảng tính đính kèm (XLSX/CSV): với `CHAT_SHEET_TOOLS_ENABLED=true`, AI dùng công cụ tính toán trên mọi dòng; tắt thì chỉ đọc phần đầu của bảng. Mỗi tiến trình xử lý dùng tối đa `CHAT_SHEET_MEMORY_MB`, số tiến trình theo `CHAT_SHEET_MAX_WORKERS`.
+- Tìm kiếm web trong chat qua SearXNG tự chạy, DuckDuckGo, Brave hoặc Tavily (`WEB_SEARCH_PROVIDER`).
+- Trang **Đánh giá AI**: xem phản hồi của người dùng; tab **Kế hoạch mẫu** để người quản trị duyệt câu hỏi mẫu cho bước lập kế hoạch. Mẫu không bao giờ được duyệt tự động.
 - Tệp đính kèm trong chat (PDF/DOCX/XLSX/CSV/TXT/MD và ảnh PNG/JPG/WEBP): ảnh và PDF quét được chép thành chữ bằng mô hình đọc được ảnh (Gemini hoặc Ollama có vision); nội dung chỉ dùng trong cuộc trò chuyện đó, không vào thư viện tài liệu. Bật bằng `CHAT_ATTACHMENT_PROCESSING_ENABLED`.
 - Training Core có tab Skills để sửa hướng dẫn, bật/tắt skill và chọn ví dụ; cấu hình lưu PostgreSQL khi dùng backend `postgres`.
 - Memory v2 có pending turn, context budget và summary (cấu hình mẫu bật cả ba). Cờ `MEMORY_SEMANTIC_ROUTING_ENABLED` vẫn hiện trong Cài đặt nhưng không còn mã chạy dùng tới.
@@ -45,7 +51,7 @@ README đối chiếu tổng thể với mã nguồn ngày **26/10/2026**; cấu
 - Tab **Quy trình tự động** quản lý catalog/plugin có phiên bản, mẫu câu hỏi và slot đầu vào; hỗ trợ sửa draft, validate, chạy fixture, publish, bật/tắt và rollback. Mẫu tham khảo tra cứu hợp đồng, nhân viên và báo cáo điện ở `docs/templates/` cần cấu hình nguồn thực tế.
 - Workflow đọc SQL có parameter, gọi API, đọc file Thư viện hoặc kế thừa kết quả bước trước; hỗ trợ mapping cột, transform/condition/assert/collect/delay, biểu đồ và export CSV/XLSX. API có thể ghi dữ liệu; tác vụ ghi bị gián đoạn chuyển `NEEDS_REVIEW`, không tự retry.
 - Run có owner, revision, checkpoint, thu thập input, resume/cancel và artifact có hạn tải. Chat chính và embed hỗ trợ form nghiệp vụ, bảng/biểu đồ và kết quả; embed không hiển thị Thinking/timeline xử lý.
-- `WORKFLOW_PLUGINS_ENABLED=false` trong cấu hình máy chủ chặn bật workflow từ UI. Để dùng, áp dụng migration (`npm run db:migrate`), đổi flag thành `true`, khởi động lại, cấu hình nguồn rồi validate/test/publish mẫu. Soạn quy trình qua MCP: [WORKFLOW_AUTHORING_MCP.md](docs/WORKFLOW_AUTHORING_MCP.md), [WORKFLOW_HOSTED_MCP.md](docs/WORKFLOW_HOSTED_MCP.md).
+- `WORKFLOW_PLUGINS_ENABLED=false` trong cấu hình máy chủ chặn bật workflow từ UI. Để dùng, áp dụng migration (`npm run db:migrate`), đổi flag thành `true`, khởi động lại, cấu hình nguồn rồi validate/test/publish mẫu. Soạn quy trình bằng Claude/Codex: xem [Soạn quy trình qua MCP](#soạn-quy-trình-qua-mcp).
 
 Model trả lời được ghim đầu request. Hỏi bổ sung khi thiếu input, giữ run đang chờ khi người dùng chuyển chủ đề; các bước dùng chung ngân sách lần gọi model và deadline.
 
@@ -65,7 +71,7 @@ Một dịch vụ RAG dùng chung (`src/backend/knowledge/rag/`) cho đường v
 
 **Nạp tài liệu**: bộ cắt đoạn `structured-v2` — PDF ghép các mảnh chữ bị tách quanh ký tự có dấu, tiêu đề không có nội dung được gộp vào đoạn sau. Thay chỉ mục theo thế hệ: ghi bản mới rồi mới xóa bản cũ. Đổi bộ cắt đoạn cần lập chỉ mục lại (`library.reindexAll()` xếp hàng `document.ingest`, máy chủ đang chạy xử lý). PDF scan vẫn cần OCR; ảnh trong tệp Word chưa được đọc.
 
-Đo: `npm run eval:retrieval` (recall@k/MRR theo chế độ, `--rechunk` mô phỏng lập chỉ mục lại) và `npm run eval:routing` (đường đi của câu hỏi, quét ngưỡng). Số liệu và kế hoạch: [docs/RAG_REVIEW_261026.html](docs/RAG_REVIEW_261026.html).
+Đo: `npm run eval:retrieval` (recall@k/MRR theo chế độ, `--rechunk` mô phỏng lập chỉ mục lại) và `npm run eval:routing` (đường đi của câu hỏi, quét ngưỡng). Chạy `eval:retrieval` trước mọi thay đổi cách tìm tài liệu.
 
 ### API và quản trị
 
@@ -116,25 +122,28 @@ Script ghi thời gian, kích thước và kết quả đối chiếu vào `arti
 | SQL Server Connector | Khả dụng | Hỗ trợ DDL và live connection |
 | Data Dictionary/Glossary | Khả dụng | Có lưu trữ và đồng bộ Qdrant |
 | Text-to-SQL | Khả dụng có giới hạn | Cần dùng SQL account read-only ở môi trường thật |
-| AI Provider adapters | Khả dụng | Luồng chat ghim provider/model đầu request; không tự chuyển provider khi lỗi |
+| AI Provider adapters | Khả dụng | Luồng chat ghim provider/model đầu request; khi model lỗi chỉ chuyển sang model **cùng nhóm** (trường "Nhóm model"), không có nhóm thì không chuyển |
 | Assistant/tools (`assistant`, `agent`) | Khả dụng | Guarded harness cho mọi provider; luồng hợp đồng v2 trước, vòng agent gọi công cụ làm dự phòng |
-| Harness dữ liệu v2 | Đã triển khai (`HARNESS_PIPELINE=v2`) | Một lần gọi model lập hợp đồng; SQL do code biên dịch; chỉ tiêu nghiệp vụ đã duyệt (`npm run metrics:seed`) và ví dụ hợp đồng học từ phản hồi |
+| Harness v3 | Đã triển khai, luôn chạy | Cổng gọi model, bộ thực thi, thử lại, tạm ngắt model lỗi, hàng đợi theo model, rút gọn ngữ cảnh |
+| Luồng hợp đồng v2 | Đã triển khai (`HARNESS_PIPELINE=v2`; không đặt thì chạy v1) | Một lần gọi model lập hợp đồng; SQL do code biên dịch; chỉ tiêu nghiệp vụ đã duyệt (`npm run metrics:seed`) và ví dụ hợp đồng học từ phản hồi |
 | Qdrant schema search | Khả dụng khi có Qdrant/BGE-M3 | Collection schema v2 dùng embedding thật 1024 chiều; fallback deterministic mặc định tắt |
 | Dictionary identity | Đã triển khai | Phân biệt nguồn kết nối, database, schema, table và column; backup migration nằm trong `data/backup/` |
 | Skill registry | Còn trong tab Skills/catalog quy trình | Local Model Harness đã gỡ nên luồng chat không còn dùng skill/few-shot |
 | Semantic SQL eval | Runner offline khả dụng | Logic chấm điểm ở `scripts/eval/`; corpus hiện có 12 case, live baseline phụ thuộc data source eval phù hợp |
-| Library | Khả dụng ở mức MVP | Upload/parse/chunk/index thật; bộ cắt đoạn `structured-v2`; chống upload trùng nội dung bằng SHA-256; quyền đọc/gửi model theo từng tài liệu; chưa có OCR |
+| Library | Khả dụng ở mức MVP | Upload/parse/chunk/index thật; bộ cắt đoạn `structured-v2`; chống upload trùng nội dung bằng SHA-256; quyền đọc/gửi model theo từng tài liệu; đọc bản quét (OCR) và tóm tắt khi nạp là tùy chọn, mặc định tắt (`LIBRARY_SCAN_OCR_ENABLED`, `RAG_DOCUMENT_SUMMARY_ENABLED`) |
 | Watch Folder | Khả dụng ở mức MVP | Theo dõi filesystem, debounce, retry và cập nhật idempotent theo file nguồn |
 | MCP Sources | Đã triển khai kết nối thật | SDK MCP, handshake/discovery/execution; cần khai báo server riêng, test stdio không chứng minh mọi server bên ngoài tương thích |
-| Embed Chat | Đã triển khai | Endpoint JSON, domain allowlist, giới hạn theo cấu hình; admin preview bỏ kiểm tra domain |
+| Embed Chat | Đã triển khai | Endpoint JSON, domain allowlist, giới hạn theo cấu hình; admin preview bỏ kiểm tra domain; phông Inter đi kèm, không phụ thuộc máy người dùng |
+| Tích hợp hệ thống khác | Đã triển khai | SDK `/sdk/v1/knowledgehub.js`, OAuth 2.0/JWT, phạm vi dữ liệu theo người dùng, nút thao tác; xem [hướng dẫn tích hợp](docs/integration/INTEGRATION_GUIDE.md) |
+| Bảng tính đính kèm | Đã triển khai, mặc định tắt | `CHAT_SHEET_TOOLS_ENABLED=true` |
 | Skill editor | Đã triển khai | Sửa hướng dẫn và ví dụ trên UI; hiệu lực xử lý phụ thuộc feature flag |
 | Memory v2 | Triển khai theo feature flag | Cấu hình mẫu bật pending turn, context budget và summary |
 | Workflow Automation | Đã triển khai, mặc định tắt | Editor mẫu, SQL/API/file/bước trước, mapping, biểu đồ/export và checkpoint; cần cấu hình nguồn và publish |
 | Chat/workflow routing | Đã triển khai | Bộ điều phối có quản trị; quy trình chọn trong hợp đồng v2 hoặc qua công cụ; TEV1 đã gỡ |
 | Định tuyến tài liệu/dữ liệu/trò chuyện | Đã triển khai | Tín hiệu tài liệu + mục `LIBRARY`; đo bằng `npm run eval:routing` (bộ câu nháp) |
-| Web search | Đã triển khai | Endpoint cấu hình qua `WEB_SEARCH_ENDPOINT`; phụ thuộc mạng và chất lượng nguồn |
+| Web search | Đã triển khai | `WEB_SEARCH_PROVIDER`: `searxng` (container kèm theo), `duckduckgo` (hay chặn truy vấn tự động), `brave`, `tavily` |
 | HTTPS/PWA | Đã triển khai | Certificate PEM, manifest và service worker frontend |
-| PostgreSQL app storage | Đã cutover | Schema `app`, migration 001–009; hỗ trợ nhập/đối soát JSON khi cutover, runtime không tự fallback về JSON |
+| PostgreSQL app storage | Đã cutover | Schema `app`, migration 001–013; hỗ trợ nhập/đối soát JSON khi cutover, runtime không tự fallback về JSON |
 | Document outbox | Đã triển khai | PostgreSQL jobs, retry, lease và recovery; tác động file/Qdrant vẫn cần reconciliation |
 | Redis/BullMQ | Chưa triển khai | Outbox hiện chạy trong Node.js, chưa có worker service riêng |
 | Page chat history | Đã triển khai | Bảng `app.ui_chat_sessions`, owner account, mã hóa và kiểm tra version |
@@ -145,11 +154,12 @@ Script ghi thời gian, kích thước và kết quả đối chiếu vào `arti
 
 ## Yêu cầu hệ thống
 
-- **Node.js 22 trở lên** — dùng Fetch API và `node:util.parseEnv`.
+- **Node.js 24.20 trở lên** (theo `engines` trong `package.json`).
 - npm.
 - Docker Desktop trên Windows, chế độ Linux containers, cho PostgreSQL 18; hoặc PostgreSQL bên ngoài được cấu hình tương ứng.
 - Microsoft SQL Server nếu sử dụng live SQL Connector.
 - Qdrant tại `http://127.0.0.1:6333` nếu sử dụng vector schema/document search.
+- SearXNG tại `http://127.0.0.1:8080` nếu dùng tìm kiếm web không cần khóa API.
 - BGE-M3 qua Ollama hoặc endpoint OpenAI-compatible nếu sử dụng dense retrieval.
 - HTTP reranker service tương thích endpoint `/rerank` nếu bật BGE Reranker.
 - Một trong các AI runtime/provider:
@@ -228,8 +238,19 @@ AI_PROVIDER_GUARDS_ENABLED=true
 AI_PROVIDER_MAX_REPAIRS=2
 # v2 = luồng hợp đồng trước (xem "Harness dữ liệu v2"); bỏ trống = chỉ vòng agent
 HARNESS_PIPELINE=v2
+# Model không ra chữ nào sau khoảng này (ms) thì bị cắt để thử lại; bỏ trống = chờ hết AI_DEFAULT_TIMEOUT_MS
+AI_TTFT_TIMEOUT_MS=20000
 CHAT_ANSWER_STREAMING_ENABLED=true
 CHAT_ATTACHMENT_PROCESSING_ENABLED=true
+# Tính toán trên mọi dòng của tệp XLSX/CSV đính kèm
+CHAT_SHEET_TOOLS_ENABLED=false
+
+# Tìm kiếm web: duckduckgo | searxng (kèm WEB_SEARCH_ENDPOINT=http://localhost:8080) | brave | tavily (kèm WEB_SEARCH_API_KEY)
+WEB_SEARCH_PROVIDER=duckduckgo
+
+# Tích hợp hệ thống khác: địa chỉ công khai của máy chủ; DEV_MODE chỉ bật trên máy phát triển
+INTEGRATION_ISSUER=
+INTEGRATION_DEV_MODE=false
 
 # SQL relationship và join enrichment
 SQL_RELATIONSHIP_DISCOVERY_ENABLED=false
@@ -311,6 +332,23 @@ docker run --name knowledgehub-qdrant -p 6333:6333 -p 6334:6334 -v knowledgehub_
 
 Nếu dùng Ollama cho embedding, khởi động Ollama và tải `bge-m3`. LLM Chat là model/provider riêng; BGE-M3 không sinh câu trả lời. BM25 và RRF không cần model. Reranker là dịch vụ tùy chọn và không dùng endpoint embedding của Ollama trong triển khai hiện tại.
 
+`EMBEDDING_ENABLED=false` chạy không cần Qdrant và mô hình nhúng: schema tìm theo tên bảng/cột, mô tả, thuật ngữ; tài liệu tìm bằng từ khóa (BM25). Cách này có thể bỏ sót câu hỏi diễn đạt khác xa tài liệu. Khi bật lại, khởi động lại máy chủ, đồng bộ schema và lập lại chỉ mục thư viện; vector cũ được giữ nguyên trong lúc tắt.
+
+#### Tìm kiếm web (SearXNG)
+
+Đặt `SEARXNG_SECRET=<chuỗi ngẫu nhiên>` trong `.env.postgres`, chạy container rồi chọn trong `.env`:
+
+```powershell
+docker compose --env-file .env.postgres -f compose.docker.yml up -d searxng
+```
+
+```dotenv
+WEB_SEARCH_PROVIDER=searxng
+WEB_SEARCH_ENDPOINT=http://localhost:8080
+```
+
+Cấu hình nguồn tìm kiếm ở `config/searxng/settings.yml`. `npm start` không tự bật container này lần đầu.
+
 ### 4. Chạy KnowledgeHub
 
 ```powershell
@@ -331,12 +369,12 @@ Ollama là tùy chọn ở bước khởi động; các chức năng cần embed
 
 Mở:
 
-- Dashboard trên máy chạy server: `http://localhost:<PORT>/`
-- Đăng nhập trên máy chạy server: `http://localhost:<PORT>/login.html`
+- Trang chat: `http://localhost:<PORT>/chat` (địa chỉ gốc `/` chuyển tới đây)
+- Trang quản trị: `http://localhost:<PORT>/admin`, đăng nhập tại `/admin/login`
 
 Để mở ứng dụng từ máy khác trong cùng mạng LAN, đặt `HOST=0.0.0.0` và `PORT=5500` trong `.env` **trên máy chạy server**, khởi động lại bằng `npm start`, rồi truy cập `http://<IP-của-máy-chạy-server>:5500`. `0.0.0.0` là địa chỉ lắng nghe, không dùng làm địa chỉ truy cập trong trình duyệt. Nếu Mac mini vẫn không nhận kết nối, kiểm tra Firewall của macOS có cho phép kết nối đến Node.js và hai máy có thể liên lạc trong cùng mạng. Các URL `localhost` ở trên chỉ dùng khi truy cập ngay trên máy chạy server.
 
-Để bật HTTPS trực tiếp, đặt `HTTPS_CERT_FILE` và `HTTPS_KEY_FILE` trong `.env` tới certificate và private key dạng PEM rồi khởi động lại. Ví dụ trên Mac: `HTTPS_CERT_FILE=/Users/kdone/certs/server.crt` và `HTTPS_KEY_FILE=/Users/kdone/certs/server.key`. Khi đó truy cập `https://<IP-hoặc-tên-máy>:5500`; cổng này chỉ nhận HTTPS. Certificate phải hợp lệ với IP hoặc tên máy dùng trên trình duyệt; certificate tự ký sẽ cần được tin cậy trên máy khách. Không lưu private key vào Git. Nếu dùng reverse proxy xử lý TLS, để trống hai biến này và giữ backend ở HTTP.
+Để bật HTTPS trực tiếp, đặt `HTTPS_CERT_FILE` và `HTTPS_KEY_FILE` trong `.env` tới certificate và private key dạng PEM rồi khởi động lại. Ví dụ trên Mac: `HTTPS_CERT_FILE=/Users/<tên>/certs/server.crt` và `HTTPS_KEY_FILE=/Users/<tên>/certs/server.key`. Khi đó truy cập `https://<IP-hoặc-tên-máy>:5500`; cổng này chỉ nhận HTTPS. Certificate phải hợp lệ với IP hoặc tên máy dùng trên trình duyệt; certificate tự ký sẽ cần được tin cậy trên máy khách. Không lưu private key vào Git. Nếu dùng reverse proxy xử lý TLS, để trống hai biến này và giữ backend ở HTTP.
 
 Tài khoản khởi tạo lần đầu:
 
@@ -346,6 +384,34 @@ Password: giá trị BOOTSTRAP_ADMIN_PASSWORD đã đặt trong .env
 ```
 
 Nếu chưa có tài khoản và thiếu biến này, backend dừng với thông báo yêu cầu cấu hình. Supervisor hỗ trợ yêu cầu khởi động lại từ Settings; không tự restart khi server thoát bất ngờ.
+
+### 5. Đưa lên máy chủ hoặc cập nhật bản mới
+
+1. **Sao lưu trước**: Cài đặt hệ thống → PostgreSQL + Qdrant → **Tạo backup ngay**, tải file về. Giữ thêm bản `.env`, `.env.postgres` và file khóa mã hóa.
+2. Dừng ứng dụng, lấy mã mới, rồi chạy:
+
+```powershell
+npm ci
+npm run db:migrate
+```
+
+3. Đối chiếu `.env` với `.env.example`. **Không chép nguyên `.env` từ máy phát triển.** Các dòng cần xem lại:
+
+| Biến | Trên máy chủ | Nếu thiếu hoặc sai |
+|---|---|---|
+| `HARNESS_PIPELINE` | `v2` | Chạy đường xử lý cũ v1 |
+| `MEMORY_PENDING_TURN_ENABLED` | `true` | Chat không nhớ câu đang hỏi lại người dùng |
+| `AI_TTFT_TIMEOUT_MS` | `20000` | Model bị treo phải chờ hết `AI_DEFAULT_TIMEOUT_MS` mới thử lại |
+| `INTEGRATION_ISSUER` | Địa chỉ HTTPS công khai của máy chủ | Hệ thống tích hợp không lấy được thẻ truy cập |
+| `INTEGRATION_DEV_MODE` | `false` | Client phát triển ở localhost cũng dùng được máy chủ thật |
+| `TRUST_PROXY` | `true` chỉ khi có reverse proxy do bạn quản lý xử lý HTTPS | Cookie và địa chỉ người dùng nhận sai |
+| `CORS_ALLOWED_ORIGINS` | Đúng các tên miền được phép | Trang khác tên miền bị từ chối |
+
+4. Bật container tìm kiếm web nếu dùng SearXNG, rồi `npm start`.
+5. Cập nhật danh mục (Từ điển dữ liệu, quan hệ) **sau khi** mã mới đã chạy: bản cũ có thể từ chối trường mới.
+6. Thử nhanh: đăng nhập, vài câu hỏi dữ liệu có câu nối tiếp, xuất Excel, khung chat trên website tích hợp.
+
+Khôi phục từ bản sao lưu thay **toàn bộ** dữ liệu ứng dụng, kể cả tài khoản và lịch sử chat, và cần đúng khóa mã hóa cũ. Chưa có chức năng chỉ chuyển danh mục giữa hai máy.
 
 ## Thiết lập nhanh
 
@@ -370,7 +436,7 @@ Khi nâng dictionary cũ sang identity v1, chạy:
 npm run migrate:dictionary-identity
 ```
 
-Script tạo bản sao trước migration trong `data/backup/`. Sau migration, đồng bộ lại schema sang collection `database_schema_v2`. Có thể bật skill và few-shot bằng `.env`; few-shot chỉ hoạt động khi skill cũng bật.
+Script tạo bản sao trước migration trong `data/backup/`. Sau migration, đồng bộ lại schema sang collection `database_schema_v2`.
 
 ## Kiến trúc hiện tại
 
@@ -380,7 +446,23 @@ Tại **API tích hợp & Embed Chat**, tạo cấu hình rồi sao chép mã nh
 
 Nút **Mở thử** bật preview theo ID đã chọn; nhấn lại ẩn cả khung và nút nổi. Preview của admin đăng nhập bỏ qua domain allowlist, vẫn kiểm tra ID/trạng thái và giới hạn yêu cầu. Widget công khai vẫn kiểm tra domain. Embed dùng `/api/embed/chat`, trả kết quả một lần; Page Chat dùng stream tiến trình. Hai luồng cùng gọi `assistant` nhưng khác quyền và giới hạn lịch sử/kết quả.
 
+Khung chat dùng phông **Inter** 13px, tải từ chính máy chủ ứng dụng (`/embed/fonts/`), nên hiện giống nhau trên mọi trang và thiết bị. Trang nào có chính sách bảo mật nội dung (CSP) cần cho phép địa chỉ máy chủ ở `script-src`, `connect-src` và `font-src`; thiếu `font-src` thì chat vẫn chạy bằng phông của máy.
+
+**Nhận biết người dùng của website nhúng.** Có hai cách:
+
+- Hệ thống có đăng nhập riêng, cần phân quyền dữ liệu và nút thao tác: dùng SDK và OAuth 2.0 theo [hướng dẫn tích hợp](docs/integration/INTEGRATION_GUIDE.md). Kiểm tra bằng `npm run integration:conformance`.
+- Chỉ cần biết ai đang chat: khai báo issuer, audience và khóa công khai RSA tại **Quản lý tài khoản → Server xác thực Embed Chat**; máy chủ website ký thẻ RS256 ngắn hạn theo mẫu [embed-identity-server.js](examples/embed-identity-server.js). Khóa riêng chỉ nằm trên máy chủ website.
+
 Tại **Nguồn MCP Server**, thêm endpoint HTTP/SSE hoặc command stdio. Hệ thống thử kết nối, lấy tools/resources và đăng ký tools vào luồng agent; dùng nút **Kết nối** để thử lại khi lỗi. Cấu hình lưu PostgreSQL khi dùng backend `postgres`; `data/mcp_servers.json` thuộc backend JSON/legacy. Đây là MCP client kết nối dịch vụ ngoài, không phải endpoint MCP server do KnowledgeHub tự cung cấp. Khả năng gọi tool còn phụ thuộc model, quyền và trạng thái server.
+
+#### Soạn quy trình qua MCP
+
+Chiều ngược lại, Claude/Codex có thể nối vào KnowledgeHub để soạn bản nháp quy trình:
+
+- **Qua máy chủ (nên dùng):** mở **Nghiệp vụ → Kết nối AI**, nhập địa chỉ HTTPS công khai, bật kết nối, rồi thêm URL `https://<máy-chủ>/mcp/workflows` vào client và cấp quyền trên trình duyệt. Reverse proxy phải chuyển tiếp `/mcp/workflows*`, `/.well-known/oauth-*` và header `Authorization`.
+- **Chạy cục bộ qua stdio:** chép `examples/workflow-mcp/.env.example` thành `.env.workflow-mcp.local`, điền địa chỉ và tài khoản quản trị, rồi dùng cấu hình mẫu [claude.json](examples/workflow-mcp/claude.json) hoặc [codex.toml](examples/workflow-mcp/codex.toml).
+
+AI chỉ đọc danh mục, lưu bản nháp, kiểm tra và chạy fixture; không có công cụ Publish, xóa hay chạy SQL tùy ý. Fixture đạt chưa chứng minh SQL đúng trên dữ liệu thật: người quản trị kiểm tra rồi tự Publish.
 
 ```text
 Browser
@@ -391,11 +473,14 @@ Node.js HTTP Server
   |-- Static Vanilla HTML/CSS/JS
   |-- Authentication/session
   |-- REST router
+  |-- Integrations (OAuth 2.0, SDK, data scope)
   |-- Assistant (src/backend/assistant)
-  |     |-- Provider adapters
-  |     |-- Governed harness
+  |     |-- Governed harness v3 (agent/runtime)
   |     |     |-- Contract pipeline v2 (data / workflow / document / chat)
   |     |     `-- Agent tool loop (fallback)
+  |     |-- Model gateway (src/backend/llm)
+  |     |     |-- Retry, circuit breaker, queue per model, model groups
+  |     |     `-- Adapters: Ollama, OpenAI, Gemini, Anthropic
   |     |-- Tool registry
   |     `-- Document RAG service (knowledge/rag)
   |           |-- Question understanding + document signal
@@ -410,6 +495,18 @@ Node.js HTTP Server
   |-- MCP Client ---------------> MCP servers (stdio/HTTP/SSE)
   `-- Async Storage -------------> PostgreSQL app schema + document outbox
 ```
+
+### Harness v3
+
+Harness v3 là lớp nền luôn chạy từ 21/12/2026; `HARNESS_PIPELINE=v2` là cách trả lời câu hỏi dữ liệu nằm trên lớp nền đó. Phiên bản đang chạy xem ở trang Cài đặt hoặc `GET /api/admin/ai/health`.
+
+- **Cổng gọi model** (`src/backend/llm`): mọi lời gọi đi qua một chỗ, có giới hạn thời gian, che thông tin cá nhân, tính hạn mức và ghi vết.
+- **Khi model lỗi:** thử lại theo loại lỗi (model cloud tối đa 3 lần), tạm ngắt model lỗi liên tục, rồi chuyển sang model cùng nhóm nếu có khai báo.
+- **Hàng đợi riêng cho từng model:** model cục bộ chậm không giữ chỗ của model cloud.
+- **Ngữ cảnh:** rút gọn theo thang ưu tiên khi quá dài, thay vì báo lỗi ngay.
+- **Câu hỏi và câu trả lời:** tên gõ sai được đối chiếu với dữ liệu; câu hỏi tiếp giữ đối tượng của câu trước; bảng chia nhóm nói rõ khi danh sách bị cắt và đếm đủ từng nhóm.
+
+Ba cờ còn lại đã có mặc định đúng, thường không cần đặt: `CONTRACT_SCHEMA=static`, `ROUTER_MODE=shadow`, `TOKEN_CALIBRATION=log`. Chi tiết vận hành: [docs/harness-upgrade/10-operations.md](docs/harness-upgrade/10-operations.md).
 
 ### Harness dữ liệu v2 và khi đổi nguồn SQL
 
@@ -442,7 +539,7 @@ $env:HARNESS_PIPELINE='v2'; npm run eval:live -- --label v2 --provider <provider
 $env:HARNESS_PIPELINE='v2'; npm run eval:live -- --label docs --provider <providerId> --only <id1,id2>
 ```
 
-Bộ câu hỏi và đáp án ở `tests/fixtures/live_eval_cases.json` (74 câu) viết cho dữ liệu IPMS và 4 tài liệu thư viện hiện có; gồm nhóm `document` (10 câu) và `routing` (8 câu). Nguồn khác cần bộ ca và đáp án riêng (đáp án lấy bằng SQL viết tay, không lấy từ câu trả lời của model). Kết quả lưu ở `artifacts/live-eval/`. Mỗi lần chạy gọi model thật và tốn chi phí: chỉ chạy nhóm cần đo. Câu tài liệu trả lời "tài liệu không đề cập" thường là do tài liệu chưa được phép gửi cho model đó — kiểm tra quyền tài liệu trước. Thêm câu từ hội thoại thật: `npm run eval:golden:build` rồi `eval:golden:promote`.
+Bộ câu hỏi và đáp án ở `tests/fixtures/live_eval_cases.json` (88 câu) viết cho dữ liệu IPMS và tài liệu thư viện; gồm nhóm `document` (12 câu) và `routing` (8 câu). Nguồn RFTPMS có bộ riêng: `live_eval_cases_rftpms.json` (24 câu) và `live_eval_cases_rftpms_hard.json` (16 câu). Nguồn khác cần bộ ca và đáp án riêng (đáp án lấy bằng SQL viết tay, không lấy từ câu trả lời của model). Kết quả lưu ở `artifacts/live-eval/`. Mỗi lần chạy gọi model thật và tốn chi phí: chỉ chạy nhóm cần đo. Câu tài liệu trả lời "tài liệu không đề cập" thường là do tài liệu chưa được phép gửi cho model đó — kiểm tra quyền tài liệu trước. Thêm câu từ hội thoại thật: `npm run eval:golden:build` rồi `eval:golden:promote`.
 
 Chỉ số vận hành từ nhật ký chat (đường xử lý, v2 trả lời trọn/dự phòng, chỉ tiêu, mục RAG và định tuyến) — chỉ đọc, ghi HTML/JSON vào `output/pipeline-metrics/`:
 
@@ -461,29 +558,37 @@ Backend dùng `node:http` hoặc `node:https` khi cấu hình TLS, chưa dùng F
 |   |-- frontend/
 |   |   |-- admin-client/             # Trang quản trị: index.html, login.html, views/, js/, css/
 |   |   |-- chat-client/              # Trang chat riêng cho người dùng
-|   |   |-- embed-client/             # Widget chat nhúng vào website khác
+|   |   |-- embed-client/             # Widget chat nhúng vào website khác, kèm phông Inter (fonts/)
+|   |   |-- integration-sdk/          # SDK cho hệ thống tích hợp (/sdk/v1/knowledgehub.js)
 |   |   `-- shared/                   # JS/CSS/views/icon dùng chung (page chat, provider...)
 |   `-- backend/
 |       |-- routes/router.js          # Router gốc: REST và static-file (governance, automation, knowledge có routes riêng)
-|       |-- assistant/                # Điểm vào chat (core.js), persona, tool registry, adapters cho từng provider, guardrails
+|       |-- assistant/                # Điểm vào chat (core.js), persona, tool registry, guardrails
+|       |-- llm/                      # Cổng gọi model: adapter từng hãng, thử lại, tạm ngắt, hàng đợi, nhóm model
+|       |-- harness_profiles/         # Lời nhắc theo hồ sơ harness
 |       |-- agent/
-|       |   |-- harness/              # Guarded harness, completion policy, budget
-|       |   |-- pipeline/             # Luồng hợp đồng v2: catalog, compiler, câu trả lời tài liệu/trò chuyện
-|       |   |-- tools/                # Công cụ cho vòng agent
+|       |   |-- runtime/              # Bộ thực thi harness v3 và các chiến lược
+|       |   |-- harness/              # Các bước của một lượt chat, completion policy, budget
+|       |   |-- pipeline/             # Luồng hợp đồng v2: catalog, compiler, tên gõ sai, câu nối tiếp, cách viết câu trả lời
+|       |   |-- context/              # Dựng và rút gọn ngữ cảnh
+|       |   |-- validators/           # Kiểm tra hợp đồng
+|       |   |-- tools/                # Công cụ cho vòng agent và các chế độ gọi công cụ
 |       |   `-- workflows/            # Workflow engine
 |       |-- governance/               # Bộ điều phối, quyền tài nguyên/gửi model, chỉ tiêu, SQL policy
+|       |-- integrations/             # OAuth 2.0, SDK API, phạm vi dữ liệu, thao tác cho hệ thống tích hợp
+|       |-- observability/            # Vết xử lý, xuất OpenTelemetry (tùy chọn)
 |       |-- automation/               # Catalog quy trình, template, runtime, nguồn dữ liệu, MCP soạn quy trình
 |       |-- skills/                   # Skill registry cho tab Skills
 |       |-- memory/                   # Memory, tham chiếu, trạng thái hội thoại tài liệu
 |       |-- training/                 # Đánh giá, chỉ số đường xử lý, vòng học từ phản hồi
 |       |-- knowledge/                # Library, Watch Folder, cắt đoạn, truy hồi
 |       |   `-- rag/                  # Dịch vụ RAG: hiểu câu hỏi, tín hiệu, đóng gói, kiểm chứng
-|       |-- services/                 # SQL, Qdrant, provider, tài khoản, auth, backup, logs...
+|       |-- services/                 # SQL, Qdrant, provider, tài khoản, auth, backup, logs, bảng tính (sheets/)...
 |       |-- storage/                  # Async operation scope, PostgreSQL repository/outbox
 |       `-- utils/                    # Tiện ích dùng chung; storage_helper.js chuyển loadJson/saveJson sang storage
 |-- migrations/postgres/              # SQL migration có checksum
-|-- compose.docker.yml                # PostgreSQL 18, Qdrant, named volumes và healthcheck
-|-- config/                           # Cấu hình mẫu (agent_operations.example.json)
+|-- compose.docker.yml                # PostgreSQL 18, Qdrant, SearXNG, named volumes và healthcheck
+|-- config/                           # Cấu hình mẫu (agent_operations.example.json), SearXNG (searxng/)
 |-- data/                             # File tài liệu/export và JSON legacy giữ làm bản sao
 |   `-- backup/                       # Backup migration cục bộ, không dùng ở runtime
 |-- examples/
@@ -491,11 +596,12 @@ Backend dùng `node:http` hoặc `node:https` khi cấu hình TLS, chưa dùng F
 |   |-- embed-identity-server.js      # Ví dụ máy chủ định danh cho Embed
 |   `-- workflow-mcp/                 # Cấu hình mẫu để Claude/Codex nối vào MCP soạn quy trình
 |-- scripts/
+|   |-- bench/                        # Bộ đo harness, phần lớn không gọi model thật
 |   `-- eval/                         # Live eval, golden candidates, chấm điểm truy hồi
 |-- tests/                            # Unit/integration test (node:test)
 |   `-- fixtures/                     # Bộ câu chuẩn: live eval, truy hồi, định tuyến, chọn schema
 |-- artifacts/, output/               # Kết quả eval, báo cáo chỉ số, bản phát hành (sinh ra khi chạy)
-|-- docs/                             # Master plan và implementation plans
+|-- docs/                             # Hồ sơ nâng cấp harness, hướng dẫn tích hợp, mẫu quy trình
 |-- .agents/                          # Quy tắc dành cho coding agents
 |-- package.json
 `-- .env.example
@@ -503,7 +609,7 @@ Backend dùng `node:http` hoặc `node:https` khi cấu hình TLS, chưa dùng F
 
 ## API chính
 
-API bổ sung: `POST /api/auth/change-password`, `GET/POST /api/page-chat/sessions`, `GET /health/live` và `GET /health/ready`. Readiness hiện kiểm tra migration 003, database live và account; workflow cần thêm migration 004 (`npm run db:migrate`). PostgreSQL lỗi không tự ghi về JSON.
+API bổ sung: `POST /api/auth/change-password`, `GET/POST /api/page-chat/sessions`, `GET /health/live` và `GET /health/ready`. Readiness kiểm tra schema (migration 005), database live và đã có account; chạy `npm run db:migrate` để áp dụng đủ migration sau mỗi lần cập nhật mã. PostgreSQL lỗi không tự ghi về JSON.
 
 Phần lớn API yêu cầu session cookie sau khi đăng nhập.
 
@@ -518,6 +624,8 @@ Phần lớn API yêu cầu session cookie sau khi đăng nhập.
 | `GET` | `/api/chat-feedback?summary=1` | Thống kê đánh giá cho biểu đồ |
 | `GET` | `/api/chat-feedback?list=1` | Nội dung đánh giá và các trường audit phục vụ kiểm duyệt |
 | `GET` | `/api/governance/operations` | Báo cáo vận hành rút gọn, chỉ dành cho admin |
+| `GET` | `/api/governance/examples` | Kế hoạch mẫu chờ duyệt và đang dùng, chỉ dành cho admin |
+| `GET` | `/api/admin/ai/health` | Sức khỏe từng model 15 phút gần nhất và phiên bản harness, chỉ dành cho admin |
 | `GET` | `/api/sql/sources` | Danh sách SQL sources |
 | `POST` | `/api/sql/ingest-ddl` | Nạp schema từ DDL |
 | `POST` | `/api/sql/add-live` | Thêm live SQL Server source |
@@ -548,6 +656,8 @@ Phần lớn API yêu cầu session cookie sau khi đăng nhập.
 | `POST` | `/api/mcp/delete` | Gỡ MCP server |
 | `GET` | `/api/embed/configs` | Danh sách cấu hình Embed |
 | `POST` | `/api/embed/chat` | Chat qua Embed ID; public có kiểm tra domain |
+| `GET` | `/api/v1/integrations/openapi.json` | Mô tả API cho hệ thống tích hợp (OpenAPI 3.1) |
+| `POST` | `/api/v1/integrations/chat` | Chat từ hệ thống tích hợp bằng thẻ truy cập OAuth 2.0 |
 | `GET` | `/health/live`, `/health/ready` | Endpoint health cơ bản, không xác nhận mọi dịch vụ phụ trợ |
 | `GET/PUT` | `/api/workflow-plugins/settings` | Xem/cấu hình bật workflow |
 | `GET/POST` | `/api/workflow-plugins` | Catalog và import gói (admin) |
@@ -568,7 +678,7 @@ node --require ./tests/helpers/setup_isolated_data.js --test tests/analytics.tes
 
 Các kiểm thử bao gồm phạm vi kho dữ liệu, quyền đọc audit, giải mã token đúng vị trí, tải JSON theo yêu cầu và tải song song các phần độc lập. Script đo trên dữ liệu thật ở mục hiệu suất phía trên là bước đối chiếu bổ sung; không thay thế toàn bộ bộ kiểm thử.
 
-Lần chạy ngày **29/10/2026**: `npm test` **1.119 đạt, 14 bỏ qua, không có lỗi** (1.133 test). Ngày 26/10/2026, nhóm `document` + `routing` của live eval trên Google Gemini đạt **18/18** sau khi cấp quyền tài liệu. Unit test sử dụng fixture/mock, không thay thế nghiệm thu SQL nghiệp vụ, retrieval hoặc provider thật. Test PostgreSQL cần credentials bootstrap và database test riêng:
+Lần chạy ngày **22/12/2026**: **1.898 đạt, 14 bỏ qua, không có lỗi** (1.912 test). Cùng ngày, 23 câu hội thoại thật trên nguồn RFTPMS với Gemini: bản hiện tại đúng **22/23**, bản trước đó 16/23 (mỗi bản chạy một lần). Ngày 26/10/2026, nhóm `document` + `routing` của live eval trên Google Gemini đạt **18/18** sau khi cấp quyền tài liệu. Unit test sử dụng fixture/mock, không thay thế nghiệm thu SQL nghiệp vụ, retrieval hoặc provider thật. Test PostgreSQL cần credentials bootstrap và database test riêng:
 
 ```powershell
 npm run test:storage
@@ -585,6 +695,12 @@ npm test
 Các script bổ sung:
 
 ```powershell
+npm run test:ci                       # npm test + eval:local + eval:sql
+npm run bench -- --groups B6R,B7      # đo harness bằng hợp đồng đã ghi, không gọi model thật (B6R cần nguồn SQL và kết quả đo có sẵn trên máy)
+npm run eval:injection                # chống chèn lệnh qua câu hỏi, tài liệu, liên kết
+npm run eval:sheets                   # hỏi đáp trên bảng tính
+npm run library:summarize             # tóm tắt tài liệu thư viện (gọi model)
+npm run integration:conformance       # kiểm tra tuân thủ chuẩn tích hợp
 npm run eval:local                    # smoke eval protocol/format
 npm run eval:workflows                # regression workflow/template/runtime
 npm run eval:retrieval                # recall@k/MRR truy hồi tài liệu theo chế độ (chỉ đọc, chỉ gọi model nhúng)
@@ -625,7 +741,7 @@ if ($failed.Count -gt 0) {
 }
 ```
 
-Truy hồi tài liệu chạy theo `hiểu câu hỏi -> BGE-M3/Qdrant + BM25 -> RRF -> BGE reranker (tùy chọn) -> đóng gói`. Bộ câu chuẩn `tests/fixtures/retrieval_golden.json` (65 câu, bản nháp chờ duyệt) xác định đoạn đúng bằng cụm bằng chứng, nên không vỡ khi cắt đoạn lại; `tests/fixtures/routing_golden.json` (64 câu) cho định tuyến. Báo cáo ghi vào `data/eval/`:
+Truy hồi tài liệu chạy theo `hiểu câu hỏi -> BGE-M3/Qdrant + BM25 -> RRF -> BGE reranker (tùy chọn) -> đóng gói`. Bộ câu chuẩn `tests/fixtures/retrieval_golden.json` (81 câu, bản nháp chờ duyệt) xác định đoạn đúng bằng cụm bằng chứng, nên không vỡ khi cắt đoạn lại; `tests/fixtures/routing_golden.json` (62 câu) cho định tuyến. Báo cáo ghi vào `data/eval/`:
 
 ```powershell
 npm run eval:retrieval                                        # mọi chế độ: hybrid, lexical, v2_tool, pipeline...
@@ -692,11 +808,12 @@ Trước khi chia sẻ repo hoặc triển khai:
 2. Không commit `.env` và `data/*.json` có dữ liệu thật.
 3. Thay tài khoản/mật khẩu mặc định.
 4. Giới hạn bind/firewall ở localhost hoặc mạng tin cậy.
-5. Hoàn thành Security Gate trong kế hoạch Phase 1-2.
+5. Đặt `INTEGRATION_DEV_MODE=false` và khai báo đúng `INTEGRATION_ISSUER`.
+6. Kiểm tra bài kiểm thử, chú thích và dữ liệu mẫu không chứa giá trị thật của khách hàng.
 
 ## Roadmap
 
-Thứ tự ưu tiên backend hiện tại: **bảo vệ secret/quyền và dữ liệu → ổn định vận hành/đo hiệu năng → chất lượng câu trả lời → mở rộng lưu trữ và worker**. Các Phase dưới đây là định hướng dài hạn, không phải chức năng đã hoàn thành. Việc gần nhất cho RAG nằm ở mục 8 của [docs/RAG_REVIEW_261026.html](docs/RAG_REVIEW_261026.html): duyệt hai bộ câu chuẩn nháp, hiệu chỉnh ngưỡng định tuyến theo dữ liệu thật, chuyển kiểm chứng trích dẫn từ ghi nhận sang sửa/bỏ trích dẫn, thử reranker, OCR.
+Thứ tự ưu tiên backend hiện tại: **bảo vệ secret/quyền và dữ liệu → ổn định vận hành/đo hiệu năng → chất lượng câu trả lời → mở rộng lưu trữ và worker**. Các Phase dưới đây là định hướng dài hạn, không phải chức năng đã hoàn thành. Việc gần nhất cho RAG: duyệt hai bộ câu chuẩn nháp, hiệu chỉnh ngưỡng định tuyến theo dữ liệu thật, chuyển kiểm chứng trích dẫn từ ghi nhận sang sửa/bỏ trích dẫn, thử reranker, OCR.
 
 ### Phase 1 - Nền tảng MVP
 
@@ -705,15 +822,15 @@ Thứ tự ưu tiên backend hiện tại: **bảo vệ secret/quyền và dữ 
 - Hoàn thiện versioning tài liệu và transaction/reconciliation giữa metadata, file và vector.
 - Chunking đã có locator theo page/sheet/section và bộ cắt đoạn `structured-v2`; còn semantic/token-aware chunking.
 - Kiểm chứng trích dẫn: đã kiểm tra số/ngày/mã ở chế độ ghi nhận; còn chặn/sửa và mở đúng vị trí nguồn.
-- Sensitivity-aware routing theo tài liệu đã có (`governedPolicy`); còn circuit breaker cho AI Provider.
+- Sensitivity-aware routing theo tài liệu (`governedPolicy`) và circuit breaker cho AI Provider đã có.
 - Docker Compose và mở rộng kiểm thử triển khai; script backup/restore và automated tests đã có trong repository.
 
 ### Phase 2 - Chất lượng tìm kiếm
 
 - Duyệt và mở rộng golden dataset truy hồi/định tuyến (đã có bản nháp), đưa `eval:retrieval`/`eval:routing` vào CI.
 - Vận hành BGE Reranker service và benchmark so với RRF baseline.
-- Auto Summary và Related Documents.
-- Provider routing, circuit breaker và cost dashboard.
+- Related Documents; tóm tắt tài liệu khi nạp đã có, mặc định tắt.
+- Bật bộ định tuyến model (`ROUTER_MODE=active`) sau giai đoạn chỉ ghi nhận; cost dashboard.
 - Zero-downtime re-embedding, load test và release hardening.
 
 ### Phase 3-4
@@ -725,20 +842,17 @@ Phase 3-4 hiện mới ở mức roadmap; chưa có workflow/task manifest đủ
 
 ## Tài liệu
 
-- [Đánh giá RAG tài liệu, kế hoạch và tiến độ (26/10/2026)](docs/RAG_REVIEW_261026.html)
-- [Rà soát trí tuệ backend AI (26/10/2026)](docs/BACKEND_AI_INTELLIGENCE_REVIEW_261026.html)
-- [Rà soát hệ thống harness và SQL (23/10/2026)](docs/HARNESS_SQL_SYSTEM_REVIEW_20261023.html), [audit harness](docs/HARNESS_FULL_AUDIT_20261023.md)
-- [Chế độ embedding: vector hoặc chỉ từ khóa](docs/EMBEDDING_MODES.md)
-- [Soạn quy trình qua MCP](docs/WORKFLOW_AUTHORING_MCP.md), [MCP quy trình chạy trên máy chủ](docs/WORKFLOW_HOSTED_MCP.md)
-- [Xử lý tệp đính kèm trong chat](docs/CHAT_ATTACHMENT_PROCESSING_PLAN_241026.md), [hiểu hình ảnh trong chat](docs/CHAT_IMAGE_UNDERSTANDING_PLAN_180926.md)
-- [Vai trò và quyền tài khoản](docs/ACCOUNT_ROLES_PERMISSIONS_171026.md), [quyền dữ liệu theo dòng](docs/ROW_LEVEL_DATA_ACCESS_PLAN_241026.md)
-- [Định danh Embed](docs/embed-identity.md)
+- [Hướng dẫn tích hợp vào hệ thống khác](docs/integration/INTEGRATION_GUIDE.md), [mô tả API](docs/integration/openapi.json)
+- Hồ sơ nâng cấp harness: [tóm tắt](docs/harness-upgrade/00-executive-summary.md), [kiến trúc](docs/harness-upgrade/04-proposed-architecture.md), [vận hành](docs/harness-upgrade/10-operations.md), [kết quả đo](docs/harness-upgrade/11-benchmark-results.md), [quyết định thiết kế](docs/harness-upgrade/adr/README.md)
+- Mẫu quy trình: [docs/templates](docs/templates)
+
+Các kế hoạch và báo cáo rà soát cũ (tháng 9–11/2026) đã được bỏ khỏi `docs/`; cần xem lại thì tìm trong lịch sử Git, ví dụ `git log --diff-filter=D --name-only -- docs`.
 
 ## Quy ước đóng góp
 
 - Không đưa secret hoặc dữ liệu SQL thật vào source control.
 - Không dùng dữ liệu giả để biểu diễn trạng thái của SQL source đã kết nối.
-- UI sử dụng Inter và Font Awesome theo quy ước hiện tại.
+- Phông chữ: trang quản trị dùng Be Vietnam Pro, trang chat và khung chat nhúng dùng Inter; biểu tượng dùng Font Awesome.
 - Giữ thay đổi nhỏ, có phạm vi rõ và tránh sửa file không liên quan.
 - Tính năng mới cần có acceptance criteria và test tương ứng.
 - Nếu thay đổi schema, API hoặc security model, cần ghi lại migration/compatibility impact.

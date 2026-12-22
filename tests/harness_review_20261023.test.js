@@ -1,5 +1,5 @@
 'use strict';
-// Regression cases from docs/HARNESS_SQL_SYSTEM_REVIEW_20261023.html. Each
+// Regression cases from the harness and SQL review of 23/10/2026. Each
 // finding is paired with a control so tightening a guard cannot silently turn
 // into rejecting equivalent, correct SQL.
 const test = require('node:test');

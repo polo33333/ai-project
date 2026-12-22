@@ -102,7 +102,7 @@ class RetrievalService {
   }
 
   graphRoute(query) {
-    // Off unless enabled: on the golden set it lowered recall@1 and MRR (docs/RAG_REVIEW_261026.html).
+    // Off unless enabled: on the golden set it lowered recall@1 and MRR (npm run eval:retrieval).
     return process.env.GRAPHRAG_ENABLED === 'true' && /(quan he|lien quan|phu thuoc|anh huong|ket noi|giua|chuoi|tong hop|toan canh|vi sao|nguyen nhan)/.test(normalize(query));
   }
 
