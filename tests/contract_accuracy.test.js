@@ -433,7 +433,9 @@ test('the item an answer named is a condition; its column is found from other ta
   assert.equal(focus.refFrom(carried, 'T_Wifi', shared), 'T_Wifi.WardID->M_Master.Name');
   assert.equal(focus.refFrom(carried, 'T_Post', shared), null);
   const wifi = { kind: 'data', root: 'T_Wifi', context: keep };
-  assert.deepEqual(focus.apply(wards, wifi, 'có bao nhiêu điểm wifi', shared), { stated: true, uses: [{ n: 1, use: 'keep', applied: true }] });
+  const { stated, uses: decided, kept } = focus.apply(wards, wifi, 'có bao nhiêu điểm wifi', shared);
+  assert.deepEqual({ stated, uses: decided }, { stated: true, uses: [{ n: 1, use: 'keep', applied: true }] });
+  assert.deepEqual(kept.map(item => [item.condition.n, item.filters[0].value]), [[1, 'Phường Sài Gòn']], 'for the other tables of the request');
   assert.equal(wifi.filters[0].ref, 'T_Wifi.WardID->M_Master.Name');
   assert.equal(focus.note(wards, wifi, shared), '', 'it is limited to the item');
   // Kept, but this table has no way to it: said, never dropped in silence.
@@ -654,4 +656,105 @@ test('schema retrieval offers every kind the question names before tables that o
   t.mock.method(require(`${root}services/embedding_policy`), 'enabled', () => false);
   const { selectedTables } = await service.buildSchemaContext('có bao nhiêu giấy phép được cấp', { dbSourceId: 's', forceRetrieval: true, question: 'có bao nhiêu giấy phép được cấp' });
   assert.deepEqual(kinds.map(table => table.tableName).filter(name => !selectedTables.includes(name)), []);
+});
+
+// Live 22/12: "nhà mạng nào có nhiều trạm bts nhất" → Viettel, then "giấy phép đc cấp trong tháng này". The plan over
+// all seven kinds of licence was sent back only for what it said about Viettel, and came back with one kind.
+const KINDS = ['T_Telecom', 'T_Postal', 'T_Radio'];
+const inMonth = (value = '2026-12', evidence = 'tháng này') => name => ({ ref: `${name}.LicenseDate`, operator: 'period', value, evidence });
+const ofOperator = (value = 'Viettel') => name => ({ ref: `${name}.OrganizationID->T_Org.MNO`, operator: 'eq', value, evidence: value.toLowerCase() });
+const overKinds = (filters, extra = {}) => ({ kind: 'data', root: KINDS[0], operation: 'aggregate', measures: [count], filters: filters.map(filter => filter(KINDS[0])),
+  also: KINDS.slice(1).map(name => ({ root: name, measures: [count], filters: filters.map(filter => filter(name)) })), ...extra });
+const conditionsOf = queries => queries.map(sql => ({ table: sql.match(/FROM \[dbo\]\.\[(\w+)\]/)[1], from: sql.match(/>= '(\d{4}-\d{2})/)?.[1] || null, name: sql.match(/= N'([^']+)'/)?.[1] || null }));
+const allLimited = (from, name = null) => KINDS.map(table => ({ table, from, name }));
+
+test('a plan sent back for its context keeps every kind, however the model answers', async t => {
+  const question = 'giấy phép đc cấp trong tháng này', plan = overKinds([inMonth()]);
+  const oneKind = context => ({ kind: 'data', root: 'T_Telecom', operation: 'aggregate', followup: true, measures: [count], filters: [inMonth()('T_Telecom')], context });
+  for (const second of [oneKind(drop), { kind: 'data', context: drop }]) {
+    const { result, prompts, queries, stages, steps } = await ask(t, { question, turns: [topTurn()], contracts: [plan, second] });
+    assert.equal(stages.length, 2);
+    assert.match(prompts[1], /V2_CONTEXT_UNSTATED[\s\S]*send only kind=data and context/);
+    assert.deepEqual(conditionsOf(queries), allLimited('2026-12'));
+    assert.match(result.reply, /^Tìm thấy dữ liệu trong tháng 12\/2026 ở 3\/3 loại:/);
+    assert.deepEqual(steps.find(step => step.type === 'V2_PLAN_KEPT').roots, KINDS);
+  }
+  // Kept instead: Viettel limits every kind, not only the first.
+  for (const second of [oneKind(keep), { kind: 'data', context: keep }]) {
+    const { result, queries } = await ask(t, { question, turns: [topTurn()], contracts: [plan, second] });
+    assert.deepEqual(conditionsOf(queries), allLimited('2026-12', 'Viettel'));
+    assert.match(result.reply, /^Tìm thấy dữ liệu của nhà mạng Viettel trong tháng 12\/2026 ở 3\/3 loại:/);
+  }
+});
+
+test('a plan that was kept is stored: the same question asks the model nothing', async t => {
+  pipeline.contractCache.clear();
+  t.after(() => pipeline.contractCache.clear());
+  const question = 'giấy phép đc cấp trong tháng này', turns = [topTurn()];
+  const first = await ask(t, { question, turns, contracts: [overKinds([inMonth()]), { kind: 'data', context: drop }], cache: 'on' });
+  const second = await ask(t, { question, turns, contracts: [], cache: 'on' });
+  assert.deepEqual([first.stages.length, second.stages.length], [2, 0]);
+  assert.deepEqual(second.queries, first.queries);
+});
+
+test('a correction to the first kind does not lose the others; a correction to them may', async t => {
+  const question = 'giấy phép cấp trong tháng này', month = inMonth();
+  const wrong = overKinds([month], { filters: [{ ...month('T_Telecom'), ref: 'T_Telecom.IssueDate' }] });
+  const { also, ...right } = overKinds([month]);
+  const kept = await ask(t, { question, contracts: [wrong, right] });
+  assert.deepEqual(conditionsOf(kept.queries), allLimited('2026-12'));
+  const part = overKinds([month]); part.also[0].filters[0].ref = 'T_Postal.IssueDate';
+  const left = await ask(t, { question, contracts: [part, right] });
+  assert.deepEqual(conditionsOf(left.queries), [{ table: 'T_Telecom', from: '2026-12', name: null }]);
+});
+
+test('a whole answer, a new value or a table that reaches the condition is used as sent', () => {
+  const { settle } = require(`${root}agent/pipeline/conversation_context`);
+  const context = require(`${root}agent/pipeline/conversation_context`), catalog = catalogOf(['T_Telecom', 'T_BTS', 'T_Tech', 'T_Org']);
+  const scope = context.read([topTurn()]), plan = overKinds([inMonth()]);
+  const go = (answer, sent = plan, code = 'V2_CONTEXT_UNSTATED') => settle({ plan: sent, code, checked: false }, answer, scope, catalog).contract;
+  const whole = overKinds([inMonth()], { context: drop, output: { chart: 'bar' } });
+  assert.equal(go(whole), whole);
+  const clarify = { kind: 'clarify', clarification: 'x' };
+  assert.equal(go(clarify), clarify);
+  const other = { kind: 'data', root: 'T_Telecom', operation: 'aggregate', measures: [count], filters: [ofOperator('Mobifone')('T_Telecom')], context: [{ n: 1, use: 'replace' }] };
+  assert.deepEqual(go(other).filters, other.filters);
+  assert.deepEqual(go(other).also, plan.also, 'the other kinds are carried over and follow the new value (limitPart)');
+  // Organisations are not reached from this table, the answer names one that does.
+  const loose = { kind: 'data', root: 'T_Loose', operation: 'aggregate', measures: [count], limit: 5 }, reaches = { kind: 'data', root: 'T_BTS', operation: 'aggregate', measures: [count], context: keep };
+  assert.equal(go(reaches, loose), reaches);
+});
+
+test('a follow-up on several kinds changes all of them', async t => {
+  const turn = (question, filters) => ({ question, status: 'SUCCESS', dbSourceId: 's', reply: 'x', contract: overKinds(filters), result: { rowCount: 1, columns: ['Số bản ghi'], preview: [[3]] } });
+  const month = turn('giấy phép cấp tháng này', [inMonth()]), operator = turn('giấy phép của viettel', [ofOperator()]), both = turn('giấy phép của viettel cấp tháng này', [inMonth(), ofOperator()]);
+  const next = (question, before, contract) => ask(t, { question, turns: [before], contracts: [{ kind: 'data', followup: true, ...contract }] });
+  const later = await next('còn tháng trước thì sao', month, { context: [{ n: 1, use: 'replace' }], filters: [inMonth('2026-11', 'tháng trước')('T_Telecom')] });
+  assert.deepEqual(conditionsOf(later.queries), allLimited('2026-11'));
+  assert.match(later.result.reply, /^Tìm thấy dữ liệu trong tháng 11\/2026 ở 3\/3 loại:/);
+  assert.deepEqual(later.result.contract.also.map(part => part.filters[0].value), ['2026-11', '2026-11'], 'the question after this one reads what was asked');
+  const another = await next('còn mobifone thì sao', operator, { context: [{ n: 1, use: 'replace' }], filters: [ofOperator('Mobifone')('T_Telecom')] });
+  assert.deepEqual(conditionsOf(another.queries), allLimited(null, 'Mobifone'));
+  const added = await next('chỉ của viettel thôi', month, { context: keep, filters: [ofOperator()('T_Telecom')] });
+  assert.deepEqual(conditionsOf(added.queries), allLimited('2026-12', 'Viettel'));
+  const everyone = await next('tính cho tất cả doanh nghiệp', both, { context: [{ n: 1, use: 'keep' }, { n: 2, use: 'drop', evidence: 'tất cả doanh nghiệp' }] });
+  assert.deepEqual(conditionsOf(everyone.queries), allLimited('2026-12'));
+});
+
+test('a kind with its own date, its own limit or no such column', () => {
+  const { limitPart, partNote } = require(`${root}agent/pipeline/conversation_context`), catalog = catalogOf(['T_Telecom', 'T_Postal', 'T_BTS', 'T_Org']);
+  const day = (ref, value) => ({ ref, operator: 'period', value, evidence: 'x' });
+  const before = { root: 'T_Telecom', filters: [day('T_Telecom.LicenseDate', '2026-12')] }, now = { root: 'T_Telecom', filters: [day('T_Telecom.LicenseDate', '2026-11')] };
+  // The other table held the same period on another column, written as a range: the new one goes there too.
+  const range = { root: 'T_Postal', filters: [{ ref: 'T_Postal.CreatedDate', operator: 'gte', value: '2026-12-01' }, { ref: 'T_Postal.CreatedDate', operator: 'lt', value: '2027-01-01' }] };
+  assert.deepEqual(limitPart(range, now, catalog, { before }), []);
+  assert.deepEqual(range.filters.map(item => [item.ref, item.value]), [['T_Postal.CreatedDate', '2026-11']]);
+  // A limit only the first table had stays its own while it does not change.
+  const free = { root: 'T_Postal', filters: [] };
+  assert.deepEqual([limitPart(free, before, catalog, { before }), free.filters], [[], []]);
+  // Stations have no licence date: the answer says so.
+  const stations = { root: 'T_BTS', filters: [] };
+  const limits = limitPart(stations, now, catalog, { before });
+  assert.deepEqual([limits, stations.filters], [['Ngày cấp giấy phép = 2026-11'], []]);
+  assert.equal(partNote([{ label: 'Trạm BTS', limits }, { label: 'Tuyến cáp', limits }]), 'Chưa giới hạn được theo Ngày cấp giấy phép = 2026-11 ở: Trạm BTS, Tuyến cáp.');
 });

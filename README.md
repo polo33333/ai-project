@@ -680,7 +680,7 @@ node --require ./tests/helpers/setup_isolated_data.js --test tests/analytics.tes
 
 Các kiểm thử bao gồm phạm vi kho dữ liệu, quyền đọc audit, giải mã token đúng vị trí, tải JSON theo yêu cầu và tải song song các phần độc lập. Script đo trên dữ liệu thật ở mục hiệu suất phía trên là bước đối chiếu bổ sung; không thay thế toàn bộ bộ kiểm thử.
 
-Lần chạy ngày **22/12/2026**: **1.914 đạt, 14 bỏ qua, không có lỗi** (1.928 test). Cùng ngày, 23 câu hội thoại thật trên nguồn RFTPMS với Gemini: bản hiện tại đúng **22/23**, bản trước đó 16/23 (mỗi bản chạy một lần). Ngày 26/10/2026, nhóm `document` + `routing` của live eval trên Google Gemini đạt **18/18** sau khi cấp quyền tài liệu. Unit test sử dụng fixture/mock, không thay thế nghiệm thu SQL nghiệp vụ, retrieval hoặc provider thật. Test PostgreSQL cần credentials bootstrap và database test riêng:
+Lần chạy ngày **22/12/2026**: **1.920 đạt, 14 bỏ qua, không có lỗi** (1.934 test). Cùng ngày, 23 câu hội thoại thật trên nguồn RFTPMS với Gemini: bản hiện tại đúng **22/23**, bản trước đó 16/23 (mỗi bản chạy một lần). Ngày 26/10/2026, nhóm `document` + `routing` của live eval trên Google Gemini đạt **18/18** sau khi cấp quyền tài liệu. Unit test sử dụng fixture/mock, không thay thế nghiệm thu SQL nghiệp vụ, retrieval hoặc provider thật. Test PostgreSQL cần credentials bootstrap và database test riêng:
 
 ```powershell
 npm run test:storage

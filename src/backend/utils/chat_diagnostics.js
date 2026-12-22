@@ -61,7 +61,10 @@ function buildChatDiagnostics(trace) {
       ...(step.type === 'PROVIDER_ERROR' ? { status: step.status, error: step.error } : {}),
       ...(step.type === 'CHART_OUTPUT_FAILED' ? { code: step.code } : {}),
       // Why a v2 contract was refused or the pipeline fell back: the code and a short reason.
-      ...(['V2_CONTRACT_REJECTED', 'V2_FALLBACK'].includes(step.type) ? { code: step.code, detail: step.detail, ...(step.details ? { details: step.details } : {}), ...(step.received ? { received: step.received } : {}) } : {}),
+      ...(['V2_CONTRACT_REJECTED', 'V2_FALLBACK'].includes(step.type) ? { code: step.code, detail: step.detail, ...(step.details ? { details: step.details } : {}), ...(step.received ? { received: step.received } : {}), ...(step.roots ? { roots: step.roots } : {}) } : {}),
+      // What a follow-up kept of the last request, and a plan that was kept when only one point of it was sent back.
+      ...(step.type === 'V2_CONTEXT' ? { uses: (step.uses || []).map(({ n, use, applied, unplaced }) => ({ n, use, applied, ...(unplaced ? { unplaced } : {}) })) } : {}),
+      ...(step.type === 'V2_PLAN_KEPT' ? { roots: step.roots } : {}),
       ...(['WORKFLOW_PREFERENCE_REVIEWED','WORKFLOW_PREFERENCE_UNAVAILABLE'].includes(step.type)
         ? { selectedTemplateId: step.selectedTemplateId, code: step.code } : {}),
       ...(step.type === 'CONTEXT_COMPACTED' ? { stage: step.stage, beforeTokensEstimated: step.beforeTokensEstimated,

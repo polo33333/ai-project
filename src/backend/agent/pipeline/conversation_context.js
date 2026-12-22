@@ -123,19 +123,22 @@ function refFrom(focus, rootName, catalog) {
   return through.length === 1 ? `${through[0].fromTable}.${through[0].pairs[0].source}->${focus.ref.includes('.') && head.includes('.') ? focus.ref : `${focus.root}.${focus.ref}`}` : null;
 }
 
-// The condition's column for this contract, or null. A business date moves to the business date of the new table.
-function place(condition, state, contract, catalog) {
-  const root = catalogApi.table(catalog, contract.root), before = catalogApi.table(catalog, state.root);
-  if (!root || !condition.ref) return null;
-  const ref = refFrom({ ref: condition.ref, root: state.root }, root.tableName, catalog);
+// A column of one table as a contract over another table names it, or null. A business date moves to the
+// business date of the new table.
+function moveRef(from, fromRoot, toRoot, catalog) {
+  const root = catalogApi.table(catalog, toRoot), before = catalogApi.table(catalog, fromRoot);
+  if (!root || !from) return null;
+  const ref = refFrom({ ref: from, root: fromRoot }, root.tableName, catalog);
   if (ref) return ref;
-  if (!before || condition.ref.includes('->')) return null;
-  const name = condition.ref.split('.').pop();
+  if (!before || from.includes('->')) return null;
+  const name = from.split('.').pop();
   if (before.dateColumn && root.dateColumn && key(before.dateColumn) === key(name)) return `${root.tableName}.${root.dateColumn}`;
   // "Ngày cấp giấy phép" of another kind of licence: the date column of the same name.
   const same = root.columns.get(key(name));
   return same && /date|time/.test(same.type) && /date|time/.test(before.columns.get(key(name))?.type || '') ? `${root.tableName}.${same.name}` : null;
 }
+// The condition's column for this contract, or null.
+const place = (condition, state, contract, catalog) => moveRef(condition.ref, state.root, contract.root, catalog);
 
 // Whether one of these refs is the condition's column.
 function touches(condition, state, contract, catalog, refs) {
@@ -215,11 +218,12 @@ const quoted = (evidence, question) => Boolean(fold(evidence)) && fold(question)
 const rejected = (code, detail) => Object.assign(new Error(`${code}: ${detail}`), { code });
 
 // Puts the model's decisions in the contract. strict: the first answer, which may be sent back once.
-// → { stated, uses } where stated tells that every condition was decided.
+// → { stated, uses, kept } where stated tells that every condition was decided, and kept holds the limits that
+// go on, for the other tables of the request (limitPart).
 function apply(state, contract, question, catalog, { strict = true } = {}) {
-  const entries = new Map((contract.context || []).map(item => [item.n, item]));
+  const entries = new Map((contract.context || []).map(item => [item.n, item])), kept = [];
   delete contract.context;
-  if (!state || contract.kind !== 'data') return { stated: false, uses: [] };
+  if (!state || contract.kind !== 'data') return { stated: false, uses: [], kept };
   if (!contract.root && (contract.followup || [...entries.values()].some(item => item.use === 'keep'))) contract.root = state.root;
   const evidence = question.slice(0, 200).trim(), uses = [];
   const missing = [], unquoted = [];
@@ -248,9 +252,11 @@ function apply(state, contract, question, catalog, { strict = true } = {}) {
     contract.followup = true;
     if (!ref && open) done.unplaced = true;
     // Another value on the same column, or a breakdown by it: the question replaced it or asks about all of them.
-    if (!ref || (own.length && !repeats) || (!own.length && touches(condition, state, contract, catalog, groupRefs(contract, state)))) continue;
-    const kept = condition.filters.map(filter => condition.item ? { ref, operator: 'eq', value: condition.item, evidence, fromResult: true } : { ...filter, ref, inherited: true });
-    contract.filters = [...(contract.filters || []).filter(filter => !own.includes(filter)), ...kept];
+    if ((own.length && !repeats) || (!own.length && touches(condition, state, contract, catalog, groupRefs(contract, state)))) continue;
+    const limits = condition.filters.map(filter => condition.item ? { operator: 'eq', value: condition.item, evidence, fromResult: true } : { ...filter, inherited: true });
+    kept.push({ condition, filters: limits });
+    if (!ref) continue;
+    contract.filters = [...(contract.filters || []).filter(filter => !own.includes(filter)), ...limits.map(filter => ({ ...filter, ref }))];
     done.applied = true;
   }
   if (strict && missing.length) throw rejected('V2_CONTEXT_UNSTATED', `the last request was limited to ${missing.map(condition => `${condition.n}: ${textOf(condition, state, catalog)}`).join('; ')}, `
@@ -260,7 +266,81 @@ function apply(state, contract, question, catalog, { strict = true } = {}) {
   const replaced = uses.filter(item => item.use === 'replace');
   if (strict && replaced.length && !(contract.filters || []).some(filter => !filter.inherited && !filter.fromResult)) throw rejected('V2_CONTEXT_VALUE_MISSING',
     `context replaces condition ${replaced.map(item => item.n).join(', ')}, but no filter gives the new value. Add that filter, or set use to keep or drop`);
-  return { stated: state.conditions.every(condition => entries.has(condition.n)), uses };
+  return { stated: state.conditions.every(condition => entries.has(condition.n)), uses, kept };
+}
+
+// ── a plan that was sent back ──────────────────────────────────────────────────
+const partsOf = contract => [contract, ...(contract.also || [])];
+const filled = value => value !== undefined && value !== null && value !== '' && !(typeof value === 'object' && !Object.keys(value).length);
+const valuesIn = contract => new Set(partsOf(contract).flatMap(part => part.filters || []).flatMap(valuesOf).map(fold));
+
+// The model answers a rejection with a whole new contract, and may leave out parts nothing was wrong with (live
+// 22/12: "giấy phép cấp trong tháng này", sent back only for what it said about Viettel, came back with one of its
+// seven kinds of licence). plan: what was sent back; code: why; checked: the other tables had been checked too.
+// → { contract, before }: the contract to go on with, and the one its other tables are carried over from.
+function settle({ plan, code, checked }, answer, state, catalog) {
+  if (plan?.kind !== 'data' || answer.kind !== 'data') return { contract: answer };
+  if (String(code).startsWith('V2_CONTEXT_') && state) {
+    // Only the decision about CONTEXT was asked for: it goes into the plan when the answer holds less than the plan.
+    const said = answer.context || [], given = valuesIn(answer), had = valuesIn(plan);
+    const names = contract => partsOf(contract).map(part => key(part.root)), answered = names(answer);
+    const less = Object.keys(plan).some(field => !['kind', 'context', 'followup', 'filters'].includes(field) && filled(plan[field]) && !filled(answer[field]))
+      || names(plan).some(name => !answered.includes(name)) || (plan.breakdowns?.length || 0) > (answer.breakdowns?.length || 0) || [...had].some(value => !given.has(value));
+    const replaced = said.some(item => item.use === 'replace') && [...given].some(value => !had.has(value));
+    // Another table was chosen because the first one cannot be limited by what is kept.
+    const reached = answer.root && key(answer.root) !== key(plan.root || state.root) && state.conditions.some(condition => said.some(item => item.n === condition.n && item.use === 'keep')
+      && !place(condition, state, { root: plan.root || state.root }, catalog) && place(condition, state, answer, catalog));
+    if (less && !replaced && !reached)
+      return { contract: { ...structuredClone(plan), context: [...new Map([...(plan.context || []), ...said].map(item => [item.n, item])).values()] } };
+  }
+  // Another correction to the first table: the other tables were not what it was about.
+  if (!checked && plan.also?.length && !answer.also?.length && answer.operation === 'aggregate' && plan.operation === 'aggregate' && answer.root && key(answer.root) === key(plan.root))
+    return { contract: { ...answer, also: structuredClone(plan.also) }, before: plan };
+  return { contract: answer };
+}
+
+// ── the other tables of one request ────────────────────────────────────────────
+// The filters of a contract, one entry per column.
+function byColumn(filters, root, catalog) {
+  const columns = [];
+  for (const filter of filters || []) {
+    const known = columns.find(item => fold(withTable(item.ref, root)) === fold(withTable(filter.ref, root)) || normalizer.sameColumn(item.ref, filter.ref, catalog, root));
+    if (known) known.filters.push(filter); else columns.push({ ref: filter.ref, filters: [filter] });
+  }
+  return columns;
+}
+// What the filters of one column say, whatever way a period is written.
+function limitOf(filters) {
+  const range = normalizer.rangeOf(filters);
+  return range ? `${range.from}..${range.to}` : filters.map(filter => `${filter.operator}:${valuesOf(filter).map(fold).sort().join('|')}`).sort().join(';');
+}
+
+// A request over several tables ("giấy phép": one count per kind) is limited in all of them like in the first one.
+// part: the full contract of another table, changed in place. kept: what goes on from the last request (apply).
+// before: the contract these other tables were carried over from; they then follow what changed in the first table
+// ("còn tháng trước thì sao" left six of seven kinds at this month). → the limits this table has no column for.
+function limitPart(part, contract, catalog, { state = null, kept = [], before = null } = {}) {
+  let own = byColumn(part.filters, part.root, catalog);
+  const missing = [], groups = (part.groupBy || []).map(item => item.ref);
+  const onColumn = (ref, other) => other === ref || normalizer.sameColumn(other, ref, catalog, part.root);
+  const add = (filters, ref, text) => {
+    if (own.some(item => limitOf(item.filters) === limitOf(filters))) return;
+    if (!ref) { missing.push(text); return; }
+    if (!own.some(item => onColumn(ref, item.ref)) && !groups.some(group => onColumn(ref, group))) own.push({ ref, filters: filters.map(filter => ({ ...filter, ref })) });
+  };
+  if (before) {
+    const earlier = byColumn(before.filters, before.root, catalog).map(item => ({ ...item, twin: own.find(other => limitOf(other.filters) === limitOf(item.filters)) }));
+    own = own.filter(item => !earlier.some(other => other.twin === item));
+    for (const now of byColumn(contract.filters, contract.root, catalog)) {
+      const then = earlier.find(item => normalizer.sameColumn(item.ref, now.ref, catalog, before.root, contract.root));
+      // A limit of the first table alone stays its own until the question changes it.
+      if (then && !then.twin && limitOf(then.filters) === limitOf(now.filters)) continue;
+      const ref = then?.twin ? then.twin.ref : moveRef(withTable(now.ref, contract.root), contract.root, part.root, catalog);
+      add(now.filters, ref, textOf({ ref: withTable(now.ref, contract.root), filters: now.filters }, { root: contract.root }, catalog));
+    }
+  } else for (const { condition, filters } of kept) add(filters, moveRef(condition.ref, state.root, part.root, catalog), textOf(condition, state, catalog));
+  part.filters = own.flatMap(item => item.filters);
+  return missing;
 }
 
 // A follow-up whose figures are no longer limited to what the user was looking at says so.
@@ -273,4 +353,10 @@ function note(state, contract, catalog, uses = []) {
   return [lost.length ? `Dữ liệu này chưa giới hạn được theo ${lost.map(condition => textOf(condition, state, catalog)).join('; ')}.` : '', names.length ? `Số liệu này tính chung, không riêng ${names.join(', ')}.` : '', others.length ? `Số liệu này không còn giới hạn theo ${[...new Set(others)].join(', ')}.` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { keepAsk, read, prompt, definition, choose, apply, note, refFrom };
+// left: [{ label, limits }], the other tables that could not be limited as the first one.
+function partNote(left) {
+  const limits = [...new Set(left.flatMap(item => item.limits))];
+  return limits.map(limit => `Chưa giới hạn được theo ${limit} ở: ${left.filter(item => item.limits.includes(limit)).map(item => item.label).join(', ')}.`).join(' ');
+}
+
+module.exports = { keepAsk, read, prompt, definition, choose, apply, settle, limitPart, note, partNote, refFrom };

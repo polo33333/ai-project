@@ -78,6 +78,9 @@ function hint(error, contract = {}, catalog, { followup = false } = {}) {
           + `${root?.dateColumn ? ` (the business date is ${root.tableName}.${root.dateColumn})` : ''}, never on an ID column.`;
       return 'A code or name never matches a numeric ID column: filter the lookup column that holds it ("Root.FKColumn->CodeColumn").';
     }
+    case 'V2_CONTEXT_UNSTATED': case 'V2_CONTEXT_DROP_UNQUOTED':
+      return 'The rest of that contract is right and the backend keeps it: for use=keep or use=drop send only kind=data and context. '
+        + 'For use=replace send the whole contract again with the new value, every also[] and breakdowns[] entry included.';
     case 'V2_FILTER_VALUE_REQUIRED':
       return `The filter on ${detail} has no value. eq/ne/contains need value and in/notIn need values, quoted from QUESTION. `
         + '"theo X" / "by X" asks to group by X (groupBy), not to filter it: remove a filter the question gives no value for.';

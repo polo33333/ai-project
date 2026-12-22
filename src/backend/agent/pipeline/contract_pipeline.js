@@ -471,8 +471,18 @@ async function answerQuestion({ question, plan, context, toolContext, dispatch, 
   let contract, compiled, parts = [], views = [], lastError, attempts = 2;
   // reuse: the model's last answer, checked once more after the tables it named were loaded (no
   // model call). unseen: tables loaded since the model last saw the catalog, for the repair round.
-  let reuse = null, unseen = [], firstKey = null, planned = null;
-  let answeredChoice = false, contextUses = [];
+  let reuse = null, unseen = [], firstKey = null, planned = null, fromCache = false;
+  let answeredChoice = false, contextUses = [], contextKept = [];
+  // rejected: the plan that was sent back, as the model wrote it. carriedFrom: the contract also[] was taken over from.
+  // unlimited: the other tables that have no column for a limit of the first one.
+  let rejected = null, carriedFrom = null, unlimited = [];
+  const limitedPart = part => {
+    const full = alsoContract(part, contract, catalog), given = JSON.stringify(full.filters);
+    const limits = conversationContext.limitPart(full, contract, catalog, { state: scope, kept: contextKept, before: carriedFrom });
+    if (limits.length) unlimited.push({ label: catalogApi.table(catalog, full.root)?.label || full.root, limits });
+    if (JSON.stringify(full.filters) !== given) part.filters = full.filters; // the next question reads what was asked
+    return full;
+  };
   let spelling = []; // names the answer says it read differently from how they were typed
   // The catalog table an earlier attempt named as root. Live B6R 20/12: the
   // first contract (schema error in other fields) named T_Wifi, the repair left root out, and the
@@ -487,10 +497,12 @@ async function answerQuestion({ question, plan, context, toolContext, dispatch, 
     // turns, question): the same prompt reuses the stored answer instead of asking the model again.
     // The stored contract is compiled, checked and executed like a fresh one.
     const recheck = reuse;
-    reuse = null; spelling = [];
+    reuse = null; spelling = []; carriedFrom = null; unlimited = [];
+    let partsChecked = false;
     const cacheKey = !attempt && !recheck && !pendingInput ? contractCache.key(toolContext.modelDestination?.id, messages, cacheScope(catalog)) : null;
     if (cacheKey) firstKey = cacheKey;
     const cached = cacheKey ? contractCache.get(cacheKey) : null;
+    if (!recheck) fromCache = Boolean(cached);
     if (cached) {
       step('V2_CONTRACT_CACHE', { hit: true });
       emitProgress(onProgress, { type: 'plan_cached', label: 'Dùng lại kế hoạch truy vấn đã lưu', status: 'done', icon: 'brain' });
@@ -519,15 +531,23 @@ async function answerQuestion({ question, plan, context, toolContext, dispatch, 
         answeredChoice = true; answered.question = question;
         if (!recheck) step('V2_CHOICE_ACCEPTED', { root: contract.root || null });
       }
+      if (rejected && !chosen) {
+        const settled = conversationContext.settle(rejected, contract, scope, catalog);
+        if (settled.contract !== contract) {
+          contract = settled.contract; carriedFrom = settled.before || null;
+          if (!recheck) step('V2_PLAN_KEPT', { attempt, roots: rootsOf(contract) });
+        }
+      }
       if (attempt && contract.kind === 'data' && !contract.root && earlierRoot) {
         contract.root = earlierRoot;
         step('V2_ROOT_CARRIED', { attempt, root: earlierRoot });
       }
-      const decided = conversationContext.apply(scope, contract, question, catalog, { strict: !attempt });
-      contextUses = decided.uses;
+      planned = structuredClone(contract);
+      // A stored plan has passed before: it is not sent back for its context.
+      const decided = conversationContext.apply(scope, contract, question, catalog, { strict: !attempt && !fromCache });
+      contextUses = decided.uses; contextKept = decided.kept;
       if (scope && decided.uses.length && !recheck) step('V2_CONTEXT', { uses: decided.uses });
       noteRoot(contract);
-      planned = structuredClone(contract);
       // Contract checks live in agent/validators/contract_checks.js, run here stage by stage.
       checks.run('routing', { contract, question, previous, forecast });
       const strong = signal?.strength === 'strong';
@@ -603,6 +623,7 @@ async function answerQuestion({ question, plan, context, toolContext, dispatch, 
       if (refRoot && catalogApi.key(refRoot) !== catalogApi.key(previous?.contract?.root)) { contract.root = refRoot; step('V2_ROOT_FROM_REFS', { root: refRoot }); }
       const filled = completeFollowup(contract, previous, question);
       if (filled.length) step('V2_FOLLOWUP_COMPLETED', { fields: filled });
+      if (filled.includes('also')) carriedFrom = previous.contract;
       // Set before the checks below, which all start from the root table.
       const inferredRoot = metricRoot(contract, catalog);
       if (inferredRoot) { contract.root = inferredRoot; step('V2_ROOT_FROM_METRIC', { root: inferredRoot }); }
@@ -655,8 +676,8 @@ async function answerQuestion({ question, plan, context, toolContext, dispatch, 
       };
       const main = await compileSpelled(contract.exportLimit ? { ...contract, limit: 1000 } : contract);
       checks.run('compiled', { contract, main, question });
-      parts = [];
-      for (const part of contract.also || []) parts.push(await compileSpelled(alsoContract(part, contract, catalog)));
+      parts = []; partsChecked = true;
+      for (const part of contract.also || []) parts.push(await compileSpelled(limitedPart(part)));
       views = [];
       for (const view of contract.breakdowns || []) views.push(await compileSpelled(breakdownContract(view, contract)));
       checks.run('period', { requestTime, forecasting, main, parts });
@@ -709,7 +730,8 @@ async function answerQuestion({ question, plan, context, toolContext, dispatch, 
       // The reason is bounded; added catalog lines are kept whole.
       const [reason, ...addedCatalog] = String(error.message).split('\nAdditional catalog:\n');
       const advice = require('./repair_hints').hint(error, contract, catalog, { followup: Boolean(turns.length || previous) });
-      step('V2_CONTRACT_REJECTED', { attempt, code: error.code || 'V2_CONTRACT_INVALID', detail: String(error.message).slice(0, 300), ...(error.details ? { details: error.details } : {}),
+      rejected = error.code === 'V2_CONTRACT_INVALID' ? null : { plan: planned, code: error.code, checked: partsChecked };
+      step('V2_CONTRACT_REJECTED', { attempt, code: error.code || 'V2_CONTRACT_INVALID', roots: rootsOf(contract), detail: String(error.message).slice(0, 300), ...(error.details ? { details: error.details } : {}),
         ...(error.received ? { received: error.received } : {}), ...(advice ? { hinted: true } : {}) });
       emitProgress(onProgress, { type: 'compile_failed', status: 'warning', icon: 'wrench',
         label: `Kế hoạch chưa qua kiểm tra (${error.code || 'V2_CONTRACT_INVALID'})${attempt + 1 < attempts ? ', đang sửa' : ''}` });
@@ -787,7 +809,8 @@ async function answerQuestion({ question, plan, context, toolContext, dispatch, 
         if (change) { filter.resolvedFrom = filter.value; filter.value = change.to; }
       }
       const options = { question, previousQuestion: previousQuestions, resultValues, today: requestTime?.today };
-      parts = (contract.also || []).map(part => compile(alsoContract(part, contract, catalog), catalog, options));
+      unlimited = [];
+      parts = (contract.also || []).map(part => compile(limitedPart(part), catalog, options));
       views = (contract.breakdowns || []).map(view => compile(breakdownContract(view, contract), catalog, options));
       spelling.push(...resolved.changes.filter(item => item.spelled));
     }
@@ -856,6 +879,7 @@ async function answerQuestion({ question, plan, context, toolContext, dispatch, 
   if (excluded.missing.length) reply += `\n\nKhông tìm thấy ${excluded.missing.map(value => `“${value}”`).join(', ')} trong dữ liệu nên không có bản ghi nào bị loại trừ.`;
   const general = answeredChoice ? '' : conversationContext.note(scope, contract, catalog, contextUses);
   if (general) reply += `\n\n${general}`;
+  if (parts.length && unlimited.length) reply += `\n\n${conversationContext.partNote(unlimited)}`;
   // Words the model set aside are never dropped in silence.
   const unused = require('./coverage').ignored(contract, question, catalog);
   if (lookup) for (const item of dataLookup.unused(contract, found, catalog)) if (!answeredChoice && !unused.some(term => term.toLowerCase().includes(item.words))) unused.push(item.words);
@@ -1282,6 +1306,9 @@ function noMatch(compiled, rows = []) {
 }
 
 // A contract as the model may write it: resolvedFrom is the backend's own note of the words the user typed.
+// The tables a contract names, for the turn log.
+const rootsOf = contract => [contract, ...(contract?.also || [])].map(part => part?.root).filter(Boolean).slice(0, 8);
+
 function forModel(contract) {
   return contract && JSON.parse(JSON.stringify(contract, (name, value) => name === 'resolvedFrom' ? undefined : value));
 }
@@ -1347,6 +1374,15 @@ function commonScope(flows) {
   return tails.size === 1 ? [...tails][0] : null;
 }
 
+// The conditions of one flow as words, its period last and without its column; null when they do not read well.
+function conditionWords(compiled) {
+  const period = text => scopeWords.rangeWords(String(text).replace(/^[^:]*:\s*/, ''))?.replace(/^là /, 'ngày ');
+  const dates = compiled.scope.filter(period), others = compiled.scope.filter(text => !period(text));
+  const said = others.length ? scopeWords.words({ ...compiled, scope: others }) : null;
+  if (dates.length > 1 || (others.length && (!said || said.notes.length))) return null;
+  return `${said ? said.after('với') : ''}${dates.length ? ` ${period(dates[0])}` : ''}`;
+}
+
 // Several kinds counted the same way ("công ty X có giấy phép gì": one count per kind of licence): one
 // short answer naming the kinds found and those with none, instead of a section per kind. Null unless
 // every flow succeeded with a single COUNT and no grouping.
@@ -1365,10 +1401,18 @@ function countSummary(flows, name) {
   const value = shared.replace(/^(?:chứa|=|:)\s*/, '');
   // A searched name reads "khớp “eco”"; a period or other condition is put in brackets.
   const period = scopeWords.rangeWords(value)?.replace(/^là /, 'ngày ');
-  const about = !shared ? '' : period ? ` ${period}` : /^(?:chứa|=)/.test(shared) ? ` khớp “${value.replace(/^"|"$/g, '')}”` : ` (${value})`;
+  // Several conditions: "của nhà mạng Viettel trong tháng 12/2026", when every flow says the same.
+  const phrases = new Set(flows.map(({ compiled }) => compiled.scope.length > 1 ? conditionWords(compiled) : null));
+  const phrase = phrases.size === 1 ? [...phrases][0] : null;
+  const about = phrase ? phrase : !shared ? '' : period ? ` ${period}` : /^(?:chứa|=)/.test(shared) ? ` khớp “${value.replace(/^"|"$/g, '')}”` : ` (${value})`;
   const format = value => new Intl.NumberFormat('vi-VN').format(value);
   const found = counts.filter(item => item.value > 0), none = counts.filter(item => item.value === 0);
-  const scope = shared ? '' : `\n\nPhạm vi: ${flows.map(({ compiled }) => compiled.scope.join('; ')).filter(Boolean).join(' | ')}.`;
+  const kinds = new Map(); // conditions → the flows they hold for
+  for (const [index, { compiled }] of flows.entries()) {
+    const text = compiled.scope.map(scopeWords.note).join('; ');
+    if (text) kinds.set(text, [...(kinds.get(text) || []), counts[index].label]);
+  }
+  const scope = shared || phrase || !kinds.size ? '' : `\n\nPhạm vi: ${[...kinds].map(([text, labels]) => `${text} (${labels.join(', ')})`).join(' | ')}.`;
   if (!found.length) return `Không tìm thấy dữ liệu nào${about} trong ${counts.length} loại đã kiểm tra: ${counts.map(item => item.label).join(', ')}.${scope}`;
   return `Tìm thấy dữ liệu${about} ở ${found.length}/${counts.length} loại:\n\n${found.map(item => `- **${item.label}:** ${format(item.value)}`).join('\n')}`
     + `${none.length ? `\n\nKhông có kết quả ở: ${none.map(item => item.label).join(', ')}.` : ''}${scope}`;
