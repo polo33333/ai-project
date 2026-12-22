@@ -15,7 +15,8 @@ const BEFORE_MOVE = {
   // 22/12/2026: the follow-up line leaves the kept filters to CONTEXT (conversation_context.js).
   contract_rules: '2c094c9f9d93528eecc98c2721966795e507472614014ea28ea58f0540997cca',
   chat_instruction: '1fb710ff7257c6156af69dce50518b90b4d69dc0539a63dab0202bc95cd47ecd',
-  narration_instruction: '1b9fcabcc4d82d44171c29247ced05e87b92b77a9e47cf3dab02ce3748541a4b',
+  // 22/12/2026: highest and lowest rows come from the code ("extremes"); a number stays with its own row's name.
+  narration_instruction: '2e9816ad9f1e694797864b8e68c2275983496e3a18595d594207857d39f3ccf3',
   calculation_rules: '0f38bf249aac3ffe004101af26a13d5ccb89bf899549438fdf38542823968583',
   calculation_evidence: '2780eab4b1fe4fd8aed96e7b3fa238069487080f5e72bc8c7a39b785edaacd98',
 };

@@ -439,12 +439,13 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
   // Header avatar: the app logo, served by the KnowledgeHub host.
   const appIcon = `<img class="kh-embed-logo" src="${escapeHtml(apiBase + '/favicon.svg')}" alt="" width="26" height="26" decoding="async">`;
   const botIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M9 3h6"/><rect x="4" y="7" width="16" height="12" rx="4"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/><path d="M9 16h6"/></svg>';
-  const closeIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>';
+  // The header icons (close, reset, new tab, expand, collapse) fill the same 14-unit square, so they look equally large.
+  const closeIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
   const sendIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5.5M6 11l6-6 6 6"/></svg>';
-  const resetIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.6"/><path d="M4 4v4.6h4.6"/></svg>';
-  const newTabIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>';
-  const expandIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M8 21H3v-5"/></svg>';
-  const collapseIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5V3M21 8h-5V3M16 21v-5h5M8 21v-5H3"/></svg>';
+  const resetIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7 7 0 1 0 2-4.9L5 9"/><path d="M5 5v4h4"/></svg>';
+  const newTabIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M17 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h4"/></svg>';
+  const expandIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5H5v4.5M14.5 5H19v4.5M19 14.5V19h-4.5M9.5 19H5v-4.5"/></svg>';
+  const collapseIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9.5h4.5V5M19 9.5h-4.5V5M14.5 19v-4.5H19M9.5 19v-4.5H5"/></svg>';
   function createSessionId() { return `embed_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`; }
 
   const style = document.createElement('style');
@@ -518,7 +519,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     .kh-embed-root .kh-embed-input:focus-visible{outline:none!important;box-shadow:none!important}
     .kh-embed-root.dark :is(button,a,input,select,textarea,summary):focus-visible{outline-color:#c4b5fd}
     @media(max-width:700px){.kh-embed-input{font-size:16px}.kh-embed-send{width:44px;height:44px;flex-basis:44px}}
-    @media(pointer:coarse){.kh-embed-answer-actions button,.kh-embed-expand{min-width:44px;min-height:44px}}
+    @media(pointer:coarse){.kh-embed-answer-actions button{min-width:44px;min-height:44px}}
     @media(prefers-reduced-motion:reduce){.kh-embed-root *,.kh-embed-root *::before,.kh-embed-root *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
   `;
   // Render inside Shadow DOM so host-page styles cannot break the widget.
@@ -563,7 +564,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     host.remove();
     window.KnowledgeHubEmbedLoaded = false;
   };
-  root.innerHTML = `<section class="kh-embed-panel" role="dialog" aria-label="${escapeHtml(title)}"><header class="kh-embed-head"><span class="kh-embed-avatar">${appIcon}</span><div class="kh-embed-identity"><strong>${escapeHtml(title)}</strong><span class="kh-embed-status">Đang trực tuyến</span></div><div class="kh-embed-head-actions"><a class="kh-embed-newtab" href="${escapeHtml(apiBase + '/chat')}" target="_blank" rel="noopener" aria-label="Mở trang trò chuyện trong tab mới" title="Mở trong tab mới">${newTabIcon}</a><button class="kh-embed-expand" type="button" aria-pressed="false">${expandIcon}</button><button class="kh-embed-reset" aria-label="Bắt đầu cuộc trò chuyện mới" title="Cuộc trò chuyện mới">${resetIcon}</button><button class="kh-embed-close" aria-label="Đóng">${closeIcon}</button></div></header><div class="kh-embed-messages"></div><footer class="kh-embed-footer"><form class="kh-embed-form"><input class="kh-embed-input" placeholder="Nhập câu hỏi..." autocomplete="off" aria-label="Câu hỏi"><button class="kh-embed-send" aria-label="Gửi">${sendIcon}</button></form><div class="kh-embed-brand">Powered by <b>TPSOFT.AI</b></div></footer></section><button class="kh-embed-toggle" aria-label="Mở trợ lý AI"><span class="kh-icon-chat">${chatIcon}</span><span class="kh-icon-close">${closeIcon}</span></button>`;
+  root.innerHTML = `<section class="kh-embed-panel" role="dialog" aria-label="${escapeHtml(title)}"><header class="kh-embed-head"><span class="kh-embed-avatar">${appIcon}</span><div class="kh-embed-identity"><strong>${escapeHtml(title)}</strong><span class="kh-embed-status">Đang trực tuyến</span></div><div class="kh-embed-head-actions"><a class="kh-embed-newtab" href="${escapeHtml(apiBase + '/chat')}" target="_blank" rel="noopener" aria-label="Mở trang trò chuyện trong tab mới" title="Mở trong tab mới">${newTabIcon}</a><button class="kh-embed-expand" type="button" aria-pressed="false">${expandIcon}</button><button class="kh-embed-reset" aria-label="Bắt đầu cuộc trò chuyện mới" title="Cuộc trò chuyện mới">${resetIcon}</button><button class="kh-embed-close" aria-label="Đóng" title="Đóng">${closeIcon}</button></div></header><div class="kh-embed-messages"></div><footer class="kh-embed-footer"><form class="kh-embed-form"><input class="kh-embed-input" placeholder="Nhập câu hỏi..." autocomplete="off" aria-label="Câu hỏi"><button class="kh-embed-send" aria-label="Gửi">${sendIcon}</button></form><div class="kh-embed-brand">Powered by <b>TPSOFT.AI</b></div></footer></section><button class="kh-embed-toggle" aria-label="Mở trợ lý AI"><span class="kh-icon-chat">${chatIcon}</span><span class="kh-icon-close">${closeIcon}</span></button>`;
   shadow.append(style, root);
   document.body.appendChild(host);
 
@@ -976,10 +977,12 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     .kh-embed-root .kh-embed-avatar::after{content:"";position:absolute;right:-4px;bottom:-4px;width:11px;height:11px;border:2px solid var(--kh-primary);border-radius:50%;background:#22c55e}
     .kh-embed-root .kh-embed-identity strong{font-size:15px;font-weight:700;letter-spacing:-.01em}
     .kh-embed-root .kh-embed-status{margin-top:2px;color:rgba(255,255,255,.82);font-size:11.5px}.kh-embed-root .kh-embed-status::before{display:none}
-    .kh-embed-root .kh-embed-head-actions{gap:6px}
-    .kh-embed-root :is(.kh-embed-expand,.kh-embed-reset,.kh-embed-close,.kh-embed-newtab){width:34px;height:34px;border:1px solid rgba(255,255,255,.32);border-radius:10px;background:rgba(255,255,255,.08);transition:background .15s,border-color .15s}
-    .kh-embed-root :is(.kh-embed-expand,.kh-embed-reset,.kh-embed-close,.kh-embed-newtab):hover{border-color:rgba(255,255,255,.55);background:rgba(255,255,255,.2)}
-    .kh-embed-root :is(.kh-embed-expand,.kh-embed-reset,.kh-embed-close,.kh-embed-newtab) svg{width:17px;height:17px}
+    .kh-embed-root .kh-embed-head-actions{gap:2px;margin-right:-5px}
+    .kh-embed-root :is(.kh-embed-expand,.kh-embed-reset,.kh-embed-close,.kh-embed-newtab){width:32px;height:32px;border:0;border-radius:8px;background:transparent;opacity:.88;transition:background .15s,opacity .15s}
+    .kh-embed-root :is(.kh-embed-expand,.kh-embed-reset,.kh-embed-close,.kh-embed-newtab):is(:hover,:focus-visible){background:rgba(255,255,255,.18);opacity:1}
+    .kh-embed-root :is(.kh-embed-expand,.kh-embed-reset,.kh-embed-close,.kh-embed-newtab):active{background:rgba(255,255,255,.28)}
+    .kh-embed-root :is(.kh-embed-expand,.kh-embed-reset,.kh-embed-close,.kh-embed-newtab) svg{width:20px;height:20px;stroke-width:1.9}
+    @media(pointer:coarse){.kh-embed-root :is(.kh-embed-expand,.kh-embed-reset,.kh-embed-close,.kh-embed-newtab){width:40px;height:40px}}
     .kh-embed-root .kh-embed-messages{padding:18px 16px 8px;background:#fff}
     .kh-embed-root .kh-embed-message.user{max-width:82%;margin-bottom:14px;padding:10px 14px;border:0;border-radius:18px 18px 6px 18px;background:var(--kh-primary);color:#fff;font-size:13px;line-height:1.5;box-shadow:0 4px 12px color-mix(in srgb,var(--kh-primary) 22%,transparent)}
     .kh-embed-root.dark .kh-embed-message.user{border:0;background:var(--kh-primary);color:#fff;box-shadow:none}

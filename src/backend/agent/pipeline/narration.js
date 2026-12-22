@@ -2,8 +2,10 @@
 
 // A short commentary on a summary result (rankings, months, statuses): the
 // model writes it from the rows the user sees, and it is kept only when every
-// number in it appears in those rows. Otherwise the deterministic answer
-// stands alone. V2_NARRATION=off disables it.
+// number in it appears in those rows and stands with the name of its own row
+// (narration_check.js). Otherwise the deterministic answer stands alone.
+// V2_NARRATION=off disables it.
+const { misplaced, numbersIn } = require('./narration_check');
 const MAX_ROWS = 30;
 // Values as the table shows them; a month bucket reads 02/2024, not 01/02/2024.
 function format(value, grain) {
@@ -42,38 +44,49 @@ function allowedNumbers(rows, extra = []) {
   return allowed;
 }
 
-// Vietnamese number tokens: "6.652.704" (thousands) and "12,5" (decimal).
-function cited(text) {
-  return (String(text).match(/\d+(?:[.,]\d+)*/g) || []).map(token => {
-    const decimal = /,\d{1,2}$/.test(token);
-    const value = decimal ? Number(token.replace(/\./g, '').replace(',', '.')) : Number(token.replace(/[.,]/g, ''));
-    return { token, value: String(value) };
-  });
+// outputs (the compiled columns) tell row names from measures; without them only the numbers are checked.
+function verify(text, rows, extra = [], outputs = []) {
+  const allowed = allowedNumbers(rows, extra);
+  const unknown = numbersIn(text).filter(item => !allowed.has(item.value)).map(item => item.token);
+  // The row count and the numbers of the question and the scope belong to no row.
+  const wrongRow = unknown.length ? [] : misplaced(text, rows, outputs, new Set([String(rows.length), ...extra.flatMap(item => numbersIn(item).map(number => number.value))]));
+  return { valid: !unknown.length && !wrongRow.length, unknown, wrongRow };
 }
 
-function verify(text, rows, extra) {
-  const allowed = allowedNumbers(rows, extra);
-  const unknown = cited(text).filter(item => !allowed.has(item.value));
-  return { valid: !unknown.length, unknown: unknown.map(item => item.token) };
+// The highest and lowest row of each measure, so the model copies them instead of comparing the
+// numbers itself. Whole rows, in the shape of the table: names are masked for cloud models alike.
+function extremes(rows, shown, outputs) {
+  const found = {};
+  for (const { alias } of outputs.filter(item => ['measure', 'derived'].includes(item.kind))) {
+    const values = rows.map(row => row[alias]);
+    if (!values.every(value => typeof value === 'number')) continue;
+    const [low, high] = [Math.min(...values), Math.max(...values)];
+    const at = value => shown.filter((_, index) => values[index] === value);
+    // A tie of many rows says nothing about one of them.
+    if (low !== high && at(high).length <= 3 && at(low).length <= 3) found[alias] = { highest: at(high), lowest: at(low) };
+  }
+  return found;
 }
 
 async function narrate({ compiled, call, question, dispatch, step = () => {} }) {
   if (!eligible(compiled, call)) return null;
   const rows = call.result.rows;
   const columns = compiled.outputs.map(item => item.alias).filter(alias => rows.some(row => Object.hasOwn(row, alias)));
-  const grains = Object.fromEntries(compiled.outputs.map(item => [item.alias, item.grain]));
-  const shown = rows.map(row => Object.fromEntries(columns.map(column => [column, format(row[column], grains[column])])));
+  const outputs = Object.fromEntries(compiled.outputs.map(item => [item.alias, item]));
+  // A number that names a row (a year, a code) is not an amount: 2024, not 2.024.
+  const shown = rows.map(row => Object.fromEntries(columns.map(column => [column, outputs[column].kind === 'dimension' && typeof row[column] === 'number'
+    ? String(row[column]) : format(row[column], outputs[column].grain)])));
   const hostGuidance = require('../harness/host_guidance').note();
   try {
     const response = await dispatch([], [
       { role: 'system', content: require('../../harness_profiles').prompt('narration_instruction')
         + (hostGuidance ? `\n\n${hostGuidance}` : '') },
-      { role: 'user', content: JSON.stringify({ question, scope: compiled.scope, columns, rows: shown }) }
+      { role: 'user', content: JSON.stringify({ question, scope: compiled.scope, columns, rows: shown, extremes: extremes(rows, shown, compiled.outputs) }) }
     ], 'v2_narration');
     const text = require('../harness/visible_answer').visibleAnswer(response.content).replace(/\s+/g, ' ').trim();
     if (!text) return null;
-    const check = verify(text, rows, [question, ...compiled.scope]);
-    step('V2_NARRATION', { accepted: check.valid, ...(check.valid ? {} : { unknownNumbers: check.unknown.slice(0, 5) }) });
+    const check = verify(text, rows, [question, ...compiled.scope], compiled.outputs);
+    step('V2_NARRATION', { accepted: check.valid, ...(check.unknown.length ? { unknownNumbers: check.unknown.slice(0, 5) } : {}), ...(check.wrongRow.length ? { wrongRow: check.wrongRow.slice(0, 5) } : {}) });
     return check.valid && text.length <= 600 ? text : null;
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
