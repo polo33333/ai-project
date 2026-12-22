@@ -35,7 +35,7 @@
   let streamApiPromise;
   function streamApi(){
     if(window.ChatStream)return Promise.resolve(window.ChatStream);
-    if(!streamApiPromise)streamApiPromise=new Promise((resolve,reject)=>{const helper=document.createElement('script');helper.src=apiBase+'/embed/chat-stream.js?v=20261021-workflow-submit';helper.onload=()=>resolve(window.ChatStream);helper.onerror=()=>{streamApiPromise=null;reject(unreachableError('Không tải được trình đọc phản hồi.'));};document.head.appendChild(helper);});
+    if(!streamApiPromise)streamApiPromise=new Promise((resolve,reject)=>{const helper=document.createElement('script');helper.src=apiBase+'/embed/chat-stream.js?v=20261222-smooth-reveal';helper.onload=()=>resolve(window.ChatStream);helper.onerror=()=>{streamApiPromise=null;reject(unreachableError('Không tải được trình đọc phản hồi.'));};document.head.appendChild(helper);});
     return streamApiPromise;
   }
   // ---- Integration transport (RFC 7523 assertion → RFC 6749 token → RFC 6750 Bearer) ----
@@ -572,11 +572,12 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
   const input = root.querySelector('.kh-embed-input');
   const sendButton = root.querySelector('.kh-embed-send');
   style.textContent+='\n.kh-embed-thinking.has-answer-preview{display:block;color:inherit;font-size:13px}.kh-embed-thinking.has-answer-preview>:is(canvas,.kh-thinking-copy,time){display:none!important}';
-  const scrollActivity=document.createElement('button');scrollActivity.type='button';scrollActivity.className='kh-scroll-activity';scrollActivity.hidden=true;
-  scrollActivity.title='AI đang trả lời · Về cuối hội thoại';scrollActivity.setAttribute('aria-label',scrollActivity.title);scrollActivity.innerHTML='<span aria-hidden="true"><i></i><i></i><i></i></span>';
-  root.querySelector('.kh-embed-form').before(scrollActivity);
-  scrollActivity.onclick=()=>messages.scrollTo({top:messages.scrollHeight,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
-  style.textContent+='\n.kh-scroll-activity{display:grid;place-items:center;width:32px;height:32px;margin:0 auto 8px;padding:0;border:1px solid #dce2ed;border-radius:50%;color:#778096;background:transparent;cursor:pointer}.kh-scroll-activity[hidden]{display:none!important}.kh-scroll-activity span{display:flex;gap:3px}.kh-scroll-activity i{width:3px;height:3px;border-radius:50%;background:currentColor;animation:kh-activity-dot 1.2s ease-in-out infinite}.kh-scroll-activity i:nth-child(2){animation-delay:.16s}.kh-scroll-activity i:nth-child(3){animation-delay:.32s}.dark .kh-scroll-activity{border-color:#454955;color:#a8afbf}@keyframes kh-activity-dot{0%,70%,100%{opacity:.35}35%{opacity:1}}@media(prefers-reduced-motion:reduce){.kh-scroll-activity i{animation:none}}';
+  // Back to the last line: over the messages, above the composer, so showing it moves nothing. Dots: an answer is on its way.
+  const scrollButton=document.createElement('button');scrollButton.type='button';scrollButton.className='kh-scroll-activity';scrollButton.hidden=true;
+  scrollButton.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg><span aria-hidden="true"><i></i><i></i><i></i></span>';
+  root.querySelector('.kh-embed-footer').append(scrollButton);
+  scrollButton.onclick=()=>toEnd();
+  style.textContent+='\n.kh-embed-footer{position:relative}.kh-scroll-activity{position:absolute;left:50%;bottom:calc(100% + 10px);z-index:2;display:grid;place-items:center;align-content:center;gap:3px;width:36px;height:36px;margin:0;padding:0;border:1px solid #dce2ed;border-radius:50%;color:#667085;background:#fff;box-shadow:0 4px 14px rgba(15,23,42,.14);cursor:pointer;transform:translateX(-50%);animation:kh-scroll-in .16s ease-out}.kh-scroll-activity[hidden]{display:none!important}.kh-scroll-activity:hover{color:var(--kh-primary);border-color:currentColor}.kh-scroll-activity:focus-visible{outline:2px solid var(--kh-primary);outline-offset:2px}.kh-scroll-activity svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.kh-scroll-activity span{display:none;gap:2px}.kh-scroll-activity[data-active=true] svg{width:14px;height:14px}.kh-scroll-activity[data-active=true] span{display:flex}.kh-scroll-activity i{width:3px;height:3px;border-radius:50%;background:currentColor;animation:kh-activity-dot 1.2s ease-in-out infinite}.kh-scroll-activity i:nth-child(2){animation-delay:.16s}.kh-scroll-activity i:nth-child(3){animation-delay:.32s}.dark .kh-scroll-activity{border-color:#454955;color:#a8afbf;background:#1f2937}@keyframes kh-activity-dot{0%,70%,100%{opacity:.35}35%{opacity:1}}@keyframes kh-scroll-in{from{opacity:0;transform:translate(-50%,6px)}}@media(pointer:coarse){.kh-scroll-activity{width:40px;height:40px}}@media(prefers-reduced-motion:reduce){.kh-scroll-activity,.kh-scroll-activity i{animation:none}}';
   let pendingAttachments=[];
   const filePicker=document.createElement('input');filePicker.type='file';filePicker.multiple=true;filePicker.hidden=true;
   const attachButton=document.createElement('button');attachButton.type='button';attachButton.className='kh-embed-attach';attachButton.title='Đính kèm tài liệu hoặc ảnh';attachButton.setAttribute('aria-label',attachButton.title);
@@ -627,7 +628,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
   toggleStatus.setAttribute('aria-hidden', 'true');
   toggleButton.appendChild(toggleStatus);
   function updateToggleStatus(completed = false) {
-    scrollActivity.hidden=!activeRequest||messages.scrollHeight-messages.scrollTop-messages.clientHeight<=48;
+    updateScrollButton();
     const open = root.classList.contains('open');
     if (open) unreadResult = false;
     else if (completed) unreadResult = true;
@@ -640,13 +641,31 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     toggleButton.setAttribute('aria-label', label);
     toggleButton.title = label;
   }
+  // The view stays at the last line while an answer grows and lets go when the reader scrolls up: the same code as
+  // the chat page (chat-stream.js), loaded when the panel is first opened. Until then the end is reached at once.
+  let follower=null;
+  const following=()=>follower?follower.following:true;
+  const toEnd=(jump=false)=>{if(!follower)messages.scrollTop=messages.scrollHeight;else if(jump)follower.jump();else follower.resume();};
+  const followMessages=()=>streamApi().then(api=>{
+    if(follower)return;
+    follower=api.followResponse(messages);follower.jump();
+    messages.addEventListener('scroll',updateScrollButton,{passive:true}); // after the follower's own listener
+  }).catch(()=>{}); // sending a question reports a server that cannot be reached
+  function updateScrollButton(){
+    const active=Boolean(activeRequest),label=active?'AI đang trả lời · Về cuối hội thoại':'Về cuối hội thoại';
+    scrollButton.hidden=following()||messages.scrollHeight-messages.scrollTop-messages.clientHeight<=48;
+    scrollButton.dataset.active=String(active);scrollButton.title=label;scrollButton.setAttribute('aria-label',label);
+  }
+  const messageResizeObserver=new ResizeObserver(updateScrollButton);
   // before: insert at that place (an answer redone in place) instead of at the end, without scrolling to the bottom.
-  const append = (content, role, extra = '', before = null) => { const node = document.createElement('div'); node.className = `kh-embed-message ${role} ${extra}`; node.innerHTML = content; if(before?.isConnected)messages.insertBefore(node,before);else messages.appendChild(node); if(role!=='ai')followMessages=true; messageResizeObserver.observe(node); if(followMessages&&!before?.isConnected)messages.scrollTo({top:messages.scrollHeight,behavior:'instant'}); return node; };
-  let followMessages = true, scrollScheduled = false;
-  messages.addEventListener('scroll',()=>updateToggleStatus(),{passive:true});
-  messages.addEventListener('scroll',()=>{if(!scrollScheduled)followMessages=messages.scrollHeight-messages.scrollTop-messages.clientHeight<60;},{passive:true});
-  const settleMessageScroll=()=>{if(!followMessages||scrollScheduled)return;scrollScheduled=true;requestAnimationFrame(()=>{if(messages.isConnected)messages.scrollTo({top:messages.scrollHeight,behavior:'instant'});scrollScheduled=false;});};
-  const messageResizeObserver=new ResizeObserver(settleMessageScroll);
+  const append = (content, role, extra = '', before = null) => {
+    const node = document.createElement('div'); node.className = `kh-embed-message ${role} ${extra}`; node.innerHTML = content;
+    const inPlace = before?.isConnected;
+    if (inPlace) messages.insertBefore(node, before); else messages.appendChild(node);
+    messageResizeObserver.observe(node);
+    if (!inPlace && (role !== 'ai' || following())) toEnd();
+    return node;
+  };
   style.textContent += `
     .kh-workflow{border:1px solid #dbe3ef;border-radius:10px;padding:12px;margin-top:10px;min-width:0}.kh-workflow h4{margin:12px 0 8px}.kh-workflow label{display:flex;flex-direction:column;gap:6px;margin:12px 0;font-size:12px}.kh-workflow input,.kh-workflow select{width:100%;box-sizing:border-box;padding:8px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#334155}.kh-workflow-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.kh-workflow button{border:1px solid #cbd5e1;border-radius:8px;padding:7px 10px;background:#f1f5f9;color:#334155;cursor:pointer}.kh-workflow button.primary{background:var(--kh-primary);color:#fff;border-color:var(--kh-primary)}.kh-workflow button:disabled{opacity:.5}.kh-workflow-tokens{font-size:11px;color:#94a3b8;margin-top:10px}.dark .kh-workflow{border-color:#41516b;background:#152033}.dark .kh-workflow input,.dark .kh-workflow select{background:#111b2b;color:#e2e8f0;border-color:#41516b}.dark .kh-workflow button{background:#25324a;color:#e2e8f0;border-color:#41516b}.dark .kh-workflow button.primary{background:var(--kh-primary);color:#fff}
   `;
@@ -836,7 +855,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
           if(version!==conversationVersion||!node.isConnected){pending?.release();return;}
           if(payload.workflowAction==='create'){
             if(payload.parentRunId)mountWorkflow(node,{...execution,retryRunId:data.execution.id,retryWaitingInput:data.execution.status==='WAITING_INPUT'});
-            const next=append('','ai');mountWorkflow(next,data.execution);next.scrollIntoView({block:'start',behavior:'smooth'});next.querySelector('input,select,textarea')?.focus({preventScroll:true});
+            const next=append('','ai');mountWorkflow(next,data.execution);follower?.release();next.scrollIntoView({block:'start',behavior:'smooth'});next.querySelector('input,select,textarea')?.focus({preventScroll:true});
           }else mountWorkflow(node,data.execution);
         }catch(e){
           pending?.release();
@@ -877,7 +896,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     if(['SUCCEEDED','FAILED','CANCELLED'].includes(execution.status)&&!execution.retryRunId&&!execution.retrySuperseded){const retry=action('Làm lại',{workflowAction:'create',templateId:execution.templateId,requestId:createSessionId(),parentRunId:execution.id});retry.disabled=Boolean(execution.retryWaitingInput);if(retry.disabled)retry.title='Hoàn thiện form làm lại để tiếp tục.';}
     else if(execution.id&&!['SUCCEEDED','FAILED','CANCELLED'].includes(execution.status))action('Hủy tác vụ',{workflowAction:'cancel',runId:execution.id,revision:execution.revision});
     node.appendChild(actions);
-    settleMessageScroll();
+    follower?.sync();
     if(execution.parentRunId){const parent=workflowExecutions.get(execution.parentRunId),parentNode=workflowPanels.get(execution.parentRunId);if(parent&&parentNode?.isConnected&&parent.retryRunId===execution.id&&parent.retryWaitingInput!==(execution.status==='WAITING_INPUT'))mountWorkflow(parentNode,{...parent,retryWaitingInput:execution.status==='WAITING_INPUT'});}
     scheduleWorkflowPoll(node,execution);
   }
@@ -922,12 +941,12 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     conversationVersion++;
     activeRequest?.abort(); activeRequest = null;
     history.splice(0, history.length); sessionId = createSessionId();
-    workflowToken='';workflowRuns=[];workflowPanels.clear();workflowExecutions.clear();messageResizeObserver.disconnect();followMessages=true;saveWorkflow();
+    workflowToken='';workflowRuns=[];workflowPanels.clear();workflowExecutions.clear();messageResizeObserver.disconnect();saveWorkflow();
     unreadResult = false; updateToggleStatus();
     input.value = ''; input.disabled = false; sendButton.disabled = false;
     pendingAttachments=[];renderFilePreview();
     forgetIntegrationState();
-    renderWelcome(); input.focus();
+    renderWelcome(); toEnd(true); input.focus();
   };
   renderWelcome();
   // Restored workflow runs follow the greeting: it is shown whole, not typed above them.
@@ -1053,7 +1072,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     toggleButton.setAttribute('aria-label', isOpen ? 'Đóng trợ lý AI' : 'Mở trợ lý AI');
     updateToggleStatus();
     if (isOpen && pageMode) mountChatFrame();
-    else if (isOpen) { typeWelcome(); setTimeout(() => input.focus(), 50); }
+    else if (isOpen) { typeWelcome(); followMessages(); setTimeout(() => input.focus(), 50); }
     writeIntegrationState({ open: isOpen });
   };
   root.querySelector('.kh-embed-close').onclick = () => { root.classList.remove('open'); updateToggleStatus(); toggleButton.focus(); writeIntegrationState({ open: false }); };
@@ -1113,7 +1132,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     expandButton.setAttribute('aria-label', label);
     expandButton.title = label;
     expandButton.innerHTML = expanded ? collapseIcon : expandIcon;
-    if (followMessages) requestAnimationFrame(() => messages.scrollTo({ top: messages.scrollHeight, behavior: 'instant' }));
+    if (following()) requestAnimationFrame(() => toEnd(true));
   }
   setExpanded(false);
   expandButton.onclick = () => setExpanded(!root.classList.contains('expanded'));
@@ -1272,7 +1291,6 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     };
     if (auditId) addFeedbackButtons(actions, auditId);
     node.after(actions);
-    if (followMessages && !actions.nextElementSibling) messages.scrollTo({ top: messages.scrollHeight, behavior: 'instant' });
   }
 
   // A reply table cut to its first rows ("Hiển thị 10/47 kết quả.") pages through the full table the server sent
@@ -1325,7 +1343,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
   function renderAnswer(question, data, { fresh = false, before = null } = {}) {
     const replyWithoutDownloadLink = stripInlineDownloadLink(data.reply || '', data.downloadUrl);
     const hasMarkdownTable = replyWithoutDownloadLink.includes('|') && /\|?\s*:?-+:?\s*\|/.test(replyWithoutDownloadLink);
-    let result = hasMarkdownTable ? renderRichText(replyWithoutDownloadLink) : renderText(replyWithoutDownloadLink);
+    let result = renderRichText(replyWithoutDownloadLink); // as the typed preview showed it, lists and headings included
     const filename = data.downloadUrl ? decodeURIComponent(String(data.downloadUrl).split('/').at(-1)) : '';
     // Grouped exports already show one card per file in the reply.
     if (filename && !result.includes(`data-kh-export="${escapeHtml(filename)}"`)) result += renderExportCard(data.downloadUrl);
@@ -1401,7 +1419,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     if(!question)question='Đã gửi tệp đính kèm';
     if (!embedId) return append('Widget chưa được cấu hình Embed ID.', 'ai', 'kh-embed-error');
     if (!isRetry) input.value = '';
-    input.disabled = true; sendButton.disabled = true;
+    input.disabled = true; sendButton.disabled = true; followMessages();
     let requestIdentityToken;
     try { requestIdentityToken = await identityToken(); }
     catch (error) {
@@ -1442,10 +1460,14 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
           return new Blob([Uint8Array.from(atob(payload.base64),char=>char.charCodeAt(0))],{type:payload.type});
         };
         helper.render(sentFileGallery,helper.describe(data.attachments,data.batchId),{loader});
-        pendingAttachments=[];renderFilePreview();thinking.remove();
-        const replyNode=append(data.outputs?.length||String(data.reply||'').includes('**Phạm vi đã xử lý**')?renderRichText(data.reply):escapeHtml(data.reply),'ai');
+        pendingAttachments=[];renderFilePreview();
+        // These answers come whole: they are typed out here, like the streamed ones.
+        answerPreview=await (await streamApi()).reveal(thinking,data.reply,{renderMarkdown:renderRichText});
+        if(requestVersion!==conversationVersion)return;
+        const top=messages.scrollTop,replyNode=append(renderRichText(data.reply),'ai','',thinking);thinking.remove();
         // Result files open through the widget's own identity, the same way as the files it sent.
         if(data.outputs?.length){const results=document.createElement('div');helper.render(results,helper.describe(data.outputs),{loader});replyNode.appendChild(results);}
+        follower?.settle(top);
         history.push({role:'user',content:question},{role:'assistant',content:data.reply});return;
       }
       const streamUI=await streamApi();
@@ -1460,15 +1482,16 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
         label.textContent = progress.label || 'Đang xử lý yêu cầu…';
         label.title = label.textContent;
       },event=>{if(requestVersion===conversationVersion)return answerPreview.update(event);});
-      answerPreview.dispose();
       if (!response.ok || data.status !== 'success') throw httpError(data.message || data.title || `HTTP ${response.status}`, response.status);
       if (requestVersion !== conversationVersion) return;
       if(data.workflowToken){workflowToken=data.workflowToken;saveWorkflow();}
+      const top = messages.scrollTop;
       const dropOld = () => { if (replace) { replace.node.remove(); replace.actions?.remove(); } };
-      if(data.execution){const node=append('','ai','',thinking);thinking.remove();dropOld();mountWorkflow(node,data.execution);addAnswerActions(node,question,null,data.auditId);return;}
+      if(data.execution){const node=append('','ai','',thinking);thinking.remove();dropOld();mountWorkflow(node,data.execution);addAnswerActions(node,question,null,data.auditId);follower?.settle(top);return;}
       const answerNode = renderAnswer(question, data, { fresh: true, before: thinking });
       thinking.remove();
       dropOld();
+      follower?.settle(top); // the typed text stays put, then the view moves on to the buttons, table or chart below it
       // History: a redone answer keeps its place in the conversation.
       const pair = [{ role: 'user', content: question }, { role: 'assistant', content: data.reply || '' }];
       const at = oldPair ? history.indexOf(oldPair[0]) : -1;

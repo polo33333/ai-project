@@ -154,7 +154,9 @@ test('readable page chat pace slows large bursts and allows four seconds to fini
  preview.update({type:'answer_start',id:'paced',verified:true,animate:true});
  preview.update({type:'answer_delta',id:'paced',seq:1,delta:text});
  for(let i=0;i<10;i++)flush();
- assert.equal(host.children[0].textContent.length,50,'about 200 characters per second without burst acceleration');
+ const early=host.children[0].textContent;
+ assert(early.length>=40&&early.length<=50,'about 200 characters per second without burst acceleration');
+ assert(/\s$/.test(early)||/^\s/.test(text.slice(early.length)),'only whole words appear');
  let finished=false;
  const completion=preview.update({type:'answer_complete'}).then(()=>{finished=true;});
  const started=now;
@@ -169,13 +171,13 @@ test('readable page chat pace slows large bursts and allows four seconds to fini
 
 test('live and verified answers paint progressively and final waits for pending visible text',async()=>{
  for(const start of [{verified:false},{verified:true,animate:true}]){
- const timers=new Map();let next=0;
+ const timers=new Map();let next=0,now=0;
  const host={children:[],classList:{add(){},remove(){}},append(node){this.children.push(node);},closest:()=>null};
- const context=vm.createContext({window:{},TextDecoder,Uint8Array,JSON,Error,Date,
+ const context=vm.createContext({window:{},TextDecoder,Uint8Array,JSON,Error,Date:{now:()=>now},
   setTimeout:fn=>{timers.set(++next,fn);return next;},clearTimeout:id=>timers.delete(id),
   document:{createElement(){return {style:{},setAttribute(){},remove(){host.children=host.children.filter(node=>node!==this);}};}}});
  vm.runInContext(fs.readFileSync('src/frontend/embed-client/chat-stream.js','utf8'),context);
- const preview=context.window.ChatStream.createPreview(host),flush=()=>{const jobs=[...timers.values()];timers.clear();jobs.forEach(fn=>fn());};
+ const preview=context.window.ChatStream.createPreview(host),flush=()=>{now+=24;const jobs=[...timers.values()];timers.clear();jobs.forEach(fn=>fn());};
  const text='A long provider chunk. '.repeat(100);
  preview.update({type:'answer_start',id:'a',...start});
  preview.update({type:'answer_delta',id:'a',seq:1,delta:text});flush();
@@ -184,31 +186,32 @@ test('live and verified answers paint progressively and final waits for pending 
  let finished=false;
  const completion=preview.update({type:'answer_complete'}).then(()=>{finished=true;});
  await Promise.resolve();assert.equal(finished,false);
- for(let i=0;i<100&&timers.size;i++)flush();
+ for(let i=0;i<200&&timers.size;i++)flush();
  await completion;assert.equal(host.children[0].textContent,text);assert.equal(finished,true);
  preview.dispose();assert.equal(timers.size,0);
  }
 });
 
 test('rich preview renders table rows progressively using the final Markdown parser',async()=>{
- const timers=new Map();let next=0;
+ const timers=new Map();let next=0,now=0;
  const host={children:[],classList:{add(){},remove(){}},append(node){this.children.push(node);},closest:()=>null};
- const context=vm.createContext({window:{},URL,Date,
+ const context=vm.createContext({window:{},URL,Date:{now:()=>now},
   setTimeout:fn=>{timers.set(++next,fn);return next;},clearTimeout:id=>timers.delete(id),
   document:{createElement(){return {style:{},querySelectorAll(){return [];},setAttribute(){},remove(){host.children=[];}};}}});
  const source=fs.readFileSync('src/frontend/shared/js/modules/page_chat.js','utf8');
  vm.runInContext(source.slice(source.indexOf('function escapeChatMarkdown'),source.indexOf('// Render Chart.js')),context);
  vm.runInContext(fs.readFileSync('src/frontend/embed-client/chat-stream.js','utf8'),context);
  const preview=context.window.ChatStream.createPreview(host,{renderMarkdown:context.parseMarkdown});
- const flush=()=>{const jobs=[...timers.values()];timers.clear();jobs.forEach(fn=>fn());};
+ const flush=()=>{now+=24;const jobs=[...timers.values()];timers.clear();jobs.forEach(fn=>fn());};
  const text='| Name | Value |\n| --- | --- |\n'+Array.from({length:30},(_,i)=>`| Row ${i} | ${i} |`).join('\n')+'\n| Unsafe | <script>alert(1)</script> |';
  preview.update({type:'answer_start',id:'table',verified:true,animate:true});
  preview.update({type:'answer_delta',id:'table',seq:1,delta:text});
- for(let i=0;i<3;i++)flush();
+ // A header without its divider would be a line of pipes, and half a row would jump about: neither is shown.
+ for(let i=0;i<15;i++){flush();const html=host.children[0].innerHTML||'';if(i<2)assert.doesNotMatch(html,/chat-markdown-table-wrap/);assert.doesNotMatch(html,/\|/);}
  assert.match(host.children[0].innerHTML,/chat-markdown-table-wrap/);
  assert.doesNotMatch(host.children[0].innerHTML,/Row 29/);
  const complete=preview.update({type:'answer_complete'});
- for(let i=0;i<100&&timers.size;i++)flush();
+ for(let i=0;i<200&&timers.size;i++)flush();
  await complete;
  assert.equal(host.children[0].innerHTML,context.parseMarkdown(text));
  assert.match(host.children[0].innerHTML,/Row 29/);

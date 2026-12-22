@@ -448,6 +448,8 @@ Nút **Mở thử** bật preview theo ID đã chọn; nhấn lại ẩn cả kh
 
 Khung chat dùng phông **Inter** 13px, tải từ chính máy chủ ứng dụng (`/embed/fonts/`), nên hiện giống nhau trên mọi trang và thiết bị. Trang nào có chính sách bảo mật nội dung (CSP) cần cho phép địa chỉ máy chủ ở `script-src`, `connect-src` và `font-src`; thiếu `font-src` thì chat vẫn chạy bằng phông của máy.
 
+Trang chat, chat nổi trong trang quản trị và khung chat nhúng dùng chung một cách hiện chữ và cuộn (`src/frontend/embed-client/chat-stream.js`): chữ hiện trọn từ theo nhịp đọc, bảng hiện từng dòng, màn hình trượt theo dòng cuối, dừng khi người đọc cuộn lên và có nút mũi tên để về cuối.
+
 **Nhận biết người dùng của website nhúng.** Có hai cách:
 
 - Hệ thống có đăng nhập riêng, cần phân quyền dữ liệu và nút thao tác: dùng SDK và OAuth 2.0 theo [hướng dẫn tích hợp](docs/integration/INTEGRATION_GUIDE.md). Kiểm tra bằng `npm run integration:conformance`.
@@ -678,7 +680,7 @@ node --require ./tests/helpers/setup_isolated_data.js --test tests/analytics.tes
 
 Các kiểm thử bao gồm phạm vi kho dữ liệu, quyền đọc audit, giải mã token đúng vị trí, tải JSON theo yêu cầu và tải song song các phần độc lập. Script đo trên dữ liệu thật ở mục hiệu suất phía trên là bước đối chiếu bổ sung; không thay thế toàn bộ bộ kiểm thử.
 
-Lần chạy ngày **22/12/2026**: **1.898 đạt, 14 bỏ qua, không có lỗi** (1.912 test). Cùng ngày, 23 câu hội thoại thật trên nguồn RFTPMS với Gemini: bản hiện tại đúng **22/23**, bản trước đó 16/23 (mỗi bản chạy một lần). Ngày 26/10/2026, nhóm `document` + `routing` của live eval trên Google Gemini đạt **18/18** sau khi cấp quyền tài liệu. Unit test sử dụng fixture/mock, không thay thế nghiệm thu SQL nghiệp vụ, retrieval hoặc provider thật. Test PostgreSQL cần credentials bootstrap và database test riêng:
+Lần chạy ngày **22/12/2026**: **1.914 đạt, 14 bỏ qua, không có lỗi** (1.928 test). Cùng ngày, 23 câu hội thoại thật trên nguồn RFTPMS với Gemini: bản hiện tại đúng **22/23**, bản trước đó 16/23 (mỗi bản chạy một lần). Ngày 26/10/2026, nhóm `document` + `routing` của live eval trên Google Gemini đạt **18/18** sau khi cấp quyền tài liệu. Unit test sử dụng fixture/mock, không thay thế nghiệm thu SQL nghiệp vụ, retrieval hoặc provider thật. Test PostgreSQL cần credentials bootstrap và database test riêng:
 
 ```powershell
 npm run test:storage

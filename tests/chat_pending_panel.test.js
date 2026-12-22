@@ -34,7 +34,7 @@ test('page chat keeps one down-arrow control after completion and combines the r
  let active=false,button,created=0,resumed=0;const listeners={};
  const container={children:[],scrollHeight:1200,clientHeight:300,scrollTop:200,addEventListener(name,fn){listeners[name]=fn;},scrollTo(value){this.scrollTop=value.top;listeners.scroll();}};
  const anchor={before(node){button=node;node.isConnected=true;}};
- const context=vm.createContext({window:{matchMedia:()=>({matches:false}),ChatStream:{followResponse:()=>({resume(){resumed++;}})}},
+ const context=vm.createContext({window:{matchMedia:()=>({matches:false}),ChatStream:{followResponse:()=>({get following(){return resumed>0;},resume(){resumed++;}})}},
   document:{createElement(){created++;return {attributes:{},setAttribute(key,value){this.attributes[key]=value;}};}},
   MutationObserver:class{observe(){}},ResizeObserver:class{observe(){}unobserve(){}}});
  loadReasoningUI(context);const watch=context.window.ChatReasoningUI.watchActivity,options={showWhenIdle:true,arrow:true};

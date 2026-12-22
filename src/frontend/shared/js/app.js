@@ -875,7 +875,7 @@ window.copilotIsResponding = false;
 
 function setCopilotResponding(active) {
   window.copilotIsResponding = Boolean(active);
-  window.ChatReasoningUI?.watchActivity?.(document.getElementById('chat-messages-container'),document.querySelector('#copilot-modal .copilot-chat-composer'),()=>window.copilotIsResponding);
+  window.ChatReasoningUI?.watchActivity?.(document.getElementById('chat-messages-container'),document.querySelector('#copilot-modal .copilot-chat-composer'),()=>window.copilotIsResponding,{showWhenIdle:true,arrow:true});
   const button = document.getElementById('copilot-send-button');
   if (!button) return;
   button.classList.toggle('is-stop', window.copilotIsResponding);
@@ -1271,8 +1271,8 @@ window.sendChatMessage = async function sendChatMessage() {
   const progressEvents = [];
   messages.appendChild(window.ChatReasoningUI.create(thinkingId));
   const answerPreview=window.ChatStream?.createPreview(document.getElementById(thinkingId),{renderMarkdown:parseMarkdown});
-  messages.scrollTop = messages.scrollHeight;
   const responseScroll=window.ChatStream?.followResponse(messages);
+  responseScroll?.resume();
   const requestController = new AbortController();
   window.copilotRequestController = requestController;
   setCopilotResponding(true);
@@ -1280,7 +1280,16 @@ window.sendChatMessage = async function sendChatMessage() {
   try {
     const requestMessage = text || 'Đã gửi tệp đính kèm';
     const knowledgeSources = getCopilotKnowledgeValues();
-    const data = attachedFiles.length ? await window.ChatAttachments.submit(attachedFiles,{sessionId:window.copilotPopupSessionId,question:requestMessage},requestController.signal) : await fetchCopilotStreamingChat({
+    const onProgress = event => {
+      if (event.type === 'reasoning_delta') {
+        const previous = progressEvents.find(item => item.type === 'reasoning_delta' && item.reasoningId === event.reasoningId && item.iteration === event.iteration);
+        if (previous) previous.delta = (previous.delta + (event.delta || '')).slice(0, 32000);
+        else progressEvents.push({ ...event });
+      } else progressEvents.push(event);
+      addCopilotThinkingStep(thinkingId, event.icon || 'circle-notch', event.label || 'Đang xử lý', event.status || 'running', event);
+    };
+    const onAnswer = event => answerPreview?.update(event);
+    const data = attachedFiles.length ? await window.ChatAttachments.submit(attachedFiles,{sessionId:window.copilotPopupSessionId,question:requestMessage},requestController.signal,undefined,{onProgress,onAnswer}) : await fetchCopilotStreamingChat({
       question: requestMessage,
       message: requestMessage,
       history: window.copilotPopupHistory.slice(-20),
@@ -1291,14 +1300,8 @@ window.sendChatMessage = async function sendChatMessage() {
       knowledgeSourceIds: !window.copilotWebSearchEnabled ? knowledgeSources.filter(value => !['auto', 'none'].includes(value)) : [],
       webSearch: window.copilotWebSearchEnabled,
       attachments: attachedFiles.map(file => ({ name: file.name, type: file.type, size: file.size }))
-    }, event => {
-      if (event.type === 'reasoning_delta') {
-        const previous = progressEvents.find(item => item.type === 'reasoning_delta' && item.reasoningId === event.reasoningId && item.iteration === event.iteration);
-        if (previous) previous.delta = (previous.delta + (event.delta || '')).slice(0, 32000);
-        else progressEvents.push({ ...event });
-      } else progressEvents.push(event);
-      addCopilotThinkingStep(thinkingId, event.icon || 'circle-notch', event.label || 'Đang xử lý', event.status || 'running', event);
-    }, requestController.signal,event=>answerPreview?.update(event));
+    }, onProgress, requestController.signal, onAnswer);
+    const answerTop=messages.scrollTop;
     answerPreview?.dispose();
     if(data.batchId&&sentFileGallery){window.ChatAttachments.render(sentFileGallery,window.ChatAttachments.describe(data.attachments,data.batchId));window.ChatAttachments.release(attachedFiles);}
     const reply = data.execution?.status === 'WAITING_INPUT' ? 'Bổ sung thông tin bên dưới để tiếp tục.' : data.reply || data.replyText || data.message || 'Không tìm thấy thông tin tương ứng.';
@@ -1319,6 +1322,8 @@ window.sendChatMessage = async function sendChatMessage() {
     messages.insertAdjacentHTML('beforeend', `
       <div class="chat-bubble ai">${richHtml}${typeof renderChatFeedback === 'function' ? renderChatFeedback(data, data.tokenUsage, { speak: true }) : ''}</div>
     `);
+
+    responseScroll?.settle(answerTop); // the typed text stays put, then the view moves on to what is below it
 
     if (data.completionStatus === 'SUCCESS') {
       window.copilotPopupHistory.push({ role: 'user', content: requestMessage });
@@ -1347,7 +1352,7 @@ window.sendChatMessage = async function sendChatMessage() {
     }
   }
 
-  if(responseScroll?.following ?? true) messages.scrollTop = messages.scrollHeight;
+  responseScroll?.sync();
 };
 
 function initCopilotSloganRotation() {

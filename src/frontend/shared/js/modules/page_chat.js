@@ -1730,6 +1730,8 @@ function renderCurrentChatMessages(preserveScroll = false) {
   }
   renderQuickPrompts();
   container.scrollTop = preserveScroll ? oldTop + container.scrollHeight - oldHeight : container.scrollHeight;
+  // An opened conversation starts at its last message and stays there while charts and images load.
+  if (!preserveScroll) window.ChatStream?.followResponse(container)?.jump();
   window.ChatReasoningUI?.resumeAtEnd(container);
   window.syncPageChatScrollActivity?.();
   if (typeof loadPageChatSessionFiles === 'function') loadPageChatSessionFiles();
@@ -1933,19 +1935,20 @@ async function sendPageChatMessage(retryQuestion, retryContext = null) {
   `;
   userRecord={ role: 'user', content: msg, html: userDiv.outerHTML, webSearch: window.pageChatWebSearchEnabled === true,
     ...(attachedFiles.length?{attachments:window.ChatAttachments.describe(attachedFiles)}:{}) };
-  appendChatMessage(userRecord);
+  appendChatMessage(userRecord,true,false); // responseScroll takes the view to it below
   renderQuickPrompts();
   }
 
   // Thinking Bubble
   const thinkingId = `thinking-${Date.now()}`;
   const thinkingDiv = createThinkingBubble(thinkingId);
-  const answerPreview=window.ChatStream?.createPreview(thinkingDiv,{renderMarkdown:parseMarkdown,charactersPerSecond:400,finishDurationMs:4000});
+  const answerPreview=window.ChatStream?.createPreview(thinkingDiv,{renderMarkdown:parseMarkdown});
   const progressEvents = [];
   window.pageChatPendingThinking = { sessionId: session.id, node: thinkingDiv, retryRecord:retryContext?.record };
   if (isRetry) { retryContext.node.before(thinkingDiv); retryContext.node.style.setProperty('display','none','important'); }
-  else { content.appendChild(thinkingDiv); container.scrollTop = container.scrollHeight; }
+  else content.appendChild(thinkingDiv);
   const responseScroll=window.ChatStream?.followResponse(container);
+  if (!isRetry) responseScroll?.resume();
   const requestController = new AbortController();
   window.pageChatRequestController = requestController;
   const persona = window.aiPersona || {};
@@ -2006,6 +2009,7 @@ async function sendPageChatMessage(retryQuestion, retryContext = null) {
       if(data.batchId&&window.currentChatSessionId===session.id)loadPageChatSessionFiles(true);
       if(!isRetry&&data.completionStatus==='SUCCESS')carryPageChatAttachments(session.id,data.attachments);
     }
+    const answerTop=container.scrollTop;
     answerPreview?.dispose();
     const workflowHandoff = Boolean(thinkingDiv.querySelector('.chat-workflow-pending:not(.is-leaving)'));
     disposeThinkingBubble(thinkingDiv);
@@ -2168,7 +2172,11 @@ async function sendPageChatMessage(retryQuestion, retryContext = null) {
       chartId: chartSpec && typeof chartSpec === 'object' ? chartId : null
     };
     if (isRetry) await replacePageChatAnswer(session,retryContext,answerRecord);
-    else appendChatMessage(answerRecord,true,responseScroll?.following ?? true,session);
+    else {
+      appendChatMessage(answerRecord,true,false,session);
+      // The typed text stays put, then the view moves on to the table, chart or buttons below it.
+      if (window.currentChatSessionId===session.id) responseScroll?.settle(answerTop);
+    }
     // The pending workflow card just left; let the real one fade in where it stood.
     if (workflowHandoff && data.execution?.id) container.querySelectorAll(`[data-automation-run="${CSS.escape(data.execution.id)}"]`).forEach(node => {
       node.classList.add('wp-handoff'); node.addEventListener('animationend', () => node.classList.remove('wp-handoff'), { once: true });

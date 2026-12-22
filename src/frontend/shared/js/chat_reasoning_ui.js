@@ -179,7 +179,8 @@
             block.textContent = target.slice(0, block.textContent.length + Math.max(2, Math.ceil(remaining / 18)));
             if (!content.hidden) {
               if (followContent) content.scrollTop = content.scrollHeight;
-              if (followMessages) messages.scrollTop = messages.scrollHeight;
+              const follower = followMessages && window.ChatStream?.followResponse(messages);
+              if (follower) follower.sync(); else if (followMessages) messages.scrollTop = messages.scrollHeight;
             }
             pending = true;
             break;
@@ -229,19 +230,21 @@
     if(options.arrow)button.className+=' has-scroll-arrow';
     button.innerHTML=(options.arrow?'<i class="fa-solid fa-arrow-down chat-scroll-arrow" aria-hidden="true"></i>':'')+'<span aria-hidden="true"><i></i><i></i><i></i></span>';
     anchor.before(button);
+    // Created before this button's scroll listener, so the button reads whether the view still follows the answer.
+    const follower=window.ChatStream?.followResponse(container);
     watcher={button,isActive,update(){
       const visible = !document.hidden && container.clientHeight > 0;
       if (visible && !watcher.visible) resumeAtEnd(container);
       watcher.visible = visible;
       const active=Boolean(watcher.isActive());
-      button.hidden=(!options.showWhenIdle&&!active)||nearBottom(container);
+      button.hidden=(!options.showWhenIdle&&!active)||Boolean(follower?.following)||nearBottom(container);
       button.setAttribute('data-active',String(active));
       button.title=active?'AI đang trả lời · Về cuối hội thoại':'Về cuối hội thoại';
       button.setAttribute('aria-label',button.title);
     }};
     button.onclick=()=>{
-      if(watcher.isActive())window.ChatStream?.followResponse(container)?.resume();
-      container.scrollTo({top:container.scrollHeight,behavior:watcher.isActive()||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+      if(follower){follower.resume();watcher.update();return;}
+      container.scrollTo({top:container.scrollHeight,behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
     };
     container.addEventListener('scroll',watcher.update,{passive:true});
     const resize=new ResizeObserver(watcher.update),observed=new Set();resize.observe(container);

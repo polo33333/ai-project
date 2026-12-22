@@ -4,30 +4,13 @@
   const views = new Map();
   const restoringRuns = new Map();
   const restoringPanels = new WeakSet();
-  const chatScrollStates = new WeakMap();
-  const observedChatPanels = new WeakSet();
+  // A growing panel keeps the chat at its end through the chat's own follower, unless the reader scrolled up.
   function followChatPanel(node) {
-    const container = node.closest('#page-chat-messages-container');
-    if (!container) return null;
-    let state = chatScrollStates.get(container);
-    if (!state) {
-      state = { pinned: container.scrollHeight - container.scrollTop - container.clientHeight < 60, scheduled: false };
-      container.addEventListener('scroll', () => { if (!state.scheduled) state.pinned = container.scrollHeight - container.scrollTop - container.clientHeight < 60; }, { passive: true });
-      chatScrollStates.set(container, state);
-    }
-    if (container.scrollHeight - container.scrollTop - container.clientHeight < 60) state.pinned = true;
-    const settle = () => {
-      if (!state.pinned || state.scheduled) return;
-      state.scheduled = true;
-      requestAnimationFrame(() => {
-        if (container.isConnected) container.scrollTo({ top: container.scrollHeight, behavior: 'instant' });
-        state.scheduled = false;
-      });
-    };
-    if (!observedChatPanels.has(node)) {
-      const observer = new ResizeObserver(() => { if (!node.isConnected) observer.disconnect(); else settle(); }); observer.observe(node); observedChatPanels.add(node);
-    }
-    return settle;
+    const follower = chatFollower(node);
+    return follower ? () => follower.sync() : null;
+  }
+  function chatFollower(node) {
+    return window.ChatStream?.followResponse(node.closest('#page-chat-messages-container,#chat-messages-container'));
   }
   const h = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   const statuses = { CREATED: 'Đã tạo', READY: 'Đang chờ chạy', RUNNING: 'Đang thực hiện', WAITING_INPUT: 'Chờ bổ sung', SUCCEEDED: 'Hoàn thành', FAILED: 'Thất bại', CANCELLED: 'Đã hủy', NEEDS_REVIEW: 'Cần kiểm tra', SELECT_TEMPLATE: 'Chọn quy trình' };
@@ -2120,7 +2103,7 @@
       for (const previous of node.parentElement.querySelectorAll('.workflow-execution-panel')) {
         if (previous.dataset.collapsed !== 'true') previous.querySelector(':scope > .wp-execution-header > .wp-execution-fold')?.click();
       }
-      const next = document.createElement('div'); node.after(next); mount(next, data.execution); next.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      const next = document.createElement('div'); node.after(next); mount(next, data.execution); chatFollower(next)?.release(); next.scrollIntoView({ block: 'start', behavior: 'smooth' });
       next.querySelector('input, select, textarea')?.focus({ preventScroll: true });
       } finally { retry.textContent = 'Làm lại'; }
       });

@@ -290,8 +290,9 @@ main.main-content.chat-workspace-page {
 .chat-scroll-activity i { width:3px; height:3px; border-radius:50%; background:currentColor; animation:chat-activity-dot 1.2s ease-in-out infinite; }
 .chat-scroll-activity i:nth-child(2) { animation-delay:.16s; }.chat-scroll-activity i:nth-child(3) { animation-delay:.32s; }
 .chat-scroll-activity.has-scroll-arrow { position:relative; width:36px; height:36px; }
-/* The page's scroll control must not resize the message viewport when shown. */
-#view-page_chat .page-chat-composer-area > .chat-scroll-activity.has-scroll-arrow {
+/* The scroll control must not resize the message viewport when shown. */
+#copilot-modal .copilot-chat-input-area { position:relative; }
+:is(#view-page_chat .page-chat-composer-area,#copilot-modal .copilot-chat-input-area) > .chat-scroll-activity.has-scroll-arrow {
   position:absolute;
   bottom:calc(100% + 10px);
   left:50%;
@@ -425,7 +426,8 @@ main.main-content.chat-workspace-page {
 .chat-reasoning-stream .chat-reasoning-orb { width:22px; height:22px; flex:0 0 22px; margin-top:0; }
 .chat-reasoning-stream .chat-thinking-copy { min-width:0; flex:1; }
 .chat-reasoning-stream.has-answer-preview .chat-thinking-card { display:none !important; }
-.chat-reasoning-stream.has-answer-preview .chat-answer-preview { color:var(--conversation-text,var(--text-primary,#1e293b)); font-size:14px !important; }
+.chat-reasoning-stream.has-answer-preview .chat-answer-preview { color:var(--conversation-text,var(--text-primary,#1e293b)); }
+#copilot-modal .chat-answer-preview { font-size:13px !important; line-height:1.8; } /* as the finished bubble */
 .chat-reasoning-stream .chat-thinking-copy strong { font-size:13px; line-height:1.7; font-weight:500; color:var(--text-secondary,#64748b); }
 .chat-reasoning-stream .chat-thinking-copy strong::after { display:none; }
 .chat-reasoning-stream .chat-thinking-copy .chat-thinking-shimmer {
@@ -632,21 +634,22 @@ main.main-content.chat-workspace-page {
   --chat-type-small: 13px;  /* tables, previews, chips, controls */
   --chat-type-meta: 12px;   /* times, counts, token usage, notes */
 }
-#view-page_chat :is(.chat-ai-message-bubble,.chat-ai-answer,.chat-user-message-bubble,.chat-user-message-content,#page-chat-user-input) { font-size:var(--chat-type-body) !important; }
-#page-chat-messages-container .chat-ai-answer { line-height:1.7; }
+/* The typed preview reads exactly like the finished answer that replaces it. */
+#view-page_chat :is(.chat-ai-message-bubble,.chat-ai-answer,.chat-answer-preview,.chat-user-message-bubble,.chat-user-message-content,#page-chat-user-input) { font-size:var(--chat-type-body) !important; }
+#page-chat-messages-container :is(.chat-ai-answer,.chat-answer-preview) { line-height:1.7; }
 #view-page_chat :is(.chat-user-message-content,#page-chat-user-input) { line-height:1.55; }
-#view-page_chat .chat-ai-answer :is(p,li,blockquote) { max-width:72ch; }
-#view-page_chat .chat-ai-answer :is(strong,b) { font-weight:600 !important; }
-#view-page_chat .chat-ai-answer :is(h1,h2) { margin:1.2em 0 .5em; font-size:var(--chat-type-title) !important; font-weight:600 !important; line-height:1.4; }
-#view-page_chat .chat-ai-answer :is(h3,h4,h5,h6) { margin:1.1em 0 .4em; font-size:var(--chat-type-body) !important; font-weight:600 !important; line-height:1.45; }
+#view-page_chat :is(.chat-ai-answer,.chat-answer-preview) :is(p,li,blockquote) { max-width:72ch; }
+#view-page_chat :is(.chat-ai-answer,.chat-answer-preview) :is(strong,b) { font-weight:600 !important; }
+#view-page_chat :is(.chat-ai-answer,.chat-answer-preview) :is(h1,h2) { margin:1.2em 0 .5em; font-size:var(--chat-type-title) !important; font-weight:600 !important; line-height:1.4; }
+#view-page_chat :is(.chat-ai-answer,.chat-answer-preview) :is(h3,h4,h5,h6) { margin:1.1em 0 .4em; font-size:var(--chat-type-body) !important; font-weight:600 !important; line-height:1.45; }
 #view-page_chat .chat-history-heading strong { font-size:var(--chat-type-body) !important; font-weight:600 !important; }
 
 #view-page_chat .chat-session-title { font-size:var(--chat-type-ui) !important; font-weight:500 !important; }
 #view-page_chat .chat-session-item.is-current .chat-session-title { font-weight:600 !important; }
 
-#view-page_chat :is(.chat-ai-answer,.chat-tool-result) :is(th,td) { font-size:var(--chat-type-small) !important; font-variant-numeric:tabular-nums; }
-#view-page_chat :is(.chat-ai-answer,.chat-tool-result) th { font-weight:600 !important; }
-#view-page_chat :is(.chat-ai-answer,.chat-tool-result) td { font-weight:400 !important; }
+#view-page_chat :is(.chat-ai-answer,.chat-answer-preview,.chat-tool-result) :is(th,td) { font-size:var(--chat-type-small) !important; font-variant-numeric:tabular-nums; }
+#view-page_chat :is(.chat-ai-answer,.chat-answer-preview,.chat-tool-result) th { font-weight:600 !important; }
+#view-page_chat :is(.chat-ai-answer,.chat-answer-preview,.chat-tool-result) td { font-weight:400 !important; }
 #view-page_chat :is(.chat-session-preview,.chat-files-hint,#chat-history-search,.chat-selected-mode) { font-size:var(--chat-type-small) !important; font-weight:400 !important; }
 #view-page_chat :is(.chat-technical-details > summary,#quick-prompts-bar button,.chat-selected-model,.chat-clear-sessions-btn,.chat-load-older) { font-size:var(--chat-type-small) !important; font-weight:500 !important; }
 #view-page_chat .chat-tool-result-title { font-size:var(--chat-type-small) !important; font-weight:600 !important; }
