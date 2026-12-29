@@ -35,7 +35,7 @@
   let streamApiPromise;
   function streamApi(){
     if(window.ChatStream)return Promise.resolve(window.ChatStream);
-    if(!streamApiPromise)streamApiPromise=new Promise((resolve,reject)=>{const helper=document.createElement('script');helper.src=apiBase+'/embed/chat-stream.js?v=20261222-smooth-reveal';helper.onload=()=>resolve(window.ChatStream);helper.onerror=()=>{streamApiPromise=null;reject(unreachableError('Không tải được trình đọc phản hồi.'));};document.head.appendChild(helper);});
+    if(!streamApiPromise)streamApiPromise=new Promise((resolve,reject)=>{const helper=document.createElement('script');helper.src=apiBase+'/embed/chat-stream.js?v=20261229-steady-status';helper.onload=()=>resolve(window.ChatStream);helper.onerror=()=>{streamApiPromise=null;reject(unreachableError('Không tải được trình đọc phản hồi.'));};document.head.appendChild(helper);});
     return streamApiPromise;
   }
   // ---- Integration transport (RFC 7523 assertion → RFC 6749 token → RFC 6750 Bearer) ----
@@ -1447,7 +1447,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
     const requestVersion = conversationVersion;
     activeRequest = new AbortController();
     updateToggleStatus();
-    let answerPreview;
+    let answerPreview, statusLine;
     try {
       if(attachedFiles.length){
         const helper=await attachmentsApi();
@@ -1473,14 +1473,14 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
       const streamUI=await streamApi();
       if(requestVersion!==conversationVersion)return;
       answerPreview=streamUI.createPreview(thinking,{renderMarkdown:renderRichText});
+      const stepLabel=thinking.querySelector('.kh-thinking-copy span');
+      statusLine=streamUI.createStatusLine(stepLabel,{onShow:label=>{stepLabel.title=label;}});
       const response = integration
         ? await integrationFetch('chat', { question, sessionId, history: contextHistory.slice(-20), retry, stream: true, context: integrationContext() }, { signal: activeRequest.signal })
         : await fetch(`${apiBase}/api/embed/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: activeRequest.signal, body: JSON.stringify({ identityToken:requestIdentityToken, embedId, question, sessionId,workflowToken, history: contextHistory.slice(-20), retry, preview: isPreview, stream: true }) });
       const data = await readChatResponse(response, progress => {
         if (requestVersion !== conversationVersion) return;
-        const label = thinking.querySelector('.kh-thinking-copy span');
-        label.textContent = progress.label || 'Đang xử lý yêu cầu…';
-        label.title = label.textContent;
+        statusLine.show(progress.label || 'Đang xử lý yêu cầu…');
       },event=>{if(requestVersion===conversationVersion)return answerPreview.update(event);});
       if (!response.ok || data.status !== 'success') throw httpError(data.message || data.title || `HTTP ${response.status}`, response.status);
       if (requestVersion !== conversationVersion) return;
@@ -1511,7 +1511,7 @@ function formatMoneyDisplayValue(value, label = '', unit = '') {
       const errorNode = append(escapeHtml(message), 'ai', 'kh-embed-error', replace ? (replace.actions || replace.node).nextElementSibling : null);
       thinking.remove();
       addAnswerActions(errorNode, question, message);
-    } finally { if (replace?.node.isConnected && replace.node.hidden) restoreOld(); answerPreview?.dispose();stopOrb(); clearInterval(elapsedTimer); if (requestVersion === conversationVersion) { activeRequest = null; input.disabled = false; sendButton.disabled = false; updateToggleStatus(true); if (root.classList.contains('open')) input.focus(); } }
+    } finally { if (replace?.node.isConnected && replace.node.hidden) restoreOld(); answerPreview?.dispose();statusLine?.dispose();stopOrb(); clearInterval(elapsedTimer); if (requestVersion === conversationVersion) { activeRequest = null; input.disabled = false; sendButton.disabled = false; updateToggleStatus(true); if (root.classList.contains('open')) input.focus(); } }
   }
   root.querySelector('form').onsubmit = event => {
     event.preventDefault();

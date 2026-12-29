@@ -8,10 +8,10 @@ const vm = require('node:vm');
 const source = fs.readFileSync('src/frontend/embed-client/chat-stream.js', 'utf8');
 
 // A browser reduced to a clock, screen frames and timers. `frames: false` is a hidden tab: frames never come.
-function browser({ frames = true, hidden = false, step = 16 } = {}) {
+function browser({ frames = true, hidden = false, reduced = false, step = 16 } = {}) {
   let now = 1000, next = 0;
   const pending = new Map(), timers = new Map();
-  const window = { document: { hidden },
+  const window = { document: { hidden }, matchMedia: () => ({ matches: reduced }),
     requestAnimationFrame: fn => { pending.set(++next, fn); return next; }, cancelAnimationFrame: id => pending.delete(id) };
   const context = vm.createContext({ window, Date: { now: () => now },
     setTimeout: (fn, wait) => { timers.set(++next, { fn, at: now + wait }); return next; }, clearTimeout: id => timers.delete(id),
@@ -150,6 +150,66 @@ test('a reply that came whole is typed out the same way', async () => {
   assert.ok(lengths.size > 3);
   assert.equal(target.children[0].textContent, 'Tệp có ba dòng, trong đó một dòng trống.');
   preview.dispose();
+});
+
+// A status line that records every text it was given.
+function line(text = '') {
+  const shown = [];
+  return { shown, animations: 0, get textContent() { return text; }, set textContent(value) { text = value; shown.push(value); }, animate() { this.animations++; } };
+}
+const wait = (page, ms) => { for (const end = page.now() + ms; page.now() < end;) page.tick(); };
+
+test('the step line shows whole labels and skips to the latest of a burst', () => {
+  const page = browser(), element = line(), titles = [], status = page.chat.createStatusLine(element, { onShow: label => titles.push(label) });
+  status.show('Đang phân tích yêu cầu');
+  assert.deepEqual(element.shown, ['Đang phân tích yêu cầu'], 'the first step shows at once');
+  for (const label of ['Đang tìm bảng', 'Đã tìm schema', 'Đang chọn kỹ năng', 'Đã chuẩn bị yêu cầu']) { wait(page, 32); status.show(label); }
+  assert.equal(element.shown.length, 1, 'a label is not replaced before it can be read');
+  wait(page, 700);
+  assert.deepEqual(element.shown, ['Đang phân tích yêu cầu', 'Đã chuẩn bị yêu cầu']);
+  wait(page, 700); status.show('Đang truy vấn dữ liệu');
+  assert.equal(element.shown.at(-1), 'Đang truy vấn dữ liệu', 'a later step shows at once');
+  assert.ok(!element.shown.includes(''), 'the line never empties');
+  assert.deepEqual(titles, element.shown);
+});
+
+test('the step line holds the text it starts with, is not redrawn for the same label, and stops when disposed', () => {
+  const page = browser(), element = line('Đang kết nối trợ lý…'), status = page.chat.createStatusLine(element);
+  status.show('Đang tìm bảng'); status.show('Đang kết nối trợ lý…');
+  wait(page, 800);
+  assert.deepEqual(element.shown, []);
+  status.show('Đang tìm bảng'); status.show('Đang truy vấn dữ liệu');
+  status.dispose();
+  assert.ok(page.idle());
+  status.show('Đã xong'); wait(page, 800);
+  assert.deepEqual(element.shown, ['Đang tìm bảng']);
+});
+
+test('the step line does not wait in a hidden tab, nor animate there or with reduced motion', () => {
+  const page = browser({ hidden: true }), element = line('Đang kết nối trợ lý…'), status = page.chat.createStatusLine(element);
+  status.show('Đang tìm bảng'); status.show('Đang truy vấn dữ liệu');
+  assert.deepEqual(element.shown, ['Đang tìm bảng', 'Đang truy vấn dữ liệu']);
+  assert.equal(element.animations, 0);
+  const still = browser({ reduced: true }), calm = line();
+  still.chat.createStatusLine(calm).show('Đang tìm bảng');
+  assert.equal(calm.textContent, 'Đang tìm bảng');
+  assert.equal(calm.animations, 0);
+});
+
+test('the widget passes its steps through the shared step line', () => {
+  const widget = fs.readFileSync('src/frontend/embed-client/knowledgehub-chat.js', 'utf8');
+  const setup = widget.match(/const stepLabel=[^\n]*\n\s*statusLine=[^\n]*/)[0], handler = widget.match(/readChatResponse\(response, (progress => \{[\s\S]*?\n {6}\}),/)[1];
+  const page = browser(), element = line('Đang kết nối trợ lý…');
+  const context = vm.createContext({ streamUI: page.chat, thinking: { querySelector: () => element }, requestVersion: 1, conversationVersion: 1 });
+  vm.runInContext(`let statusLine;${setup};globalThis.onProgress=${handler};`, context);
+  for (const label of ['Đang phân tích yêu cầu', 'Đang tìm bảng', 'Đã chuẩn bị yêu cầu']) { context.onProgress({ label }); wait(page, 32); }
+  assert.deepEqual(element.shown, []);
+  wait(page, 700);
+  assert.deepEqual(element.shown, ['Đã chuẩn bị yêu cầu']);
+  assert.equal(element.title, 'Đã chuẩn bị yêu cầu');
+  context.conversationVersion = 2; context.onProgress({ label: 'Bước của hội thoại cũ' }); wait(page, 800);
+  assert.equal(element.textContent, 'Đã chuẩn bị yêu cầu', 'a conversation left behind changes nothing');
+  assert.match(widget, /statusLine\?\.dispose\(\)/);
 });
 
 test('every chat loads the same version of the shared code and keeps no pace or scrolling of its own', () => {

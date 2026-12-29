@@ -25,36 +25,18 @@
   const resumeVisible = () => document.querySelectorAll('#page-chat-messages-container,#chat-messages-container').forEach(resumeAtEnd);
   document.addEventListener?.('visibilitychange', resumeVisible);
   window.addEventListener?.('focus', resumeVisible);
-  function stopStatusTyping(root) {
-    clearInterval(root._statusTypingTimer);
-    root._statusTypingTimer = null;
-  }
-  function typeStatus(root, element, value) {
-    const target = String(value || '');
-    if (!element || root._statusTypingTarget === target) return;
-    stopStatusTyping(root);
-    root._statusTypingTarget = target;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.hidden) {
-      element.textContent = target;
-      return;
-    }
-    const points = Array.from(target);
-    let shown = 0;
-    element.textContent = '';
-    const paint = () => {
-      shown = Math.min(points.length, shown + 2);
-      element.textContent = points.slice(0, shown).join('');
-      if (shown >= points.length) stopStatusTyping(root);
-    };
-    if (!points.length) return;
-    paint();
-    if (shown < points.length) root._statusTypingTimer = setInterval(paint, 24);
-    if (root.remove && !root._statusRemoveWrapped) {
+  // The step line under the title; every chat shows it the same way (embed-client/chat-stream.js).
+  function statusLine(root, element) {
+    if (root._statusLine) return root._statusLine;
+    root._statusLine = window.ChatStream?.createStatusLine?.(element)
+      || { show(label) { element.textContent = label; }, clear() { element.textContent = ''; }, dispose() {} };
+    if (root.remove) {
       const remove = root.remove.bind(root);
-      root._statusRemoveWrapped = true;
-      root.remove = () => { stopStatusTyping(root); remove(); };
+      root.remove = () => { stopStatus(root); remove(); };
     }
+    return root._statusLine;
   }
+  function stopStatus(root) { root._statusLine?.dispose(); }
   function animateOrb(root) {
     const canvas = root.querySelector('canvas.chat-thinking-spinner');
     const ctx = canvas?.getContext('2d');
@@ -107,7 +89,7 @@
     };
     animateOrb(root);
     const current = root.querySelector('.chat-thinking-copy span');
-    if (current) typeStatus(root, current, current.textContent);
+    if (current) statusLine(root, current);
     return root;
   }
   // A chosen workflow gets a card shaped like the final one, so the result can take its place.
@@ -148,7 +130,7 @@
     if (event.type !== 'reasoning_delta') {
       if (/^workflow_(pending|running|rejected)$/.test(event.type)) workflowCard(root, event);
       // Keep reporting after reasoning: later steps (SQL, workflow checks) can take seconds.
-      if (current) typeStatus(root, current, String(label || 'Đang chuẩn bị câu trả lời…').replace(/\*\*|`/g, ''));
+      if (current) statusLine(root, current).show(String(label || 'Đang chuẩn bị câu trả lời…').replace(/\*\*|`/g, ''));
       return;
     }
     if (!event.delta) return;
@@ -199,11 +181,7 @@
         root.remove = () => { root._reasoningStopped = true; clearInterval(root._typingTimer); root._typingTimer = null; remove(); };
       }
     }
-    if (firstReasoning) {
-      stopStatusTyping(root);
-      root._statusTypingTarget = null;
-      if (current) current.textContent = '';
-    }
+    if (firstReasoning && current) statusLine(root, current).clear();
     content.hidden = root._reasoningCollapsed === true;
     const toggle = root.querySelector('.chat-thinking-toggle');
     if (toggle) toggle.hidden = false;
@@ -258,5 +236,5 @@
     observeContent();
     watcher.observers=[mutations,resize];activityWatchers.set(container,watcher);watcher.update();
   }
-  window.ChatReasoningUI = { create, update, render, stripCompleted, watchActivity, stopStatusTyping, resumeAtEnd };
+  window.ChatReasoningUI = { create, update, render, stripCompleted, watchActivity, stopStatusTyping: stopStatus, resumeAtEnd };
 })();

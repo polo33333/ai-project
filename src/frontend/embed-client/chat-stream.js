@@ -153,6 +153,24 @@
   });
   while(live.childNodes.length>next.length)live.lastChild.remove();
  }
+ // The line that names the current step. Steps can arrive 20 ms apart, so each label shows whole and stays long
+ // enough to read; of the steps that come meanwhile only the latest follows. The line never empties or flickers.
+ function createStatusLine(element,{holdMs=700,onShow}={}){
+  let target=element.textContent||'',shownAt=target?Date.now():0,timer=null,disposed=false;
+  const stop=()=>{if(timer!==null)clearTimeout(timer);timer=null;};
+  function paint(){
+   stop();if(element.textContent===target)return;
+   element.textContent=target;shownAt=Date.now();onShow?.(target);
+   if(!global.document?.hidden&&!reducedMotion())element.animate?.([{opacity:.35},{opacity:1}],{duration:180,easing:'ease-out'});
+  }
+  return {show(label){
+   const next=String(label ?? '');if(disposed||next===target)return;
+   target=next;
+   const wait=global.document?.hidden?0:shownAt+holdMs-Date.now();
+   if(wait<=0)paint();else if(timer===null)timer=setTimeout(paint,wait);
+  },clear(){stop();target='';shownAt=0;element.textContent='';},
+  dispose(){disposed=true;stop();}};
+ }
  // Types an answer out at reading speed, whole words at a time. Every chat uses the same pace.
  function createPreview(host,{renderMarkdown,charactersPerSecond=400,finishDurationMs=4000}={}){
   const rich=typeof renderMarkdown==='function',tables='.chat-markdown-table-wrap,.kh-embed-table-wrap';
@@ -233,5 +251,5 @@
   await preview.update({type:'answer_complete'});
   return preview;
  }
- global.ChatStream={read,createPreview,reveal,followResponse,beginWorkflowSubmission,holdWorkflowUpdate};
+ global.ChatStream={read,createPreview,createStatusLine,reveal,followResponse,beginWorkflowSubmission,holdWorkflowUpdate};
 })(window);

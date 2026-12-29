@@ -4,39 +4,35 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-test('thinking status types progressively, replaces old labels and cancels on removal', () => {
-  const timers = new Map(); let id = 0;
-  const current = { textContent: '' };
-  const root = { _reasoningRecords: new Map(), querySelector: () => current, remove() {} };
-  const context = vm.createContext({ window: {}, document: {}, setInterval(fn) { timers.set(++id, fn); return id; }, clearInterval(key) { timers.delete(key); } });
-  vm.runInContext(fs.readFileSync('src/frontend/shared/js/chat_reasoning_ui.js', 'utf8'), context);
-  const ui = context.window.ChatReasoningUI;
-  ui.update(root, {}, 'Đang tìm bảng và cột phù hợp');
-  assert.equal(current.textContent, 'Đa');
-  const timer = root._statusTypingTimer;
-  ui.update(root, {}, 'Đang tìm bảng và cột phù hợp');
-  assert.equal(root._statusTypingTimer, timer);
-  timers.get(timer)();
-  assert.equal(current.textContent, 'Đang');
-  ui.update(root, {}, 'Đang truy vấn dữ liệu');
-  assert.ok(!timers.has(timer));
-  for (let i = 0; i < 30; i++) [...timers.values()].forEach(fn => fn());
-  assert.equal(current.textContent, 'Đang truy vấn dữ liệu');
-  assert.equal(timers.size, 0);
-  ui.update(root, {}, 'Đang tổng hợp kết quả');
+const load = (context, ...files) => { for (const file of files) vm.runInContext(fs.readFileSync(file, 'utf8'), context); };
+const SHARED = 'src/frontend/embed-client/chat-stream.js', PAGE = 'src/frontend/shared/js/chat_reasoning_ui.js';
+
+test('page chat shows its steps through the shared step line and stops it on removal', () => {
+  const timers = new Map(), shown = []; let id = 0, now = 1000, text = 'Đang chuẩn bị câu trả lời…', removed = false;
+  const current = { get textContent() { return text; }, set textContent(value) { text = value; shown.push(value); } };
+  const root = { querySelector: () => current, remove() { removed = true; } };
+  const context = vm.createContext({ window: {}, document: {}, Date: { now: () => now },
+    setTimeout(fn) { timers.set(++id, fn); return id; }, clearTimeout(key) { timers.delete(key); } });
+  load(context, SHARED, PAGE);
+  const step = label => context.window.ChatReasoningUI.update(root, {}, label);
+  step('Đang tìm bảng'); step('**Đang** truy vấn dữ liệu');
+  assert.deepEqual(shown, []);
+  now += 700; [...timers.values()].forEach(fn => fn());
+  assert.deepEqual(shown, ['Đang truy vấn dữ liệu']);
+  step('Đang diễn giải kết quả');
+  assert.equal(timers.size, 1);
   root.remove();
   assert.equal(timers.size, 0);
+  assert.ok(removed);
 });
 
-test('thinking status respects reduced motion and hidden tabs', () => {
-  for (const hidden of [false, true]) {
-    const current = { textContent: '' };
-    const root = { querySelector: () => current };
-    const context = vm.createContext({ window: { matchMedia: () => ({ matches: !hidden }) }, document: { hidden }, clearInterval() {}, setInterval() { throw new Error('must not animate'); } });
-    vm.runInContext(fs.readFileSync('src/frontend/shared/js/chat_reasoning_ui.js', 'utf8'), context);
-    context.window.ChatReasoningUI.update(root, {}, 'Đang tìm bảng');
-    assert.equal(current.textContent, 'Đang tìm bảng');
-  }
+test('the light on the status title loops without a jump', () => {
+  const css = fs.readFileSync('src/frontend/shared/css/chat-conversation.css', 'utf8');
+  const size = Number(css.match(/chat-thinking-shimmer \{[^}]*background-size:([\d.]+)%/)[1]) / 100;
+  const [, from, to] = css.match(/@keyframes chat-text-shimmer \{ from \{ background-position:(-?[\d.]+)% 0; \} to \{ background-position:(-?[\d.]+)% 0; \} \}/).map(Number);
+  // Travel in text widths over the width of one repeat must be a whole number.
+  const repeats = (from - to) / 100 * (size - 1) / size;
+  assert.ok(Math.abs(repeats - Math.round(repeats)) < 1e-3 && Math.round(repeats) >= 1, `covers ${repeats} repeats`);
 });
 
 test('status keeps updating after reasoning text is shown', () => {
@@ -45,7 +41,7 @@ test('status keeps updating after reasoning text is shown', () => {
   const root = { querySelector: selector => selector === '.chat-thinking-copy span' ? current : selector === '.chat-thinking-steps' ? content : null };
   const context = vm.createContext({ window: { matchMedia: () => ({ matches: true }) }, document: { hidden: false, createElement: () => ({ textContent: '' }) },
     setInterval: () => 1, clearInterval() {} });
-  vm.runInContext(fs.readFileSync('src/frontend/shared/js/chat_reasoning_ui.js', 'utf8'), context);
+  load(context, SHARED, PAGE);
   const ui = context.window.ChatReasoningUI;
   ui.update(root, { type: 'reasoning_delta', delta: 'Người dùng hỏi hợp đồng' });
   assert.equal(current.textContent, '');

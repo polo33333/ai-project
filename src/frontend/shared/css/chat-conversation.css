@@ -430,16 +430,18 @@ main.main-content.chat-workspace-page {
 #copilot-modal .chat-answer-preview { font-size:13px !important; line-height:1.8; } /* as the finished bubble */
 .chat-reasoning-stream .chat-thinking-copy strong { font-size:13px; line-height:1.7; font-weight:500; color:var(--text-secondary,#64748b); }
 .chat-reasoning-stream .chat-thinking-copy strong::after { display:none; }
+/* The light is a tint of the text, never the page colour: letters stay readable while it passes. */
 .chat-reasoning-stream .chat-thinking-copy .chat-thinking-shimmer {
   display:inline-block;
-  background:linear-gradient(110deg,var(--text-secondary,#64748b) 35%,#c4b5fd 45%,#fff 50%,#c4b5fd 55%,var(--text-secondary,#64748b) 65%);
+  background:linear-gradient(110deg,var(--text-secondary,#64748b) 35%,#a78bfa 50%,var(--text-secondary,#64748b) 65%);
   background-size:250% 100%;
   background-clip:text;
   -webkit-background-clip:text;
   color:transparent;
   animation:chat-text-shimmer 2.4s linear infinite;
 }
-@keyframes chat-text-shimmer { from { background-position:180% 0; } to { background-position:-80% 0; } }
+/* At 250% size one repeat of the background is 166.667% of position: the loop must cover exactly that, or the light jumps. */
+@keyframes chat-text-shimmer { from { background-position:133.333% 0; } to { background-position:-33.333% 0; } }
 @media(prefers-reduced-motion:reduce) {
   .chat-reasoning-stream .chat-thinking-copy .chat-thinking-shimmer { animation:none; background:none; color:var(--text-secondary,#64748b); }
 }
