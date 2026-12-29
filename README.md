@@ -336,18 +336,18 @@ Nếu dùng Ollama cho embedding, khởi động Ollama và tải `bge-m3`. LLM 
 
 #### Tìm kiếm web (SearXNG)
 
-Đặt `SEARXNG_SECRET=<chuỗi ngẫu nhiên>` trong `.env.postgres`, chạy container rồi chọn trong `.env`:
-
-```powershell
-docker compose --env-file .env.postgres -f compose.docker.yml up -d searxng
-```
+Đặt `SEARXNG_SECRET=<chuỗi ngẫu nhiên>` trong `.env.postgres` rồi chọn trong `.env`:
 
 ```dotenv
 WEB_SEARCH_PROVIDER=searxng
 WEB_SEARCH_ENDPOINT=http://localhost:8080
 ```
 
-Cấu hình nguồn tìm kiếm ở `config/searxng/settings.yml`. `npm start` không tự bật container này lần đầu.
+Cấu hình nguồn tìm kiếm ở `config/searxng/settings.yml`. Với `WEB_SEARCH_PROVIDER=searxng` và địa chỉ trên máy này, `npm start` tự tạo hoặc bật container; nếu không bật được, ứng dụng vẫn chạy và chỉ tìm kiếm web không dùng được. Bật riêng khi cần:
+
+```powershell
+docker compose --env-file .env.postgres -f compose.docker.yml up -d searxng
+```
 
 ### 4. Chạy KnowledgeHub
 
@@ -407,7 +407,7 @@ npm run db:migrate
 | `TRUST_PROXY` | `true` chỉ khi có reverse proxy do bạn quản lý xử lý HTTPS | Cookie và địa chỉ người dùng nhận sai |
 | `CORS_ALLOWED_ORIGINS` | Đúng các tên miền được phép | Trang khác tên miền bị từ chối |
 
-4. Bật container tìm kiếm web nếu dùng SearXNG, rồi `npm start`.
+4. `npm start` (tự bật cả container tìm kiếm web nếu dùng SearXNG).
 5. Cập nhật danh mục (Từ điển dữ liệu, quan hệ) **sau khi** mã mới đã chạy: bản cũ có thể từ chối trường mới.
 6. Thử nhanh: đăng nhập, vài câu hỏi dữ liệu có câu nối tiếp, xuất Excel, khung chat trên website tích hợp.
 

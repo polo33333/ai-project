@@ -118,6 +118,26 @@ async function ensureQdrant() {
   console.log('[OK] Qdrant is ready.');
 }
 
+// Web search of the chat (WEB_SEARCH_PROVIDER=searxng). Only that feature needs it, so the app starts without it.
+async function ensureSearxng({ timeout = 45000 } = {}) {
+  if ((process.env.WEB_SEARCH_PROVIDER || '').trim().toLowerCase() !== 'searxng') return;
+  const url = (process.env.WEB_SEARCH_ENDPOINT || '').trim().replace(/\/$/, '');
+  try {
+    if (!url) throw new Error('WEB_SEARCH_ENDPOINT is not set');
+    if (await reachable(`${url}/healthz`)) { console.log('[OK] SearXNG is already available.'); return; }
+    if (!isLocal(url)) throw new Error(`no answer from ${url}`);
+    await ensureDocker();
+    const name = 'knowledgehub-searxng';
+    if (run('docker', ['container', 'inspect', name], { quiet: true })) {
+      if (!run('docker', ['start', name], { quiet: true })) throw new Error('cannot start its container');
+    } else {
+      compose('searxng', { ...process.env, POSTGRES_PASSWORD: process.env.POSTGRES_PASSWORD || 'unused-for-searxng' });
+    }
+    await waitFor(() => reachable(`${url}/healthz`), timeout, 'SearXNG');
+    console.log('[OK] SearXNG is ready.');
+  } catch (error) { console.warn(`[Startup] SearXNG is unavailable (${error.message}). Continuing; web search in the chat will not work.`); }
+}
+
 async function ensureOllama() {
   if (!require('../src/backend/services/embedding_policy').enabled()) return;
   if ((process.env.EMBEDDING_PROVIDER || 'ollama').toLowerCase() !== 'ollama') return;
@@ -149,10 +169,11 @@ async function main() {
   loadEnv();
   await ensurePostgres();
   await ensureQdrant();
+  await ensureSearxng();
   await ensureOllama();
   console.log('[Startup] Starting KnowledgeHub...');
   await startSupervisor();
 }
 
 if (require.main === module) main().catch(error => { console.error('[Startup]', error.message); process.exitCode = 1; });
-module.exports = { loadEnv, isLocal, ensurePostgres, ensureQdrant, ensureOllama };
+module.exports = { loadEnv, isLocal, ensurePostgres, ensureQdrant, ensureSearxng, ensureOllama };
