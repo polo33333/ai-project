@@ -483,6 +483,9 @@ async function answerQuestion({ question, plan, context, toolContext, dispatch, 
     if (JSON.stringify(full.filters) !== given) part.filters = full.filters; // the next question reads what was asked
     return full;
   };
+  // A file made from a breakdown holds every group, not the ten largest shown beside a total.
+  const viewOptions = () => ({ whole: !contract.groupBy?.length && Boolean(exportFormat(contract, plan)) });
+  let totalLed = false; // the model planned a total with one breakdown beside it (leadBreakdown)
   let spelling = []; // names the answer says it read differently from how they were typed
   // The catalog table an earlier attempt named as root. Live B6R 20/12: the
   // first contract (schema error in other fields) named T_Wifi, the repair left root out, and the
@@ -497,7 +500,7 @@ async function answerQuestion({ question, plan, context, toolContext, dispatch, 
     // turns, question): the same prompt reuses the stored answer instead of asking the model again.
     // The stored contract is compiled, checked and executed like a fresh one.
     const recheck = reuse;
-    reuse = null; spelling = []; carriedFrom = null; unlimited = [];
+    reuse = null; spelling = []; carriedFrom = null; unlimited = []; totalLed = false;
     let partsChecked = false;
     const cacheKey = !attempt && !recheck && !pendingInput ? contractCache.key(toolContext.modelDestination?.id, messages, cacheScope(catalog)) : null;
     if (cacheKey) firstKey = cacheKey;
@@ -548,6 +551,8 @@ async function answerQuestion({ question, plan, context, toolContext, dispatch, 
       contextUses = decided.uses; contextKept = decided.kept;
       if (scope && decided.uses.length && !recheck) step('V2_CONTEXT', { uses: decided.uses });
       noteRoot(contract);
+      totalLed = !forecast.asked(question) && leadBreakdown(contract);
+      if (totalLed) step('V2_BREAKDOWN_LEADS', { groupBy: contract.groupBy.map(item => item.ref) });
       // Contract checks live in agent/validators/contract_checks.js, run here stage by stage.
       checks.run('routing', { contract, question, previous, forecast });
       const strong = signal?.strength === 'strong';
@@ -679,7 +684,7 @@ async function answerQuestion({ question, plan, context, toolContext, dispatch, 
       parts = []; partsChecked = true;
       for (const part of contract.also || []) parts.push(await compileSpelled(limitedPart(part)));
       views = [];
-      for (const view of contract.breakdowns || []) views.push(await compileSpelled(breakdownContract(view, contract)));
+      for (const view of contract.breakdowns || []) views.push(await compileSpelled(breakdownContract(view, contract, viewOptions())));
       checks.run('period', { requestTime, forecasting, main, parts });
       compiled = main;
     } catch (error) {
@@ -811,7 +816,7 @@ async function answerQuestion({ question, plan, context, toolContext, dispatch, 
       const options = { question, previousQuestion: previousQuestions, resultValues, today: requestTime?.today };
       unlimited = [];
       parts = (contract.also || []).map(part => compile(limitedPart(part), catalog, options));
-      views = (contract.breakdowns || []).map(view => compile(breakdownContract(view, contract), catalog, options));
+      views = (contract.breakdowns || []).map(view => compile(breakdownContract(view, contract, viewOptions()), catalog, options));
       spelling.push(...resolved.changes.filter(item => item.spelled));
     }
     unknownValues = resolved.unknown || [];
@@ -842,6 +847,20 @@ async function answerQuestion({ question, plan, context, toolContext, dispatch, 
   let reply = render(compiled, call, question, [...new Set(groups)], options) + computedNote(call), status = 'SUCCESS';
   // Every counted section (the main query and each also[] flow), for "Liệt kê ..." offers.
   const counted = [{ compiled, rows: call.result.rows || [] }];
+  // The total the model planned beside this breakdown is said above it. One group already is the total.
+  if (totalLed && ((call.result.rows || []).length > 1 || (contract.limit === 1 && call.result.rows?.length))) {
+    const { groupBy, sort, limit, output, derive, analysis, documentQuery, ...same } = contract;
+    const total = compile(same, catalog, { question, previousQuestion: previousQuestions, resultValues, today: requestTime?.today });
+    const summed = await execute(total);
+    // Recorded before the breakdown: the last query is the result shown with a chart or a file.
+    toolCalls.splice(toolCalls.indexOf(call), 0, ...toolCalls.splice(toolCalls.indexOf(summed), 1));
+    call.answersTurn = true;
+    if (summed.success) {
+      counted.unshift({ compiled: total, rows: summed.result?.rows || [] });
+      reply = `${render(total, summed, question, [], options)}${computedNote(summed)}\n\n**Theo ${dimensionNames(compiled)}**\n\n`
+        + `${render(compiled, call, question, [], { ...options, brief: !contract.derive?.length })}${computedNote(call)}`;
+    } else { reply += '\n\nChưa lấy được số tổng.'; status = 'PARTIAL'; }
+  }
   if (call.result.computed?.truncated) status = 'PARTIAL';
   if (derived.skipped.length) reply += `\n\nChưa tính được ${derived.skipped.map(item => item.derive === 'growth' ? 'mức thay đổi so với kỳ trước' : 'tỷ trọng').join(' và ')} vì kết quả chưa đủ điều kiện (cần đủ mọi dòng, và chuỗi thời gian liên tục tăng dần đối với mức thay đổi).`;
   // Each other flow of also[] is its own query and its own section.
@@ -864,13 +883,15 @@ async function answerQuestion({ question, plan, context, toolContext, dispatch, 
     }
   }
   // Each other view is its own query over the same measures and filters.
+  const viewed = [];
   if (views.length) {
     const sections = [];
     const viewResults = await executeAll(views);
     for (const [index, view] of views.entries()) {
       const result = viewResults[index];
-      const title = view.outputs.filter(item => item.kind === 'dimension').map(item => item.alias).join(', ');
+      const title = dimensionNames(view);
       if (!result.success) status = 'PARTIAL';
+      else viewed.push({ compiled: view, call: result, title });
       sections.push(`**Theo ${title}**\n\n${result.success ? render(view, result, question, [], { ...options, brief: true }) : 'Chưa lấy được số liệu phần này.'}`);
     }
     step('V2_BREAKDOWNS_EXECUTED', { views: views.length });
@@ -892,8 +913,14 @@ async function answerQuestion({ question, plan, context, toolContext, dispatch, 
   if (understood) reply = `${understood}\n\n${reply}`;
   const rows = call.result.rows || [];
   const chartType = contract.output?.chart && contract.output.chart !== 'none' ? contract.output.chart : plan.outputs?.chart ? 'auto' : null;
+  const format = exportFormat(contract, plan);
+  // A total has no groups to draw or to put in a file: the first breakdown that has them is used.
+  const source = chartType || format ? outputSource({ compiled, call }, viewed) : { compiled, call };
+  const outputRows = source.call.result.rows || [];
+  // The last query is the result shown with a chart or a file.
+  if (source.call !== call) toolCalls.push(...toolCalls.splice(toolCalls.indexOf(source.call), 1));
   if (chartType) {
-    const args = chartArgs(compiled, rows, chartType, question);
+    const args = chartArgs(source.compiled, outputRows, chartType, question);
     // Nothing was found: the answer already says so, a chart that is missing too adds nothing.
     if (!args && noMatch(compiled, rows)) step('V2_CHART_SKIPPED', { reason: 'no_rows' });
     else if (!args) { reply += '\n\nChưa vẽ được biểu đồ: kết quả cần ít nhất một chiều phân nhóm và một số liệu.'; status = 'PARTIAL'; }
@@ -903,7 +930,6 @@ async function answerQuestion({ question, plan, context, toolContext, dispatch, 
       if (!chart.success) { reply += '\n\nĐã lấy được số liệu, nhưng chưa tạo được biểu đồ.'; status = 'PARTIAL'; }
     }
   }
-  const format = exportFormat(contract, plan);
   if (plan.exportRequest?.separate && !split) { reply += '\n\nChưa xác định được cột để tách file theo nhóm; hãy nói rõ tách theo cột nào.'; status = 'PARTIAL'; }
   else if (format && rows.length && split) {
     const exported = await exportGroups(rows, split.alias, format, toolManager, toolContext, toolCalls);
@@ -914,12 +940,14 @@ async function answerQuestion({ question, plan, context, toolContext, dispatch, 
         : expected && expected !== exported.count ? `\n\nYêu cầu ${expected} file nhưng dữ liệu có ${exported.count} nhóm.` : '\n\nMột số file chưa tạo được.';
       status = 'PARTIAL';
     }
-  } else if (format && rows.length) {
-    const args = { data: rows, format, filename: `Bao_cao_${new Date().toISOString().slice(0, 10)}` };
+  } else if (format && outputRows.length) {
+    const args = { data: outputRows, format, filename: `Bao_cao_${new Date().toISOString().slice(0, 10)}` };
     const file = await toolManager.executeTool('export_data', args, { ...toolContext, verifiedExport: { resultGroupBy: [], displayNames: {} } });
     toolCalls.push({ toolName: 'export_data', args, success: file.success, result: file.result || null, error: file.error || null });
-    if (file.success && file.result?.downloadUrl) reply = require('../harness/grounded_reply').ensureDownloadLink(reply, file.result.downloadUrl);
-    else { reply += '\n\nChưa tạo được file xuất.'; status = 'PARTIAL'; }
+    if (file.success && file.result?.downloadUrl) {
+      if (source.title && viewed.length > 1) reply += `\n\nTệp xuất gồm bảng **Theo ${source.title}**.`;
+      reply = require('../harness/grounded_reply').ensureDownloadLink(reply, file.result.downloadUrl);
+    } else { reply += '\n\nChưa tạo được file xuất.'; status = 'PARTIAL'; }
   }
   // The document part of a mixed question, answered from the library with its own citations.
   let citationEvidence = [];
@@ -944,13 +972,37 @@ async function answerQuestion({ question, plan, context, toolContext, dispatch, 
   return { contract, compiled, call, reply, status, dbSourceId: catalog.dbSourceId, citationEvidence, suggestions };
 }
 
+const dimensionNames = compiled => compiled.outputs.filter(item => item.kind === 'dimension').map(item => item.alias).join(', ');
+
+// "Thống kê trạm BTS theo nhà mạng và vẽ biểu đồ" planned as a total with the grouping in breakdowns[]
+// (live 29/12, about one time in eight): the chart, the file and the commentary are made from the main
+// result, which was one number. The only breakdown becomes the main result; the total is said above it.
+// A plan with its own ranking, other tables or an analysis is left as it is.
+function leadBreakdown(contract) {
+  if (contract.kind !== 'data' || contract.operation !== 'aggregate' || contract.groupBy?.length || contract.breakdowns?.length !== 1
+    || contract.also?.length || contract.sort || contract.limit || ['anomaly', 'forecast'].includes(contract.analysis)) return false;
+  const [view] = contract.breakdowns;
+  contract.groupBy = view.groupBy;
+  delete contract.breakdowns;
+  if (!view.groupBy.some(group => group.grain)) contract.sort = { by: 'measure:0', direction: 'DESC' };
+  if (view.limit) contract.limit = view.limit;
+  return true;
+}
+
+// The result a chart or a file is made from: the main one, or the first breakdown when the main one is a total.
+function outputSource(main, viewed) {
+  const grouped = item => item.compiled.outputs.some(output => output.kind === 'dimension');
+  if (main.compiled.operation !== 'aggregate' || grouped(main)) return main;
+  return viewed.find(item => grouped(item) && item.call.result?.rows?.length) || main;
+}
+
 // The contract of one breakdowns[] view: the main measures and filters, its own grouping.
 // A time view keeps its order; any other view lists its largest groups first.
-function breakdownContract(view, contract) {
+function breakdownContract(view, contract, { whole = false } = {}) {
   const timed = view.groupBy.some(group => group.grain);
   const { also, breakdowns, output, analysis, derive, sort, limit, documentQuery, ...base } = contract;
   return { ...base, groupBy: view.groupBy, analysis: 'none',
-    ...(timed ? {} : { sort: { by: 'measure:0', direction: 'DESC' }, limit: view.limit || 10 }) };
+    ...(timed ? {} : { sort: { by: 'measure:0', direction: 'DESC' }, ...(whole && !view.limit ? {} : { limit: view.limit || 10 }) }) };
 }
 
 // A workflow a turn started may finish before its result reaches conversation
@@ -1517,5 +1569,5 @@ function render(compiled, call, question, groupBy, { today = null, brief = false
   return `${body}${more}${note}${footer ? `\n\n${footer}` : ''}`;
 }
 
-module.exports = { cacheScope, run, answerWithoutCatalog, unavailableTerms, unavailableReply, calculation, clockSource, contractCache, clarifyChoices,conversationHistory, breakdownContract, libraryPrompt, render, commonScope, countSummary, alsoContract, listGroupRefs, groupOutput, decode, applyRoles, keepMeasures, completeFollowup, uncovered, chartArgs, describeWorkflows, previousRows, datasetChart, contractSchema,
+module.exports = { cacheScope, run, answerWithoutCatalog, unavailableTerms, unavailableReply, calculation, clockSource, contractCache, clarifyChoices,conversationHistory, breakdownContract, leadBreakdown, outputSource, libraryPrompt, render, commonScope, countSummary, alsoContract, listGroupRefs, groupOutput, decode, applyRoles, keepMeasures, completeFollowup, uncovered, chartArgs, describeWorkflows, previousRows, datasetChart, contractSchema,
   validateContract: validate };
