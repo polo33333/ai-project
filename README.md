@@ -448,7 +448,7 @@ Nút **Mở thử** bật preview theo ID đã chọn; nhấn lại ẩn cả kh
 
 Khung chat dùng phông **Inter** 13px, tải từ chính máy chủ ứng dụng (`/embed/fonts/`), nên hiện giống nhau trên mọi trang và thiết bị. Trang nào có chính sách bảo mật nội dung (CSP) cần cho phép địa chỉ máy chủ ở `script-src`, `connect-src` và `font-src`; thiếu `font-src` thì chat vẫn chạy bằng phông của máy.
 
-Trang chat, chat nổi trong trang quản trị và khung chat nhúng dùng chung một cách hiện chữ và cuộn (`src/frontend/embed-client/chat-stream.js`): chữ hiện trọn từ theo nhịp đọc, bảng hiện từng dòng, màn hình trượt theo dòng cuối, dừng khi người đọc cuộn lên và có nút mũi tên để về cuối. Dòng báo bước xử lý cũng dùng chung: mỗi câu hiện trọn và giữ ít nhất 0,7 giây, các bước đến dồn dập thì chỉ hiện bước mới nhất.
+Trang chat, chat nổi trong trang quản trị và khung chat nhúng dùng chung một cách hiện chữ và cuộn (`src/frontend/embed-client/chat-stream.js`): chữ hiện trọn từ theo nhịp đọc, bảng hiện từng dòng, màn hình trượt theo dòng cuối, dừng khi người đọc cuộn lên và có nút mũi tên để về cuối. Dòng báo bước xử lý cũng dùng chung: mỗi câu được gõ ra cho đến hết rồi giữ 0,7 giây, các bước đến dồn dập thì chỉ gõ tiếp bước mới nhất.
 
 **Nhận biết người dùng của website nhúng.** Có hai cách:
 

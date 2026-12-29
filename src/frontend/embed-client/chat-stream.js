@@ -153,22 +153,34 @@
   });
   while(live.childNodes.length>next.length)live.lastChild.remove();
  }
- // The line that names the current step. Steps can arrive 20 ms apart, so each label shows whole and stays long
- // enough to read; of the steps that come meanwhile only the latest follows. The line never empties or flickers.
- function createStatusLine(element,{holdMs=700,onShow}={}){
-  let target=element.textContent||'',shownAt=target?Date.now():0,timer=null,disposed=false;
+ // The line that names the current step, typed out. Steps can arrive 20 ms apart, and starting over on each one
+ // made the line blink: a label is always typed to its end and stays long enough to read, and of the steps that
+ // come meanwhile only the latest is typed next.
+ function createStatusLine(element,{holdMs=700,typeMs=300,onShow}={}){
+  let current=element.textContent||'',target=current,readyAt=current?Date.now()+holdMs:0,timer=null,disposed=false;
   const stop=()=>{if(timer!==null)clearTimeout(timer);timer=null;};
-  function paint(){
-   stop();if(element.textContent===target)return;
-   element.textContent=target;shownAt=Date.now();onShow?.(target);
-   if(!global.document?.hidden&&!reducedMotion())element.animate?.([{opacity:.35},{opacity:1}],{duration:180,easing:'ease-out'});
+  const later=ms=>{timer=setTimeout(()=>{timer=null;begin();},ms);};
+  function begin(){
+   if(current===target)return;
+   stop();current=target;onShow?.(current);
+   const points=Array.from(current),startedAt=Date.now(),duration=Math.min(typeMs,points.length*12);
+   (function type(){
+    timer=null;
+    // Pace by the clock: a slow page types in larger steps, not for longer.
+    const whole=global.document?.hidden||reducedMotion(),count=whole?points.length:Math.min(points.length,Math.max(2,Math.ceil(points.length*(Date.now()-startedAt)/duration)));
+    element.textContent=points.slice(0,count).join('');
+    if(count<points.length){timer=setTimeout(type,24);return;}
+    readyAt=Date.now()+holdMs;
+    if(target!==current)later(holdMs);
+   })();
   }
   return {show(label){
    const next=String(label ?? '');if(disposed||next===target)return;
    target=next;
-   const wait=global.document?.hidden?0:shownAt+holdMs-Date.now();
-   if(wait<=0)paint();else if(timer===null)timer=setTimeout(paint,wait);
-  },clear(){stop();target='';shownAt=0;element.textContent='';},
+   const wait=readyAt-Date.now();
+   if(global.document?.hidden||timer===null&&wait<=0)begin();
+   else if(timer===null)later(wait);
+  },clear(){stop();current=target='';readyAt=0;element.textContent='';},
   dispose(){disposed=true;stop();}};
  }
  // Types an answer out at reading speed, whole words at a time. Every chat uses the same pace.

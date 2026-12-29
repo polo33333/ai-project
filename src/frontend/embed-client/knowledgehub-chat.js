@@ -35,7 +35,7 @@
   let streamApiPromise;
   function streamApi(){
     if(window.ChatStream)return Promise.resolve(window.ChatStream);
-    if(!streamApiPromise)streamApiPromise=new Promise((resolve,reject)=>{const helper=document.createElement('script');helper.src=apiBase+'/embed/chat-stream.js?v=20261229-steady-status';helper.onload=()=>resolve(window.ChatStream);helper.onerror=()=>{streamApiPromise=null;reject(unreachableError('Không tải được trình đọc phản hồi.'));};document.head.appendChild(helper);});
+    if(!streamApiPromise)streamApiPromise=new Promise((resolve,reject)=>{const helper=document.createElement('script');helper.src=apiBase+'/embed/chat-stream.js?v=20261229-typed-status';helper.onload=()=>resolve(window.ChatStream);helper.onerror=()=>{streamApiPromise=null;reject(unreachableError('Không tải được trình đọc phản hồi.'));};document.head.appendChild(helper);});
     return streamApiPromise;
   }
   // ---- Integration transport (RFC 7523 assertion → RFC 6749 token → RFC 6750 Bearer) ----

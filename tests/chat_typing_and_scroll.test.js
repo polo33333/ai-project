@@ -17,7 +17,7 @@ function browser({ frames = true, hidden = false, reduced = false, step = 16 } =
     setTimeout: (fn, wait) => { timers.set(++next, { fn, at: now + wait }); return next; }, clearTimeout: id => timers.delete(id),
     document: { hidden, createElement() { return { style: {}, querySelectorAll: () => [], setAttribute() {}, remove() {} }; } } });
   vm.runInContext(source, context);
-  return { chat: window.ChatStream, idle: () => !pending.size && !timers.size, now: () => now,
+  return { chat: window.ChatStream, hide: () => { window.document.hidden = true; }, idle: () => !pending.size && !timers.size, now: () => now,
     tick() {
       now += step;
       if (frames) { const due = [...pending.values()]; pending.clear(); due.forEach(fn => fn()); }
@@ -155,45 +155,70 @@ test('a reply that came whole is typed out the same way', async () => {
 // A status line that records every text it was given.
 function line(text = '') {
   const shown = [];
-  return { shown, animations: 0, get textContent() { return text; }, set textContent(value) { text = value; shown.push(value); }, animate() { this.animations++; } };
+  return { shown, get textContent() { return text; }, set textContent(value) { text = value; shown.push(value); } };
 }
 const wait = (page, ms) => { for (const end = page.now() + ms; page.now() < end;) page.tick(); };
+// The labels that were typed to their end, and a check that nothing was cut off on the way.
+function typedLabels(shown) {
+  const whole = [];
+  shown.forEach((text, i) => {
+    assert.ok(text, 'the line never empties');
+    if (i + 1 === shown.length || !(shown[i + 1].startsWith(text) && shown[i + 1].length > text.length)) whole.push(text);
+  });
+  return whole;
+}
 
-test('the step line shows whole labels and skips to the latest of a burst', () => {
+test('the step line types each label to its end and skips to the latest of a burst', () => {
   const page = browser(), element = line(), titles = [], status = page.chat.createStatusLine(element, { onShow: label => titles.push(label) });
   status.show('Đang phân tích yêu cầu');
-  assert.deepEqual(element.shown, ['Đang phân tích yêu cầu'], 'the first step shows at once');
+  assert.equal(element.textContent, 'Đa', 'the first step starts at once');
   for (const label of ['Đang tìm bảng', 'Đã tìm schema', 'Đang chọn kỹ năng', 'Đã chuẩn bị yêu cầu']) { wait(page, 32); status.show(label); }
-  assert.equal(element.shown.length, 1, 'a label is not replaced before it can be read');
+  wait(page, 300);
+  assert.equal(element.textContent, 'Đang phân tích yêu cầu', 'steps that come meanwhile do not cut it off');
+  wait(page, 500);
+  assert.equal(element.textContent, 'Đang phân tích yêu cầu', 'it stays long enough to read');
   wait(page, 700);
-  assert.deepEqual(element.shown, ['Đang phân tích yêu cầu', 'Đã chuẩn bị yêu cầu']);
+  assert.deepEqual(typedLabels(element.shown), ['Đang phân tích yêu cầu', 'Đã chuẩn bị yêu cầu']);
   wait(page, 700); status.show('Đang truy vấn dữ liệu');
-  assert.equal(element.shown.at(-1), 'Đang truy vấn dữ liệu', 'a later step shows at once');
-  assert.ok(!element.shown.includes(''), 'the line never empties');
-  assert.deepEqual(titles, element.shown);
+  assert.equal(element.textContent, 'Đa', 'a later step starts at once');
+  wait(page, 320);
+  assert.deepEqual(typedLabels(element.shown), titles);
 });
 
-test('the step line holds the text it starts with, is not redrawn for the same label, and stops when disposed', () => {
+test('a long label is typed in the same short time', () => {
+  const page = browser(), element = line(), status = page.chat.createStatusLine(element), label = 'Đang phân tích câu hỏi '.repeat(8).trim();
+  status.show(label); wait(page, 340);
+  assert.equal(element.textContent, label);
+});
+
+test('the step line holds the text it starts with, is not retyped for the same label, and stops when disposed', () => {
   const page = browser(), element = line('Đang kết nối trợ lý…'), status = page.chat.createStatusLine(element);
   status.show('Đang tìm bảng'); status.show('Đang kết nối trợ lý…');
   wait(page, 800);
   assert.deepEqual(element.shown, []);
-  status.show('Đang tìm bảng'); status.show('Đang truy vấn dữ liệu');
+  status.show('Đang tìm bảng'); wait(page, 32);
   status.dispose();
   assert.ok(page.idle());
+  const kept = element.textContent;
   status.show('Đã xong'); wait(page, 800);
-  assert.deepEqual(element.shown, ['Đang tìm bảng']);
+  assert.equal(element.textContent, kept);
 });
 
-test('the step line does not wait in a hidden tab, nor animate there or with reduced motion', () => {
+test('a label being typed is finished when its step comes back in a tab that was just hidden', () => {
+  const page = browser(), element = line(), status = page.chat.createStatusLine(element);
+  status.show('Đang truy vấn dữ liệu'); status.show('Đang tìm bảng');
+  page.hide(); status.show('Đang truy vấn dữ liệu');
+  wait(page, 100);
+  assert.equal(element.textContent, 'Đang truy vấn dữ liệu');
+});
+
+test('the step line neither waits nor types in a hidden tab, and does not type with reduced motion', () => {
   const page = browser({ hidden: true }), element = line('Đang kết nối trợ lý…'), status = page.chat.createStatusLine(element);
   status.show('Đang tìm bảng'); status.show('Đang truy vấn dữ liệu');
   assert.deepEqual(element.shown, ['Đang tìm bảng', 'Đang truy vấn dữ liệu']);
-  assert.equal(element.animations, 0);
-  const still = browser({ reduced: true }), calm = line();
-  still.chat.createStatusLine(calm).show('Đang tìm bảng');
-  assert.equal(calm.textContent, 'Đang tìm bảng');
-  assert.equal(calm.animations, 0);
+  const calm = line();
+  browser({ reduced: true }).chat.createStatusLine(calm).show('Đang tìm bảng');
+  assert.deepEqual(calm.shown, ['Đang tìm bảng']);
 });
 
 test('the widget passes its steps through the shared step line', () => {
@@ -204,8 +229,8 @@ test('the widget passes its steps through the shared step line', () => {
   vm.runInContext(`let statusLine;${setup};globalThis.onProgress=${handler};`, context);
   for (const label of ['Đang phân tích yêu cầu', 'Đang tìm bảng', 'Đã chuẩn bị yêu cầu']) { context.onProgress({ label }); wait(page, 32); }
   assert.deepEqual(element.shown, []);
-  wait(page, 700);
-  assert.deepEqual(element.shown, ['Đã chuẩn bị yêu cầu']);
+  wait(page, 1000);
+  assert.deepEqual(typedLabels(element.shown), ['Đã chuẩn bị yêu cầu']);
   assert.equal(element.title, 'Đã chuẩn bị yêu cầu');
   context.conversationVersion = 2; context.onProgress({ label: 'Bước của hội thoại cũ' }); wait(page, 800);
   assert.equal(element.textContent, 'Đã chuẩn bị yêu cầu', 'a conversation left behind changes nothing');

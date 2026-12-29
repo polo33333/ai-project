@@ -13,14 +13,18 @@ test('page chat shows its steps through the shared step line and stops it on rem
   const root = { querySelector: () => current, remove() { removed = true; } };
   const context = vm.createContext({ window: {}, document: {}, Date: { now: () => now },
     setTimeout(fn) { timers.set(++id, fn); return id; }, clearTimeout(key) { timers.delete(key); } });
+  const pass = ms => { now += ms; for (const [key, fn] of [...timers]) { timers.delete(key); fn(); } };
   load(context, SHARED, PAGE);
   const step = label => context.window.ChatReasoningUI.update(root, {}, label);
   step('Đang tìm bảng'); step('**Đang** truy vấn dữ liệu');
   assert.deepEqual(shown, []);
-  now += 700; [...timers.values()].forEach(fn => fn());
-  assert.deepEqual(shown, ['Đang truy vấn dữ liệu']);
-  step('Đang diễn giải kết quả');
-  assert.equal(timers.size, 1);
+  pass(700);
+  assert.equal(text, 'Đa');
+  step('Đang diễn giải kết quả'); pass(100);
+  assert.ok('Đang truy vấn dữ liệu'.startsWith(text) && text.length > 2, `typing goes on: ${text}`);
+  pass(300);
+  assert.equal(text, 'Đang truy vấn dữ liệu');
+  assert.equal(timers.size, 1, 'the latest step waits its turn');
   root.remove();
   assert.equal(timers.size, 0);
   assert.ok(removed);
