@@ -144,7 +144,7 @@ async function runSheetAgent({ session, question, history = [], provider, callMo
         if (previous >= 0) outputs.splice(previous, 1);
         outputs.push(execution.result);
       }
-      onProgress?.({ type: 'tool_end', toolName: call.name, label: LABELS[call.name] || 'Đang xử lý', status: execution.success ? 'done' : 'warning', iteration: round, rowCount: entry.rowCount, durationMs: entry.durationMs });
+      onProgress?.({ type: 'tool_end', toolName: call.name, label: LABELS[call.name] || 'Đang xử lý', status: execution.success ? 'done' : 'warning', iteration: round, durationMs: entry.durationMs });
       messages.push({ role: 'tool', tool_call_id: call.id, name: call.name, content: toolContent(execution, maxRounds - round) });
     }
     compactOldResults(messages);

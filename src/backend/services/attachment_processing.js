@@ -398,7 +398,7 @@ async function systemContext({systemData,provider,content,history,signal,onProgr
   let data;
   try{data=await systemData(asked,{providerId:provider.id,signal});}
   catch(error){if(signal?.aborted)throw error;data={ok:false,reply:String(error.message||'').slice(0,300),rows:[],columns:[],rowCount:0,hasMore:false};}
-  onProgress?.({type:'tool_end',toolName:'load_system_data',label:'Đã lấy dữ liệu từ hệ thống',status:data.ok?'done':'warning',rowCount:data.rowCount});
+  onProgress?.({type:'tool_end',toolName:'load_system_data',label:'Đã lấy dữ liệu từ hệ thống',status:data.ok?'done':'warning'});
   lookups.push({question:asked,rowCount:data.rowCount,ok:data.ok});
   const table=data.rows.length?[data.columns.join(' | '),...data.rows.slice(0,60).map(row=>data.columns.map(column=>String(row[column]??'').slice(0,200)).join(' | '))].join('\n'):'';
   blocks.push(`<du_lieu_he_thong cau_hoi="${neutral(asked).replace(/"/g,"'")}">\n${neutral([data.reply.slice(0,1200),table,data.rows.length>60?`(Hiển thị 60/${data.rowCount} dòng.)`:'',data.hasMore?'(Hệ thống còn dòng chưa lấy.)':''].filter(Boolean).join('\n\n')).replace(/<\/?du_lieu_he_thong/giu,'‹du_lieu_he_thong')}\n</du_lieu_he_thong>`);

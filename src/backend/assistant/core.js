@@ -286,7 +286,7 @@ class IntelligentCore {
       }
       contextSelection.rag = rag.summarize(retrieval, relevant.length ? { selected: contextSelection.citationEvidence || [],
         dropped: contextSelection.retrievalPipeline?.chunksDroppedByBudget || 0, usedTokens: contextSelection.retrievalPipeline?.contextTokensEstimated || 0 } : null);
-      emitProgress(options.onProgress, { type: 'knowledge_completed', label: `Đã tìm thấy ${relevant.length} đoạn tri thức liên quan`, status: 'done', icon: 'book' });
+      emitProgress(options.onProgress, { type: 'knowledge_completed', label: relevant.length ? 'Đã tìm thấy tri thức liên quan' : 'Không tìm thấy tri thức liên quan', status: 'done', icon: 'book' });
     } else if (knowledgeSearchEnabled) {
       contextSelection.knowledgeMode = skipUtilitySearch ? 'skipped_utility' : 'skipped_no_intent';
       contextSelection.knowledgeRouting = { searched: false, reason: skipUtilitySearch ? 'utility_query' : knowledgeIntent.reason };

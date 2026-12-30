@@ -73,7 +73,7 @@ async function recordCall(s, call, current, round) {
       await require('../schema_review').reviewSchemaResult(s, { call, execution, reuseSchema });
     }
     trace.toolCalls.push({ toolName: call.name, success: execution.success, durationMs: execution.durationMs });
-    emitProgress(onProgress, { type: 'tool_completed', label: toolLabel(call.name, 'done', execution.result?.rowCount), status: execution.success ? 'done' : 'error', toolName: call.name, icon: 'gear' });
+    emitProgress(onProgress, { type: 'tool_completed', label: toolLabel(call.name, 'done'), status: execution.success ? 'done' : 'error', toolName: call.name, icon: 'gear' });
     // A workflow that fails at runtime is not the end of a data request:
     // keep the loop going so verified SQL can answer, and never retry it.
     const failedWorkflowFallback = call.name === 'run_workflow' && execution.success && execution.result?.execution?.status === 'FAILED'

@@ -28,7 +28,7 @@ const withToolProgress = (toolManager, onProgress) => Object.assign(Object.creat
     if (name === 'run_workflow' && execution?.code !== 'WORKFLOW_ASSESSMENT_INVALID'
       && (execution?.success === false || execution?.result?.execution?.status === 'FAILED'))
       emitProgress(onProgress, { type: 'workflow_rejected', label: 'Quy trình chưa xử lý được, chuyển sang truy vấn dữ liệu', status: 'warning', icon: 'gear' });
-    emitProgress(onProgress, { type: 'tool_completed', label: toolLabel(name, 'done', execution?.result?.rowCount), status: execution?.success === false ? 'error' : 'done', toolName: name, icon: 'gear' });
+    emitProgress(onProgress, { type: 'tool_completed', label: toolLabel(name, 'done'), status: execution?.success === false ? 'error' : 'done', toolName: name, icon: 'gear' });
     return execution;
   }
 });

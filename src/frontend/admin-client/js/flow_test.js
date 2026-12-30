@@ -960,7 +960,7 @@
     [1600, 'progress', 'model_completed', { label: 'Đã nhận phản hồi từ model', status: 'done', stage: 'v2_contract' }],
     [1680, 'progress', 'compile_completed', { label: 'Đã biên dịch và kiểm tra SQL · 1 truy vấn', status: 'done' }],
     [1720, 'progress', 'tool_started', { label: 'Đang truy vấn dữ liệu', status: 'running', toolName: 'execute_sql_query' }],
-    [2200, 'progress', 'tool_completed', { label: 'Truy vấn dữ liệu hoàn tất · 3 dòng', status: 'done', toolName: 'execute_sql_query' }],
+    [2200, 'progress', 'tool_completed', { label: 'Truy vấn dữ liệu hoàn tất', status: 'done', toolName: 'execute_sql_query' }],
     [2260, 'progress', 'model_started', { label: 'Đang diễn giải kết quả', status: 'running', stage: 'v2_narration' }],
     [2800, 'progress', 'model_completed', { label: 'Đã nhận phản hồi từ model', status: 'done', stage: 'v2_narration' }],
     [2860, 'answer', 'answer_start', { id: 'demo', verified: true }],
